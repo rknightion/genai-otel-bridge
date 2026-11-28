@@ -2,6 +2,7 @@
 # k3d 3-node failover e2e: create cluster, import images, helm-install the chart with the e2e overlay,
 # then run the Go failover suite (tag e2e). A second phase upgrades the same release to the tenant shape
 # and runs the tenant tests. `all` also checks uninstall and config revisions before teardown.
+# Optional E2E_BUILD_CMD: a shell command that builds the images; `up` runs it while the cluster starts.
 set -euo pipefail
 CLUSTER="${E2E_CLUSTER:-genai-otel-bridge-e2e}"
 NS="${E2E_NAMESPACE:-genai-otel-bridge-e2e}"
@@ -36,7 +37,25 @@ up() {
   fi
   # ${arr[@]+"${arr[@]}"} guards the empty-array expansion: stock macOS bash 3.2 treats "${arr[@]}"
   # of an empty array as an unbound variable under `set -u` and aborts. No-op on bash 5 (CI).
-  k3d cluster create "$CLUSTER" --servers 1 --agents 2 --image "$K3S_IMAGE" ${create_extra[@]+"${create_extra[@]}"} --wait --timeout 120s
+  create_cluster() {
+    k3d cluster create "$CLUSTER" --servers 1 --agents 2 --image "$K3S_IMAGE" ${create_extra[@]+"${create_extra[@]}"} --wait --timeout 120s
+  }
+  if [ -n "${E2E_BUILD_CMD:-}" ]; then
+    # Cluster start-up (pulling k3s and the k3d helper images, booting three nodes, about 25 s) does not
+    # depend on the images under test, so it overlaps the image builds instead of waiting for them.
+    # Both must succeed; the cluster's output is replayed after the build's so the logs stay readable.
+    local clog cpid build_rc=0 cluster_rc=0
+    clog="$(mktemp)"
+    create_cluster >"$clog" 2>&1 &
+    cpid=$!
+    bash -c "$E2E_BUILD_CMD" || build_rc=$?
+    wait "$cpid" || cluster_rc=$?
+    cat "$clog"; rm -f "$clog"
+    [ "$build_rc" -eq 0 ] || { echo "image build failed (exit $build_rc)" >&2; exit 1; }
+    [ "$cluster_rc" -eq 0 ] || { echo "k3d cluster create failed (exit $cluster_rc)" >&2; exit 1; }
+  else
+    create_cluster
+  fi
   # busybox (inv-3 zombie-freeze ephemeral container) is multi-arch. A containerd-backed
   # Docker store can save its OCI index without the other-platform blobs, so the combined
   # k3d import fails before the app can run. Hosted Docker can use this store too; DooD

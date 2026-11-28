@@ -224,8 +224,25 @@ tf-validate:
 # Run the full k3d failover suite; this CI-only leg needs a Docker daemon.
 [group('check')]
 [no-exit-message]
-e2e: helm-package image-local _tools-e2e
-    IMAGE={{ image }} E2E_HELPER_IMAGE={{ e2e_helper_image }} K3S_IMAGE={{ k3s_image }} bash scripts/k3d-e2e.sh all
+e2e: helm-package _tools-e2e
+    E2E_BUILD_CMD='{{ just_executable() }} _e2e-build' IMAGE={{ image }} E2E_HELPER_IMAGE={{ e2e_helper_image }} K3S_IMAGE={{ k3s_image }} bash scripts/k3d-e2e.sh all
+
+# Build the app and helper images side by side and warm the e2e test build, while the k3d cluster starts.
+[private]
+[script('bash')]
+_e2e-build:
+    set -euo pipefail
+    docker build --build-arg VERSION={{ git_version }} -t {{ image }} -f Dockerfile . &
+    app=$!
+    docker build -t {{ e2e_helper_image }} -f test/e2e/harness/Dockerfile . &
+    helper=$!
+    {{ go }} test -tags e2e -count=1 -run '^$' ./test/e2e/... &
+    warm=$!
+    rc=0
+    wait "$app" || rc=1
+    wait "$helper" || rc=1
+    wait "$warm" || rc=1
+    exit "$rc"
 
 # Regenerate Helm, ECS, telemetry documentation and the self-observability dashboard.
 [group('gen')]

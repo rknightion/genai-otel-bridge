@@ -126,6 +126,12 @@ failure handling) before changing a seam.
   Never pass `--yes` or `JUST_YES=1`.
 - `just check` covers every leg of ci.yml's `hygiene` job (`forbidden-words`, `spdx-check`,
   `helm-lint`, `tf-validate`), so a local green gate implies a green hygiene leg.
+- ci.yml skips its application suites (the `gate` matrix, `e2e`, `dynamodb-backends`, `coverage`,
+  `helm-schema-validate`) on a Renovate pull request that only moves hub reusable workflow pins, a
+  release-please pull request and a vend-sync pull request, behind the hub `changes` classifier. The
+  `checks` matrix (`lint`, `hygiene`), `secret-scan`, `privacy-sweep`, `zizmor` and `ci-success`
+  always run. A new suite job takes `needs: [changes]`, the `app` condition and a place in
+  ci-success's verdict step.
 - `tf-validate` self-skips when the IaC tools are absent, and `forbidden-words` scans only the
   built-in credential shapes when neither `$FORBIDDEN_WORDS_PATTERN` nor
   `scripts/forbidden-words.local` is present. A clean local run is weaker than CI's on both.

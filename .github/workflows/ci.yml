@@ -20,11 +20,38 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Fast paths (rknightion/.github docs/changes/README.md): a Renovate pull request that only moves
+  # hub reusable workflow pins, a release-please pull request or a vend-sync pull request skips the
+  # application suites gated on `needs.changes.outputs.app` below. Lint, security checks and
+  # ci-success always run. No `if:`: on any event but a pull request it answers app 'true'.
+  changes:
+    permissions:
+      contents: read
+    uses: rknightion/.github/.github/workflows/changes.yml@c2c3d98e29e9f340620d8ef396a8e6dcb45bda68 # v1.37.0
+    with:
+      version-files: |
+        # release-please's extra-file: the chart's version and appVersion lines carry
+        # x-release-please-version.
+        deploy/helm/Chart.yaml
+      vended-paths: |
+        .agents/skills/**
+        .claude/skills/**
+        CONTRIBUTING.md
+        AGENTS.md
+        .github/pull_request_template.md
+        .github/privacy/sweep
+        .github/privacy/identifier-patterns.txt
+        .grafana/Dockerfile
+        .vended.json
+
   # Keep slow gate legs parallel. Build and acceptance share a runner, and acceptance still
   # reports separately if build fails. go vet is not a separate step: golangci-lint runs govet over
-  # the plain and tagged builds in the lint leg. Branch protection requires only ci-success.
+  # the plain and tagged builds in the lint leg of `checks`. Branch protection requires only ci-success.
+  # These are the application suites: the fast paths skip them (the changes job above).
   gate:
     name: ${{ matrix.name }}
+    needs: [changes]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -33,14 +60,44 @@ jobs:
         include:
           - name: build and acceptance
             run: just fmt-check build gen-check
-          - name: lint
-            run: just lint
           - name: test
             run: just test
           - name: race
             run: just test-race
           - name: envtest
             run: just test-envtest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish
+          cache: true
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        id: setup-just
+        with:
+          # renovate: datasource=github-releases depName=casey/just
+          just-version: '1.59.0'
+      - run: ${{ matrix.run }}
+      # Keep acceptance independent of build and vet failures after setup has succeeded.
+      - name: Acceptance tests
+        if: ${{ !cancelled() && matrix.name == 'build and acceptance' && steps.setup-just.outcome == 'success' }}
+        run: just test-acceptance
+
+  # Lint and hygiene always run, the fast paths included: the forbidden-words guard in hygiene scans
+  # every tracked file, vended ones too, and only this job receives its term list.
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lint
+            run: just lint
           - name: hygiene
             run: just forbidden-words spdx-check helm-lint tf-validate
     steps:
@@ -53,7 +110,6 @@ jobs:
           # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish
           cache: true
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
-        id: setup-just
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
@@ -78,15 +134,14 @@ jobs:
         env:
           # term list for the forbidden-words hygiene guard (kept out of the repo; see scripts/forbidden-words.sh)
           FORBIDDEN_WORDS_PATTERN: ${{ secrets.FORBIDDEN_WORDS_PATTERN }}
-      # Keep acceptance independent of build and vet failures after setup has succeeded.
-      - name: Acceptance tests
-        if: ${{ !cancelled() && matrix.name == 'build and acceptance' && steps.setup-just.outcome == 'success' }}
-        run: just test-acceptance
 
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    needs: [changes]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'pull_request')
+      && needs.changes.outputs.app == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,6 +181,8 @@ jobs:
   # Runs against dynamodb-local so no live AWS is required. This is a dedicated job (not a matrix
   # leg) because GitHub Actions does not support per-leg service containers on a shared matrix.
   dynamodb-backends:
+    needs: [changes]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -157,7 +214,10 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    needs: [changes]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'pull_request')
+      && needs.changes.outputs.app == 'true'
     env:
       # Repo-scoped Codacy project token (narrower than an account token: it can only post coverage
       # for THIS repo). The reporter action sends it as the project token, so no provider/owner/repo
@@ -193,6 +253,10 @@ jobs:
   # bare default render is validated.
   helm-schema-validate:
     name: helm schema validate (kubeconform)
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.app == 'true'
+      || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
     uses: rknightion/.github/.github/workflows/helm-validate.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
@@ -236,7 +300,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [gate, e2e, secret-scan, dynamodb-backends, helm-schema-validate, privacy-sweep, zizmor]
+    needs: [changes, gate, checks, e2e, secret-scan, dynamodb-backends, helm-schema-validate, privacy-sweep, zizmor]
     # contents/pull-requests read: the folded backlog freeze step below lists the pull request's files.
     permissions:
       contents: read
@@ -249,6 +313,25 @@ jobs:
         run: |
           echo "A required job failed or was cancelled: ${RESULTS}"
           exit 1
+      # A skipped job reports success. It counts as a pass only when changes succeeded and said the
+      # application suites need not run (rknightion/.github docs/changes/README.md). e2e is not listed:
+      # it skips itself on workflow_dispatch, where changes always says the suites must run.
+      - name: Fail if an application suite was skipped without a verdict
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          APP: ${{ needs.changes.outputs.app }}
+          SUITES: ${{ needs.gate.result }} ${{ needs.dynamodb-backends.result }} ${{ needs.helm-schema-validate.result }}
+        run: |
+          if [[ "$CHANGES" != success || ( "$APP" != true && "$APP" != false ) ]]; then
+            echo "::error::changes gave no verdict (result $CHANGES, app '$APP')"
+            exit 1
+          fi
+          for result in $SUITES; do
+            if [[ "$APP" == true && "$result" != success ]]; then
+              echo "::error::the application suites had to run, and one ended $result"
+              exit 1
+            fi
+          done
       # A skipped job reports success, so on a pull request the pull request checks must have
       # actually run and passed. Off a pull request they are skipped by design.
       - name: Fail if a pull request check did not run

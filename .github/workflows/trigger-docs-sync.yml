@@ -19,6 +19,7 @@ jobs:
       contents: read
       id-token: write # exchanged for a tailnet identity and an OpenBao token
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     steps:
       # The docs hub repository is a repository variable, not a literal, so this

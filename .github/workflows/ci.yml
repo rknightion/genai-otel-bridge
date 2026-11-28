@@ -20,17 +20,19 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Keep slow gate legs parallel. Build, vet and acceptance share a runner, and acceptance still
-  # reports separately if build or vet fails. Branch protection requires only ci-success.
+  # Keep slow gate legs parallel. Build and acceptance share a runner, and acceptance still
+  # reports separately if build fails. go vet is not a separate step: golangci-lint runs govet over
+  # the plain and tagged builds in the lint leg. Branch protection requires only ci-success.
   gate:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false   # one failing leg shouldn't cancel the others — we want every failure reported
       matrix:
         include:
-          - name: build-vet and acceptance
-            run: just fmt-check build typecheck gen-check
+          - name: build and acceptance
+            run: just fmt-check build gen-check
           - name: lint
             run: just lint
           - name: test
@@ -78,11 +80,12 @@ jobs:
           FORBIDDEN_WORDS_PATTERN: ${{ secrets.FORBIDDEN_WORDS_PATTERN }}
       # Keep acceptance independent of build and vet failures after setup has succeeded.
       - name: Acceptance tests
-        if: ${{ !cancelled() && matrix.name == 'build-vet and acceptance' && steps.setup-just.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.name == 'build and acceptance' && steps.setup-just.outcome == 'success' }}
         run: just test-acceptance
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +105,7 @@ jobs:
   # Comprehensive secret scan (complements the forbidden-words guard's curated denylist).
   secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,7 +114,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish
+          cache: true
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           # renovate: datasource=github-releases depName=casey/just
@@ -122,6 +127,7 @@ jobs:
   # leg) because GitHub Actions does not support per-leg service containers on a shared matrix.
   dynamodb-backends:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       dynamodb:
         image: amazon/dynamodb-local:3.3.2@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
@@ -150,6 +156,7 @@ jobs:
   # from the gate's `test` leg) and uploads via the pinned official reporter action (no curl|bash).
   coverage:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     env:
       # Repo-scoped Codacy project token (narrower than an account token: it can only post coverage
@@ -210,19 +217,55 @@ jobs:
       contents: read
     uses: rknightion/.github/.github/workflows/privacy-sweep.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
 
-  # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
-  # backlog/ or move them out, never add or change one there. Reads the file list from the API, so
-  # no pull request code is checked out.
-  backlog-freeze:
-    name: backlog/ is frozen
-    if: github.event_name == 'pull_request'
+  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
+  zizmor:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: rknightion/.github/.github/workflows/zizmor.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
+    with:
+      enforce: true
+
+  # Single required status check. Branch protection on `main` requires ONLY this job, so the gate's
+  # matrix legs (and e2e / secret-scan) can be added or renamed without re-touching protection.
+  # It fails if any dependency failed or was cancelled; a legitimately skipped job (e.g. e2e on a
+  # workflow_dispatch run) does not fail it. Renovate's automerge waits for this to go green.
+  ci-success:
+    name: ci-success
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    if: always()
+    needs: [gate, e2e, secret-scan, dynamodb-backends, helm-schema-validate, privacy-sweep, zizmor]
+    # contents/pull-requests read: the folded backlog freeze step below lists the pull request's files.
     permissions:
       contents: read
       pull-requests: read
     steps:
+      - name: Fail if any required job did not pass
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+        run: |
+          echo "A required job failed or was cancelled: ${RESULTS}"
+          exit 1
+      # A skipped job reports success, so on a pull request the pull request checks must have
+      # actually run and passed. Off a pull request they are skipped by design.
+      - name: Fail if a pull request check did not run
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
+        run: |
+          if [[ "$PRIVACY_SWEEP" != "success" ]]; then
+            echo "privacy-sweep: ${PRIVACY_SWEEP}; it must pass on a pull request"
+            exit 1
+          fi
+      # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
+      # backlog/ or move them out, never add or change one there. Folded in here from its own job
+      # (a 5 s job that cost a runner start); it still fails ci-success on any offending file. Reads the
+      # file list from the API, so no pull request code is checked out.
       - name: Refuse additions and changes under backlog/
+        if: ${{ always() && github.event_name == 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -247,46 +290,6 @@ jobs:
             exit 1
           fi
           echo "No file under backlog/ is added or changed."
-
-  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
-  zizmor:
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
-    with:
-      enforce: true
-
-  # Single required status check. Branch protection on `main` requires ONLY this job, so the gate's
-  # matrix legs (and e2e / secret-scan) can be added or renamed without re-touching protection.
-  # It fails if any dependency failed or was cancelled; a legitimately skipped job (e.g. e2e on a
-  # workflow_dispatch run) does not fail it. Renovate's automerge waits for this to go green.
-  ci-success:
-    name: ci-success
-    runs-on: ubuntu-latest
-    if: always()
-    needs: [gate, e2e, secret-scan, dynamodb-backends, helm-schema-validate, privacy-sweep, backlog-freeze, zizmor]
-    steps:
-      - name: Fail if any required job did not pass
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        env:
-          RESULTS: ${{ join(needs.*.result, ', ') }}
-        run: |
-          echo "A required job failed or was cancelled: ${RESULTS}"
-          exit 1
-      # A skipped job reports success, so on a pull request the pull request checks must have
-      # actually run and passed. Off a pull request they are skipped by design.
-      - name: Fail if a pull request check did not run
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
-          BACKLOG_FREEZE: ${{ needs.backlog-freeze.result }}
-        run: |
-          if [[ "$PRIVACY_SWEEP" != "success" || "$BACKLOG_FREEZE" != "success" ]]; then
-            echo "privacy-sweep: ${PRIVACY_SWEEP}, backlog-freeze: ${BACKLOG_FREEZE}; all must pass on a pull request"
-            exit 1
-          fi
       - name: All required jobs passed
         env:
           RESULTS: ${{ join(needs.*.result, ', ') }}

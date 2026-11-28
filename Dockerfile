@@ -6,6 +6,10 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
+
+# The binary compile and the third-party notices below are independent: BuildKit runs two stages that
+# share a parent concurrently, so the notices no longer add their ~20 s to the compile's wall clock.
+FROM builder AS compile
 ARG VERSION=dev
 ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
@@ -17,16 +21,17 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # Third-party notices (LICENSE + NOTICE texts of the linked modules) baked into /licenses/
 # below. Runs once on the BUILDPLATFORM (not per target arch); pinned go-licenses. See
 # scripts/notices.sh. Network is already required by `go mod download` above, so no new constraint.
+FROM builder AS notices
 ARG GO_LICENSES_VERSION=v2.0.1
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go install github.com/google/go-licenses/v2@${GO_LICENSES_VERSION} && \
     GO_LICENSES=go-licenses OUT=/build/THIRD_PARTY_NOTICES.md bash scripts/notices.sh
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
-COPY --from=builder /genai-otel-bridge /genai-otel-bridge
+COPY --from=compile /genai-otel-bridge /genai-otel-bridge
 # License compliance travels with the image (OCI /licenses convention): Apache-2.0 text + third-party notices.
-COPY --from=builder /build/LICENSE /licenses/LICENSE
-COPY --from=builder /build/THIRD_PARTY_NOTICES.md /licenses/THIRD_PARTY_NOTICES.md
+COPY --from=notices /build/LICENSE /licenses/LICENSE
+COPY --from=notices /build/THIRD_PARTY_NOTICES.md /licenses/THIRD_PARTY_NOTICES.md
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 USER 65532:65532
 EXPOSE 8080

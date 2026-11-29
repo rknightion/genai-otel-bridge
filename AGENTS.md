@@ -145,9 +145,7 @@ failure handling) before changing a seam.
   aggregate checks. Individual CI legs are not branch requirements. Renovate PRs self-automerge,
   majors included, once the required checks are green.
 
-Off the Mac, when the remote gate runner is installed (`which gaterun`): `gaterun -- just ci` (or
-`just check`), paced across lanes with `gaterun-slot <lane> -- gaterun -- just ci`; `.gaterunner.yaml`
-is its contract. Run one test or package locally.
+CI runs `just …` on the PR; run one test or package locally.
 
 ## Conventions
 

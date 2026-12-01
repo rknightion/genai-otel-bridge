@@ -129,7 +129,7 @@ jobs:
       - name: install checkov
         if: matrix.name == 'hygiene'
         # renovate: datasource=pypi depName=checkov versioning=pep440
-        run: pipx install checkov==3.4.13
+        run: pipx install checkov==3.4.14
       - run: ${{ matrix.run }}
         env:
           # term list for the forbidden-words hygiene guard (kept out of the repo; see scripts/forbidden-words.sh)

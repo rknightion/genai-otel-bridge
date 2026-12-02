@@ -49,7 +49,7 @@ cloud-bootstrap: setup _tools-gitleaks
 
 # The pre-commit gate: every CI leg that runs with only the language toolchain installed.
 [group('check')]
-check: fmt-check build typecheck lint gen-check test test-race test-acceptance test-envtest coverage secret-scan forbidden-words spdx-check helm-lint tf-validate
+check: fmt-check build typecheck lint gen-check test test-race test-acceptance test-envtest secret-scan forbidden-words spdx-check helm-lint tf-validate
 
 # CI superset: test-dynamodb needs the DynamoDB Local service container; e2e needs a Docker daemon for k3d and image builds.
 [group('check')]
@@ -117,12 +117,6 @@ test-envtest: _tools
 test-dynamodb:
     {{ go }} test ./internal/coordinate/dynamodb/... ./internal/checkpoint/dynamodb/...
     {{ go }} test -tags acceptance ./internal/app/ -run TestDynamoDB
-
-# Write the unit-scope coverage profile used by the Codacy CI job.
-[group('check')]
-[no-exit-message]
-coverage:
-    {{ go }} test -covermode=atomic -coverprofile=coverage.out ./...
 
 # Scan the whole Git history for credential shapes and forbidden identifiers.
 [group('check')]

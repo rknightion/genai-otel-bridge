@@ -207,44 +207,6 @@ jobs:
           just-version: '1.59.0'
       - run: just test-dynamodb
 
-  # Test coverage -> Codacy. Deliberately NOT in ci-success's `needs`: coverage reporting is
-  # informational, so a Codacy outage — or a fork PR with no secret — must never block merges or
-  # Renovate automerge. Runs the unit-test scope with coverage instrumentation (a separate build
-  # from the gate's `test` leg) and uploads via the pinned official reporter action (no curl|bash).
-  coverage:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: [changes]
-    if: >-
-      (github.event_name == 'push' || github.event_name == 'pull_request')
-      && needs.changes.outputs.app == 'true'
-    env:
-      # Repo-scoped Codacy project token (narrower than an account token: it can only post coverage
-      # for THIS repo). The reporter action sends it as the project token, so no provider/owner/repo
-      # env vars are needed.
-      CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish
-          cache: true
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
-        with:
-          # renovate: datasource=github-releases depName=casey/just
-          just-version: '1.59.0'
-      - run: just coverage
-      - name: Upload coverage to Codacy
-        if: ${{ env.CODACY_PROJECT_TOKEN != '' }}   # skip on fork PRs (secret unavailable)
-        uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # v1.3.0
-        with:
-          project-token: ${{ env.CODACY_PROJECT_TOKEN }}
-          coverage-reports: coverage.out
-          force-coverage-parser: go
-
   # This chart published to GHCR with no schema validation against the real
   # Kubernetes API schemas at all — the `hygiene` leg of `gate` above only runs
   # `helm lint deploy/helm`, never a template + kubeconform check. Chart.yaml

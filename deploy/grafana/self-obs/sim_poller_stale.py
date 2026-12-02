@@ -18,9 +18,12 @@ grows never fires, a matched one fires as today, a series with no tenant is judg
 gate's arithmetic; TestBundledRuleGroupings pins the PromQL join. `--ungated` evaluates them against the
 condition without the gate (the red run: the unverified pipeline fires, so it prints FAIL).
 """
+
 import sys
 
-CEILING = 10800  # seconds; the absolute arm, above the slowest healthy sawtooth (see the rule comment)
+CEILING = (
+    10800  # seconds; the absolute arm, above the slowest healthy sawtooth (see the rule comment)
+)
 FLOOR = 300
 FOR_MIN = 15
 HISTORY_MIN = 360
@@ -55,7 +58,9 @@ def simulate(healthy_max_min, with_ceiling, has_tenant=False, matched=True, gate
     for k in range(1, STALL_MIN + 1):
         ages.append(age0 + k * 60)
         window = ages[-HISTORY_MIN:]
-        truth.append(judged(has_tenant, matched, gate) and condition(ages[-1], window, with_ceiling))
+        truth.append(
+            judged(has_tenant, matched, gate) and condition(ages[-1], window, with_ceiling)
+        )
     fired_at = None
     run = 0
     for i, t in enumerate(truth, start=1):
@@ -103,7 +108,9 @@ def main():
             if with_ceiling:
                 # AC: once past the ceiling the condition stays true to the end of the 24h stall.
                 ceiling_min = CEILING // 60
-                ok &= r["true_at_end"] and (r["true_to_end_from_min"] or 10**9) <= ceiling_min + h + 1
+                ok &= (
+                    r["true_at_end"] and (r["true_to_end_from_min"] or 10**9) <= ceiling_min + h + 1
+                )
                 ok &= r["fires_at_min"] is not None and not r["resolves_while_stalled"]
     ok &= gate_cases(True)
     print("PASS" if ok else "FAIL")

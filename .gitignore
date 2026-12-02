@@ -15,12 +15,6 @@
 # Pinned task tooling (installed by just recipes)
 /.tools/
 
-# Codacy scratch artifacts (the tuning skill's intermediates + run summary).
-# .codacy.yaml (Cloud file-exclusions) and .codacy/codacy.config.json (local analysis
-# config) ARE tracked; these two are throwaway.
-/.codacy/tmp/
-/.codacy/configure-codacy-summary.json
-
 # Go
 /vendor/
 go.work

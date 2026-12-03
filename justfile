@@ -19,9 +19,6 @@ syft_version := env('SYFT_VERSION', 'v1.57.2')
 # renovate: datasource=github-releases depName=gitleaks/gitleaks versioning=semver extractVersion=^v(?<version>.*)$
 gitleaks_version := env('GITLEAKS_VERSION', '8.30.1')
 
-# renovate: datasource=pypi depName=pyyaml versioning=pep440
-pyyaml_version := env('PYYAML_VERSION', '6.0.4')
-
 # Update this version and the archive digests in _tools-ast-grep together.
 ast_grep_version := '0.51.3'
 
@@ -31,7 +28,6 @@ e2e_helper_image := env('E2E_HELPER_IMAGE', 'genai-otel-bridge-e2e-helper:dev')
 go := env('GO', 'go')
 tools_dir := justfile_directory() / ".tools"
 ast_grep := tools_dir / ('ast-grep-' + ast_grep_version)
-ambient_python := tools_dir / 'pyenv/bin/python'
 git_version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
 ldflags := "-X github.com/rknightion/genai-otel-bridge/internal/version.Version=" + git_version
 
@@ -177,11 +173,11 @@ spdx-check:
 [group('check')]
 [no-exit-message]
 [script('bash')]
-helm-lint mode='ambient': _tools-e2e (_python-env mode)
+helm-lint mode='locked': (_require-locked-python mode) _tools-e2e
     set -euo pipefail
     helm="{{ tools_dir }}/helm"
     "$helm" lint deploy/helm
-    HELM="$helm" KUBECTL={{ tools_dir }}/kubectl {{ if mode == 'locked' { 'uv run --locked python' } else { quote(ambient_python) } }} test/helm/config_revisions.py
+    HELM="$helm" KUBECTL={{ tools_dir }}/kubectl uv run --locked python test/helm/config_revisions.py
     # Render with default values: a workload with an empty image (e.g. the cleanup hook) fails here, not at uninstall.
     rendered=$("$helm" template rel deploy/helm)
     if printf '%s\n' "$rendered" | grep -nE '^[[:space:]]+image:[[:space:]]*$'; then echo 'helm-lint: a default render has an empty container image' >&2; exit 1; fi
@@ -259,7 +255,7 @@ _e2e-build:
 
 # Regenerate Helm, ECS, telemetry documentation and the self-observability dashboard.
 [group('gen')]
-gen mode='ambient': (_python-env mode) _gen-go (gen-dashboard mode)
+gen mode='locked': (_require-locked-python mode) _gen-go gen-dashboard
 
 [private]
 _gen-go:
@@ -269,23 +265,23 @@ _gen-go:
 # Fail when committed generated output drifts.
 [group('gen')]
 [no-exit-message]
-gen-check mode='ambient': (_python-env mode) _gen-go (check-dashboard mode)
+gen-check mode='locked': (_require-locked-python mode) _gen-go check-dashboard
     @git diff --exit-code -- deploy/helm/values.yaml deploy/ecs/terraform/config.example.yaml docs/telemetry.md || { echo "generated files are stale — run 'just gen' and commit"; exit 1; }
 
 # Check the generated dashboard byte for byte without overwriting the tracked manifest.
 [group('gen')]
 [script('bash')]
-check-dashboard mode='ambient': (_python-env mode)
+check-dashboard mode='locked': (_require-locked-python mode)
     set -euo pipefail
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-    {{ if mode == 'locked' { 'uv run --locked python' } else { quote(ambient_python) } }} deploy/grafana/self-obs/gen_dashboard.py "$tmp/dashboard-self-obs.yaml"
+    uv run --locked python deploy/grafana/self-obs/gen_dashboard.py "$tmp/dashboard-self-obs.yaml"
     diff -u deploy/grafana/self-obs/dashboard-self-obs.yaml "$tmp/dashboard-self-obs.yaml"
     git diff --exit-code -- deploy/grafana/self-obs/dashboard-self-obs.yaml
 
 # Regenerate the self-observability Grafana dashboard manifest.
 [group('gen')]
-gen-dashboard mode='ambient': (_python-env mode)
-    {{ if mode == 'locked' { 'uv run --locked python' } else { quote(ambient_python) } }} deploy/grafana/self-obs/gen_dashboard.py
+gen-dashboard mode='locked': (_require-locked-python mode)
+    uv run --locked python deploy/grafana/self-obs/gen_dashboard.py
 
 # Compile every package and write the version-stamped service binary.
 [group('build')]
@@ -413,19 +409,10 @@ _ast-grep command:
     if [ "$1" = setup ]; then exec uv sync --locked; fi
     "$dest" "$1"
 
+# Keep the explicit `locked` argument accepted by CI and documented recipe calls.
 [private]
-_python-env mode:
-    {{ if mode == 'ambient' { 'just _tools-pyyaml' } else if mode == 'locked' { ':' } else { 'echo "Python mode must be ambient or locked" >&2; exit 2' } }}
-
-[private]
-[script('bash')]
-_tools-pyyaml:
-    set -euo pipefail
-    mkdir -p {{ tools_dir }}
-    if ! { test -x {{ tools_dir }}/pyenv/bin/python && {{ tools_dir }}/pyenv/bin/python -c 'import sys, yaml; sys.exit(0 if yaml.__version__ == "{{ pyyaml_version }}" else 1)' 2>/dev/null; }; then
-      python3 -m venv --clear {{ tools_dir }}/pyenv
-      {{ tools_dir }}/pyenv/bin/python -m pip install --quiet --disable-pip-version-check 'pyyaml=={{ pyyaml_version }}'
-    fi
+_require-locked-python mode:
+    {{ if mode == 'locked' { ':' } else { 'echo "Python mode must be locked (the default)" >&2; exit 2' } }}
 
 [private]
 [script('bash')]

@@ -9,7 +9,8 @@ permanent stall, and evaluates the rule condition once a minute for 24 hours.
   candidate  (base) or age > CEILING
 
 It also applies the rule's `for: 15m` to report when the alert fires and whether it ever resolves.
-Keep the expressions in step with alertrule-poller-stale.yaml. Run: python3 sim_poller_stale.py
+Keep the expressions in step with alertrule-poller-stale.yaml. Run from the repository root:
+uv run --locked python deploy/grafana/self-obs/sim_poller_stale.py
 
 Scope gate (multi-tenant shape): the rule judges a pipeline only while its scope_state is matched, and keeps
 a series with no tenant label judged as before. The gate cases model that: an unverified pipeline whose age

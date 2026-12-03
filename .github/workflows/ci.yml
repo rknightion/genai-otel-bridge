@@ -27,7 +27,7 @@ jobs:
   changes:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/changes.yml@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+    uses: rknightion/.github/.github/workflows/changes.yml@7ce34ce87be8025f55507231f7835e4f4ca2e5ee # v1.42.1
     with:
       version-files: |
         # release-please's extra-file: the chart's version and appVersion lines carry
@@ -82,7 +82,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+      - uses: rknightion/.github/.github/actions/setup-uv@7ce34ce87be8025f55507231f7835e4f4ca2e5ee # v1.42.1
         if: matrix.python
       - run: uv sync --locked
         if: matrix.python
@@ -119,7 +119,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+      - uses: rknightion/.github/.github/actions/setup-uv@7ce34ce87be8025f55507231f7835e4f4ca2e5ee # v1.42.1
       - run: uv sync --locked
       # IaC toolchain for the `tf-validate` hygiene step: OpenTofu (tofu-native), tflint (correctness),
       # and checkov (AWS security posture). Only the hygiene leg needs them.
@@ -229,7 +229,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@7ce34ce87be8025f55507231f7835e4f4ca2e5ee # v1.42.1
     with:
       # This chart renders CRD kinds (ExternalSecret + SecretStore) that kubeconform has no
       # built-in schema for. Give it the schema rather than reaching for
@@ -249,7 +249,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@7ce34ce87be8025f55507231f7835e4f4ca2e5ee # v1.42.1
 
   # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
   zizmor:
@@ -257,7 +257,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@7ce34ce87be8025f55507231f7835e4f4ca2e5ee # v1.42.1
     with:
       enforce: true
 

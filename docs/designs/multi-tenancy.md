@@ -1242,16 +1242,16 @@ The first draft's behaviour for an idle workspace.
 
 *   `ARCHITECTURE.md`: the frozen interfaces and the decision ledger. This design amends these
     rows:
-    *   #1 (generic and decoupled; a single-tenant tool was rejected): one install may now serve
+    *   ### 1 (generic and decoupled; a single-tenant tool was rejected): one install may now serve
         many tenants.
-    *   #6 (one leader through a lease; sharding was rejected as needless): still one leader per
+    *   ### 6 (one leader through a lease; sharding was rejected as needless): still one leader per
         install. Shards as extra installs are recorded as the planned next step.
-    *   #7 (checkpoints in one ConfigMap): the tenant-shape key format.
-    *   #9 and #18 (self-telemetry signals and their closed label sets): the two new labels and
+    *   ### 7 (checkpoints in one ConfigMap): the tenant-shape key format.
+    *   ### 9 and #18 (self-telemetry signals and their closed label sets): the two new labels and
         the three new signals.
-    *   #13 and #16 (both rely on the series-ownership check being process-wide): the check is now
+    *   ### 13 and #16 (both rely on the series-ownership check being process-wide): the check is now
         per stack and identity.
-    *   #17 (the ECS and DynamoDB deployment): it does not support the tenant shape.
+    *   ### 17 (the ECS and DynamoDB deployment): it does not support the tenant shape.
 *   `docs/DESIGN.md`: the statement that the intended production pattern is one process per
     environment or workspace is amended.
 *   `docs/high-availability.md`, `internal/source/portkey/AGENTS.md`, `followup.md`.

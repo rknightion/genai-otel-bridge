@@ -59,8 +59,10 @@ jobs:
       matrix:
         include:
           - name: build and acceptance
-            run: just fmt-check build gen-check
+            python: true
+            run: just fmt-check build && just gen-check locked
           - name: test
+            python: true
             run: just test
           - name: race
             run: just test-race
@@ -80,6 +82,10 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
+      - uses: rknightion/.github/.github/actions/setup-uv@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+        if: matrix.python
+      - run: uv sync --locked
+        if: matrix.python
       - run: ${{ matrix.run }}
       # Keep acceptance independent of build and vet failures after setup has succeeded.
       - name: Acceptance tests
@@ -97,9 +103,9 @@ jobs:
       matrix:
         include:
           - name: lint
-            run: just lint
+            run: just lint typecheck-python
           - name: hygiene
-            run: just forbidden-words spdx-check helm-lint tf-validate
+            run: just forbidden-words spdx-check && just helm-lint locked && just tf-validate
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +119,8 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
+      - uses: rknightion/.github/.github/actions/setup-uv@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
+      - run: uv sync --locked
       # IaC toolchain for the `tf-validate` hygiene step: OpenTofu (tofu-native), tflint (correctness),
       # and checkov (AWS security posture). Only the hygiene leg needs them.
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2

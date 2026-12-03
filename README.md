@@ -103,11 +103,20 @@ example is [`deploy/helm/examples/tenants-values.yaml`](./deploy/helm/examples/t
 ```bash
 just check    # fmt + build + vet + lint + gen + tests + hygiene — the green bar before any commit
 just build    # -> bin/genai-otel-bridge (version stamped via git describe)
-just test     # go test ./...
-just lint     # golangci-lint run
+just test     # Go unit tests and Python helper checks
+just lint     # Go and Python lint
 ```
 
-Requires Go 1.27+. Acceptance gates: `just test-acceptance`.
+The development gate requires Go 1.27+ and [uv](https://docs.astral.sh/uv/). `just setup` syncs the
+locked helper project on Python 3.15 and installs pinned ast-grep. On musl Linux, it uses the
+checksum-pinned standalone binary because the Python package has no musl wheel. `just check` uses
+locked Python for generation and Helm checks. Standalone `just gen`, `just gen-dashboard`,
+`just gen-check` and `just helm-lint` still default to the system Python venv, including the
+`PYYAML_VERSION` override. Pass `locked` to use the gate's environment instead.
+
+The extensionless `.github/privacy/sweep` is hub-owned and runs in its own CI job, outside the
+helper project's Ruff and ty checks. Checkov stays isolated under `pipx` because it checks Terraform,
+not the Python helpers. Acceptance gates: `just test-acceptance`.
 
 ## Documentation
 

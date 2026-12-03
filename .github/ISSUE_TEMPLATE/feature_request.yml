@@ -1,6 +1,6 @@
 name: Feature request
 description: Suggest an enhancement or a new source/loop
-labels: ["type:feature", "needs-triage"]
+labels: ["enhancement", "needs-triage"]
 body:
   - type: textarea
     id: problem

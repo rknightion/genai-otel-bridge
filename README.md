@@ -109,10 +109,10 @@ just lint     # Go and Python lint
 
 The development gate requires Go 1.27+ and [uv](https://docs.astral.sh/uv/). `just setup` syncs the
 locked helper project on Python 3.15 and installs pinned ast-grep. On musl Linux, it uses the
-checksum-pinned standalone binary because the Python package has no musl wheel. `just check` uses
-locked Python for generation and Helm checks. Standalone `just gen`, `just gen-dashboard`,
-`just gen-check` and `just helm-lint` still default to the system Python venv, including the
-`PYYAML_VERSION` override. Pass `locked` to use the gate's environment instead.
+checksum-pinned standalone binary because the Python package has no musl wheel. Generation and
+Helm checks use the same locked Python environment whether run directly or through `just check`.
+The explicit `locked` argument still works. The `ambient` mode and `PYYAML_VERSION` override are
+no longer supported; `uv.lock` pins the helper dependencies.
 
 The extensionless `.github/privacy/sweep` is hub-owned and runs in its own CI job, outside the
 helper project's Ruff and ty checks. Checkov stays isolated under `pipx` because it checks Terraform,

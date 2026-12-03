@@ -326,7 +326,7 @@ of bucket-time resolution. Not used in v1; documented in followup.md if needed.)
   - Use the estimate with headroom to size container requests and limits. Set `GOMEMLIMIT` below
     the container memory limit. It is a soft Go GC target and does not prevent an OOM kill.
     The `go_heap_inuse_bytes` and `go_memory_limit_bytes` self-metrics back the
-    [memory alert](../deploy/grafana/README.md); watch them when tuning page size or memory limits.
+    [memory alert](alerts.md#genaiotelbridgememorynearlimit); watch them when tuning page size or memory limits.
 - **Cardinality:** every series' label set is bounded and config-declared; guard rejects violations.
 - **Security:** secrets never logged, never in config-in-git, never in self-telemetry; least-privilege
   RBAC (own namespace: leases + configmaps).

@@ -1,7 +1,7 @@
 """Generate the genai-otel-bridge self-observability dashboard as a gcx v2 Dashboard manifest.
 
 Tracked generator (committed). Emits deploy/grafana/self-obs/dashboard-self-obs.yaml.
-Run:  just gen-dashboard   (or)   python3 deploy/grafana/self-obs/gen_dashboard.py
+Run from the repository root: uv run --locked python deploy/grafana/self-obs/gen_dashboard.py
 
 v2 schema: dashboard.grafana.app/v2 with a TabsLayout (one tab per signal group) and
 AutoGridLayout inside each tab (responsive — no hand-placed x/y). Per-loop staleness is

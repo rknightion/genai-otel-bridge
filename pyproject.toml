@@ -6,6 +6,8 @@ dependencies = ["PyYAML==6.0.4"]
 
 [dependency-groups]
 dev = ["ruff==0.17.6", "ty==1.0.0"]
+# The musl sandbox uses the same pinned release via the justfile.
+ast-grep = ["ast-grep-cli==0.51.3"]
 
 [tool.uv]
 package = false

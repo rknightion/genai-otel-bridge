@@ -1,0 +1,8 @@
+id: grafana-queue-metric
+snapshots:
+  'query = f"max(genai_otel_bridge_queue_depth{labels})"':
+    labels:
+      - source: 'f"max(genai_otel_bridge_queue_depth{labels})"'
+        style: primary
+        start: 8
+        end: 53

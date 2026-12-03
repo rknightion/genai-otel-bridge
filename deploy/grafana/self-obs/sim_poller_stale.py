@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Minute-resolution simulation of the GenaiOtelBridgePollerStale condition.
 

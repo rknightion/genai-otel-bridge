@@ -1,0 +1,5 @@
+id: grafana-queue-metric
+valid:
+  - 'query = f"max(genai_otel_bridge_queue_depth_ratio{labels})"'
+invalid:
+  - 'query = f"max(genai_otel_bridge_queue_depth{labels})"'

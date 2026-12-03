@@ -22,11 +22,16 @@ gitleaks_version := env('GITLEAKS_VERSION', '8.30.1')
 # renovate: datasource=pypi depName=pyyaml versioning=pep440
 pyyaml_version := env('PYYAML_VERSION', '6.0.4')
 
+# Update this version and the archive digests in _tools-ast-grep together.
+ast_grep_version := '0.51.3'
+
 image := env('IMAGE', 'genai-otel-bridge:dev')
 e2e_helper_image := env('E2E_HELPER_IMAGE', 'genai-otel-bridge-e2e-helper:dev')
 
 go := env('GO', 'go')
 tools_dir := justfile_directory() / ".tools"
+ast_grep := tools_dir / ('ast-grep-' + ast_grep_version)
+ambient_python := tools_dir / 'pyenv/bin/python'
 git_version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
 ldflags := "-X github.com/rknightion/genai-otel-bridge/internal/version.Version=" + git_version
 
@@ -38,7 +43,7 @@ default:
     @just --list
 
 # Install the pinned dev and e2e tools, fetch modules, and prefetch envtest assets.
-setup: _tools _tools-e2e
+setup: _tools _tools-e2e (_ast-grep 'setup')
     {{ go }} mod download
     {{ tools_dir }}/setup-envtest use {{ envtest_k8s_version }} --bin-dir {{ tools_dir }}/envtest >/dev/null
 
@@ -49,44 +54,58 @@ cloud-bootstrap: setup _tools-gitleaks
 
 # The pre-commit gate: every CI leg that runs with only the language toolchain installed.
 [group('check')]
-check: fmt-check build typecheck lint gen-check test test-race test-acceptance test-envtest secret-scan forbidden-words spdx-check helm-lint tf-validate
+check: fmt-check build typecheck lint (gen-check 'locked') test test-race test-acceptance test-envtest secret-scan forbidden-words spdx-check (helm-lint 'locked') tf-validate
 
 # CI superset: test-dynamodb needs the DynamoDB Local service container; e2e needs a Docker daemon for k3d and image builds.
 [group('check')]
 ci: check test-dynamodb e2e
 
-# Format Go sources and this justfile in place.
+# Format Go, Python and this justfile in place.
 [group('check')]
 fmt:
     git ls-files -z -- '*.go' | xargs -0 gofmt -s -w
+    uv run --locked ruff format
     just --fmt
 
-# Verify Go and justfile formatting without mutating tracked files.
+# Verify Go, Python and justfile formatting without mutating tracked files.
 [group('check')]
 [no-exit-message]
 fmt-check:
     just --fmt --check
     @out="$(git ls-files -z -- '*.go' | xargs -0 gofmt -s -l)"; if [ -n "$out" ]; then echo "gofmt: needs formatting (run 'just fmt'):"; echo "$out"; exit 1; fi
+    uv run --locked ruff format --check
 
-# Run go vet for the whole module.
+# Type-check Go and the Python helpers.
 [group('check')]
 [no-exit-message]
-typecheck:
+typecheck: typecheck-python
     {{ go }} vet ./...
 
-# Run golangci-lint for plain, acceptance-tagged and envtest/e2e-tagged builds.
+[private]
+typecheck-python:
+    uv run --locked ty check
+
+# Lint Python and Go (plain, acceptance and envtest/e2e builds).
 [group('check')]
 [no-exit-message]
 lint: _tools
+    uv run --locked ruff check
+    just _ast-grep scan
     {{ tools_dir }}/golangci-lint run
     {{ tools_dir }}/golangci-lint run --build-tags acceptance
     {{ tools_dir }}/golangci-lint run --build-tags "acceptance envtest e2e"
 
-# Run the default Go suite; an optional filter maps to go test -run.
+# Run the default Go suite and Python checks; a filter runs only matching Go tests.
 [group('check')]
 [no-exit-message]
 test filter="":
     {{ go }} test {{ if filter == "" { "" } else { "-run " + filter } }} ./...
+    {{ if filter == "" { 'just test-python' } else { ':' } }}
+
+[private]
+test-python:
+    just _ast-grep test
+    uv run --locked python deploy/grafana/self-obs/sim_poller_stale.py
 
 # Run the default Go suite under the race detector.
 [group('check')]
@@ -158,11 +177,11 @@ spdx-check:
 [group('check')]
 [no-exit-message]
 [script('bash')]
-helm-lint: _tools-e2e _tools-pyyaml
+helm-lint mode='ambient': _tools-e2e (_python-env mode)
     set -euo pipefail
     helm="{{ tools_dir }}/helm"
     "$helm" lint deploy/helm
-    HELM="$helm" KUBECTL={{ tools_dir }}/kubectl {{ tools_dir }}/pyenv/bin/python test/helm/config_revisions.py
+    HELM="$helm" KUBECTL={{ tools_dir }}/kubectl {{ if mode == 'locked' { 'uv run --locked python' } else { quote(ambient_python) } }} test/helm/config_revisions.py
     # Render with default values: a workload with an empty image (e.g. the cleanup hook) fails here, not at uninstall.
     rendered=$("$helm" template rel deploy/helm)
     if printf '%s\n' "$rendered" | grep -nE '^[[:space:]]+image:[[:space:]]*$'; then echo 'helm-lint: a default render has an empty container image' >&2; exit 1; fi
@@ -240,21 +259,33 @@ _e2e-build:
 
 # Regenerate Helm, ECS, telemetry documentation and the self-observability dashboard.
 [group('gen')]
-gen: _tools-pyyaml
+gen mode='ambient': (_python-env mode) _gen-go (gen-dashboard mode)
+
+[private]
+_gen-go:
     {{ go }} run ./internal/config/gen
     {{ go }} run ./internal/docs/gen
-    {{ tools_dir }}/pyenv/bin/python deploy/grafana/self-obs/gen_dashboard.py
 
-# Regenerate artifacts and fail when their committed output drifts.
+# Fail when committed generated output drifts.
 [group('gen')]
 [no-exit-message]
-gen-check: gen
-    @git diff --exit-code -- deploy/helm/values.yaml deploy/ecs/terraform/config.example.yaml docs/telemetry.md deploy/grafana/self-obs/dashboard-self-obs.yaml || { echo "generated files are stale — run 'just gen' and commit"; exit 1; }
+gen-check mode='ambient': (_python-env mode) _gen-go (check-dashboard mode)
+    @git diff --exit-code -- deploy/helm/values.yaml deploy/ecs/terraform/config.example.yaml docs/telemetry.md || { echo "generated files are stale — run 'just gen' and commit"; exit 1; }
+
+# Check the generated dashboard byte for byte without overwriting the tracked manifest.
+[group('gen')]
+[script('bash')]
+check-dashboard mode='ambient': (_python-env mode)
+    set -euo pipefail
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    {{ if mode == 'locked' { 'uv run --locked python' } else { quote(ambient_python) } }} deploy/grafana/self-obs/gen_dashboard.py "$tmp/dashboard-self-obs.yaml"
+    diff -u deploy/grafana/self-obs/dashboard-self-obs.yaml "$tmp/dashboard-self-obs.yaml"
+    git diff --exit-code -- deploy/grafana/self-obs/dashboard-self-obs.yaml
 
 # Regenerate the self-observability Grafana dashboard manifest.
 [group('gen')]
-gen-dashboard: _tools-pyyaml
-    {{ tools_dir }}/pyenv/bin/python deploy/grafana/self-obs/gen_dashboard.py
+gen-dashboard mode='ambient': (_python-env mode)
+    {{ if mode == 'locked' { 'uv run --locked python' } else { quote(ambient_python) } }} deploy/grafana/self-obs/gen_dashboard.py
 
 # Compile every package and write the version-stamped service binary.
 [group('build')]
@@ -353,6 +384,38 @@ _tools:
     if ! { test -x {{ tools_dir }}/setup-envtest && {{ go }} version -m {{ tools_dir }}/setup-envtest | awk '$1 == "mod" { print $3; exit }' | grep -Fqx "$setup_envtest_module_version"; }; then
       GOBIN={{ tools_dir }} {{ go }} install sigs.k8s.io/controller-runtime/tools/setup-envtest@{{ setup_envtest_version }}
     fi
+
+# The standalone release has musl binaries for Alpine; the PyPI package does not.
+[positional-arguments]
+[private]
+[script('bash')]
+_ast-grep command:
+    set -euo pipefail
+    if [[ '{{ os() }}' != linux || "$(ldd --version 2>&1 || true)" != *musl* ]]; then
+      if [ "$1" = setup ]; then exec uv sync --locked --group ast-grep; fi
+      exec uv run --locked --group ast-grep ast-grep "$1"
+    fi
+    dest='{{ ast_grep }}'
+    if [ ! -x "$dest" ]; then
+      case '{{ arch() }}' in
+        aarch64) sha=9398d5c057aa9638a67f9fbe75ebe2c68ebce7bce90e65db288e9b11ba6a7b59 ;;
+        x86_64) sha=eb8eb81d91cc7a90284068bc69ed0c2427174ba6d3ac60139cf4018d7641e6c6 ;;
+        *) printf 'ast-grep: no musl release for %s\n' '{{ arch() }}' >&2; exit 1 ;;
+      esac
+      mkdir -p '{{ tools_dir }}'
+      tmp=$(mktemp -d '{{ tools_dir }}/ast-grep.XXXXXXXX'); trap 'rm -rf "$tmp"' EXIT
+      curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/{{ ast_grep_version }}/app-{{ arch() }}-unknown-linux-musl.zip" -o "$tmp/ast-grep.zip"
+      printf '%s  %s\n' "$sha" "$tmp/ast-grep.zip" | sha256sum -c -
+      unzip -p "$tmp/ast-grep.zip" ast-grep > "$tmp/ast-grep"
+      chmod 0755 "$tmp/ast-grep"
+      mv -f "$tmp/ast-grep" "$dest"
+    fi
+    if [ "$1" = setup ]; then exec uv sync --locked; fi
+    "$dest" "$1"
+
+[private]
+_python-env mode:
+    {{ if mode == 'ambient' { 'just _tools-pyyaml' } else if mode == 'locked' { ':' } else { 'echo "Python mode must be ambient or locked" >&2; exit 2' } }}
 
 [private]
 [script('bash')]

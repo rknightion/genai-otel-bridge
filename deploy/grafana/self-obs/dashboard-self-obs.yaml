@@ -3026,3 +3026,4 @@ spec:
                   element:
                     kind: ElementReference
                     name: panel-174
+# disposable generated-dashboard drift fixture

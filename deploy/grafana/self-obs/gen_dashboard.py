@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate the genai-otel-bridge self-observability dashboard as a gcx v2 Dashboard manifest.
 
 Tracked generator (committed). Emits deploy/grafana/self-obs/dashboard-self-obs.yaml.

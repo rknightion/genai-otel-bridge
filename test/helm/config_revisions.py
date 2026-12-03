@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Render the chart and check that the Deployment mounts the revision named by its exact bytes."""
 
@@ -30,6 +29,7 @@ def render(*args):
             "default",
             *args,
         ],
+        check=False,
         text=True,
         capture_output=True,
         timeout=10,
@@ -124,7 +124,7 @@ def api_fixture(tmp, maps, reads=None, forbidden=()):
                 ).encode()
             )
 
-        def log_message(self, *_):
+        def log_message(self, format, *args):
             pass
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -340,7 +340,10 @@ class ConfigRevisions(unittest.TestCase):
                 ],
             },
         }
-        kubectl = os.path.abspath(shutil.which(os.getenv("KUBECTL", "kubectl")))
+        kubectl_path = shutil.which(os.getenv("KUBECTL", "kubectl"))
+        if kubectl_path is None:
+            self.fail("kubectl not found; run 'just helm-lint' to use the pinned tool")
+        kubectl = os.path.abspath(kubectl_path)
         cases = {
             "all reads succeed": ((), [unused]),
             "replicasets forbidden": ((f"{apps}/replicasets",), None),
@@ -363,6 +366,7 @@ class ConfigRevisions(unittest.TestCase):
                 }
                 result = subprocess.run(
                     ["bash", "-c", docs],
+                    check=False,
                     cwd=tmp,
                     env=env,
                     text=True,
@@ -454,7 +458,9 @@ class ConfigRevisions(unittest.TestCase):
                 "json",
                 "--reuse-values",
             ]
-            result = subprocess.run(command, text=True, capture_output=True, timeout=10)
+            result = subprocess.run(
+                command, check=False, text=True, capture_output=True, timeout=10
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
         upgraded = json.loads(result.stdout)
         objects = [obj for obj in yaml.safe_load_all(upgraded["manifest"]) if obj]

@@ -1,0 +1,9 @@
+id: grafana-queue-metric
+language: Python
+severity: error
+message: Use genai_otel_bridge_queue_depth_ratio in Grafana queries; OTLP unit 1 adds the _ratio suffix.
+files:
+  - deploy/grafana/**/*.py
+rule:
+  kind: string
+  regex: '\bgenai_otel_bridge_queue_depth\b'

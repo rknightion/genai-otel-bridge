@@ -5,9 +5,11 @@
 #   bash scripts/cloud-environment-setup.sh
 set -euo pipefail
 
-# Keep these equal to the versions pinned in .github/workflows/ci.yml; Renovate moves both together.
+# Keep these aligned with the CI toolchain.
 # renovate: datasource=github-releases depName=casey/just
 JUST_VERSION="1.59.0"
+# renovate: datasource=github-releases depName=astral-sh/uv
+UV_VERSION="0.13.12"
 # renovate: datasource=github-releases depName=opentofu/opentofu extractVersion=^v(?<version>.+)$
 TOFU_VERSION="1.13.11"
 # renovate: datasource=github-releases depName=terraform-linters/tflint extractVersion=^v(?<version>.+)$
@@ -101,6 +103,10 @@ esac
 install_github_tar just "$JUST_VERSION" \
   "https://github.com/casey/just/releases/download" \
   "just-${JUST_VERSION}-${just_arch}-unknown-linux-musl.tar.gz" SHA256SUMS just
+uv_target="uv-${just_arch}-unknown-linux-gnu"
+install_github_tar uv "$UV_VERSION" \
+  "https://github.com/astral-sh/uv/releases/download" \
+  "$uv_target.tar.gz" "$uv_target.tar.gz.sha256" "$uv_target/uv"
 install_github_zip tofu "$TOFU_VERSION" \
   "https://github.com/opentofu/opentofu/releases/download" \
   "tofu_${TOFU_VERSION}_${os}_${arch}.zip" "tofu_${TOFU_VERSION}_SHA256SUMS" tofu
@@ -119,6 +125,7 @@ just setup </dev/null
 tofu -chdir=deploy/ecs/terraform init -backend=false -input=false >/dev/null
 
 just --version
+uv --version
 tofu version | sed -n '1p'
 tflint --version | sed -n '1p'
 checkov --version

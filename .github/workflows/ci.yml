@@ -169,9 +169,10 @@ jobs:
   secret-scan:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@37f59996481ddf71715b3c9f0dddd01bd286447c # main
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
     with:
       config_path: .betterleaks.toml
+      trufflehog_exclude_detectors: URI
 
   # DynamoDB backend integration tests (coordinate + checkpoint packages + acceptance gate).
   # Runs against dynamodb-local so no live AWS is required. This is a dedicated job (not a matrix

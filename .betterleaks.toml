@@ -1,0 +1,18 @@
+title = "genai-otel-bridge"
+
+# Ported from .gitleaks.toml:
+# - scripts/forbidden-words.local.example (intentional placeholder/example values)
+# - generic-api-key on removed historical commit 6d36d1d6239768b9abf413e7cb6561659d68f323
+prefilter = '''
+matchesAny(attributes["path"] ?? "", [
+  `(?:^|/)scripts/forbidden-words\.local\.example$`,
+])
+'''
+
+filter = '''
+finding["rule_id"] == "generic-api-key"
+&& (attributes["git.sha"] ?? "") == "6d36d1d6239768b9abf413e7cb6561659d68f323"
+'''
+
+[extend]
+useDefault = true

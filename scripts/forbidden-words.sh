@@ -7,7 +7,7 @@
 #        a. $FORBIDDEN_WORDS_PATTERN      — a ready alternation regex (CI, injected from a secret)
 #        b. scripts/forbidden-words.local — gitignored; one regex fragment per line (#-comments + blanks ok)
 #      Absent (e.g. a fork PR / fresh clone) → only the credential shapes are scanned.
-# This is a lightweight guard, NOT a full secret scanner — gitleaks (CI) + GitHub secret scanning (once
+# This is a lightweight guard, NOT a full secret scanner — betterleaks + TruffleHog (CI) + GitHub secret scanning (once
 # public) are the comprehensive layer. See scripts/forbidden-words.local.example for the list format.
 #
 # Runs at two points: the pre-commit hook (staged files) and CI (`just forbidden-words`, in the hygiene leg and `just check`).

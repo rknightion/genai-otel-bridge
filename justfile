@@ -16,8 +16,8 @@ k3s_image := env('K3S_IMAGE', 'rancher/k3s:v1.37.3-k3s1')
 go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 # renovate: datasource=github-releases depName=anchore/syft versioning=semver
 syft_version := env('SYFT_VERSION', 'v1.57.2')
-# renovate: datasource=github-releases depName=gitleaks/gitleaks versioning=semver extractVersion=^v(?<version>.*)$
-gitleaks_version := env('GITLEAKS_VERSION', '8.30.1')
+# renovate: datasource=github-releases depName=betterleaks/betterleaks versioning=semver extractVersion=^v(?<version>.*)$
+betterleaks_version := env('BETTERLEAKS_VERSION', '2.0.0-rc.17')
 
 # Update this version and the archive digests in _tools-ast-grep together.
 ast_grep_version := '0.51.3'
@@ -44,7 +44,7 @@ setup: _tools _tools-e2e (_ast-grep 'setup')
     {{ tools_dir }}/setup-envtest use {{ envtest_k8s_version }} --bin-dir {{ tools_dir }}/envtest >/dev/null
 
 # Prepare the source gate toolchain and compile the service and integration test binaries.
-cloud-bootstrap: setup _tools-gitleaks
+cloud-bootstrap: setup _tools-betterleaks
     {{ go }} build ./...
     scratch="$(mktemp -d)"; trap 'rm -rf "$scratch"' EXIT; {{ go }} test -c -tags acceptance -o "$scratch/acceptance.test" ./internal/app/; {{ go }} test -c -tags envtest -o "$scratch/envtest.test" ./test/integration/...
 
@@ -136,25 +136,26 @@ test-dynamodb:
 # Scan the whole Git history for credential shapes and forbidden identifiers.
 [group('check')]
 [no-exit-message]
-secret-scan: _tools-gitleaks
-    {{ tools_dir }}/gitleaks detect --source . --redact --no-banner
+secret-scan: _tools-betterleaks
+    {{ tools_dir }}/betterleaks config check .betterleaks.toml
+    {{ tools_dir }}/betterleaks git . --config .betterleaks.toml --include=merges,commit-messages --redact --no-banner
 
 [private]
 [script('bash')]
-_tools-gitleaks:
+_tools-betterleaks:
     set -euo pipefail
     mkdir -p {{ tools_dir }}
-    if ! { test -x {{ tools_dir }}/gitleaks && {{ tools_dir }}/gitleaks version 2>/dev/null | grep -Fqx -e "{{ gitleaks_version }}" -e "v{{ gitleaks_version }}"; }; then
-      os="$({{ go }} env GOOS)"; arch="$({{ go }} env GOARCH)"
-      case "$arch" in amd64) arch=x64 ;; esac
-      asset="gitleaks_{{ gitleaks_version }}_${os}_${arch}.tar.gz"
-      base="https://github.com/gitleaks/gitleaks/releases/download/v{{ gitleaks_version }}"
+    if ! { test -x {{ tools_dir }}/betterleaks && {{ tools_dir }}/betterleaks --version 2>/dev/null | grep -Fqx -e "{{ betterleaks_version }}" -e "v{{ betterleaks_version }}"; }; then
+      case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "unsupported OS: $(uname -s)" >&2; exit 1 ;; esac
+      case "$(uname -m)" in x86_64|amd64) arch=x64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;; esac
+      asset="betterleaks_{{ betterleaks_version }}_${os}_${arch}.tar.gz"
+      base="https://github.com/betterleaks/betterleaks/releases/download/v{{ betterleaks_version }}"
       tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
       curl -sSfLo "$tmp/$asset" "$base/$asset"
-      curl -sSfLo "$tmp/checksums.txt" "$base/gitleaks_{{ gitleaks_version }}_checksums.txt"
-      (cd "$tmp" && grep " ${asset}\$" checksums.txt | sha256sum -c -)
-      tar -xzf "$tmp/$asset" -C "$tmp" gitleaks
-      install -m 0755 "$tmp/gitleaks" {{ tools_dir }}/gitleaks
+      curl -sSfLo "$tmp/checksums.txt" "$base/checksums.txt"
+      (cd "$tmp" && grep "  ${asset}\$" checksums.txt | sha256sum -c -)
+      tar -xzf "$tmp/$asset" -C "$tmp" betterleaks
+      install -m 0755 "$tmp/betterleaks" {{ tools_dir }}/betterleaks
     fi
 
 # Scan the tracked tree for credential shapes and forbidden identifiers.

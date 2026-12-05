@@ -167,23 +167,11 @@ jobs:
 
   # Comprehensive secret scan (complements the forbidden-words guard's curated denylist).
   secret-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0          # full history so the scan sees every commit on the branch
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish
-          cache: true
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
-        with:
-          # renovate: datasource=github-releases depName=casey/just
-          just-version: '1.59.0'
-      - run: just secret-scan
+    permissions:
+      contents: read
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@37f59996481ddf71715b3c9f0dddd01bd286447c # main
+    with:
+      config_path: .betterleaks.toml
 
   # DynamoDB backend integration tests (coordinate + checkpoint packages + acceptance gate).
   # Runs against dynamodb-local so no live AWS is required. This is a dedicated job (not a matrix

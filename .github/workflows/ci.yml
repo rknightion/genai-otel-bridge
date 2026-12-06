@@ -27,7 +27,7 @@ jobs:
   changes:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/changes.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/changes.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
     with:
       version-files: |
         # release-please's extra-file: the chart's version and appVersion lines carry
@@ -82,7 +82,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+      - uses: rknightion/.github/.github/actions/setup-uv@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
         if: matrix.python
       - run: uv sync --locked
         if: matrix.python
@@ -119,7 +119,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.59.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+      - uses: rknightion/.github/.github/actions/setup-uv@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
       - run: uv sync --locked
       # IaC toolchain for the `tf-validate` hygiene step: OpenTofu (tofu-native), tflint (correctness),
       # and checkov (AWS security posture). Only the hygiene leg needs them.
@@ -169,7 +169,7 @@ jobs:
   secret-scan:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
     with:
       config_path: .betterleaks.toml
       trufflehog_exclude_detectors: URI
@@ -218,7 +218,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
     with:
       # This chart renders CRD kinds (ExternalSecret + SecretStore) that kubeconform has no
       # built-in schema for. Give it the schema rather than reaching for
@@ -238,7 +238,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
 
   # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
   zizmor:
@@ -246,7 +246,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
     with:
       enforce: true
 

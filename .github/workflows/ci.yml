@@ -70,15 +70,23 @@ jobs:
             run: just test-envtest
           - name: semconv
             run: just semconv-check </dev/null
+          - name: spec
+            node: true
+            run: just spec-check </dev/null
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !matrix.node }}
         with:
           go-version-file: go.mod
           # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish
           cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.node
+        with:
+          node-version: '24'
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         id: setup-just
         with:
@@ -88,6 +96,13 @@ jobs:
         if: matrix.python
       - run: uv sync --locked
         if: matrix.python
+      - name: Install pinned Quint
+        if: matrix.node
+        run: |
+          npm ci --prefix tools/quint --ignore-scripts --no-audit --no-fund
+          expected_version="$(node -e 'console.log(require("./tools/quint/package.json").devDependencies["@informalsystems/quint"])')"
+          actual_version="$(tools/quint/node_modules/.bin/quint --version)"
+          test "$actual_version" = "$expected_version" || { echo "Expected quint ${expected_version}, found ${actual_version}" >&2; exit 1; }
       - run: ${{ matrix.run }}
       # Keep acceptance independent of build and vet failures after setup has succeeded.
       - name: Acceptance tests

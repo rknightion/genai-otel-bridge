@@ -243,20 +243,31 @@ func TestSchedulerTimingDegradedBackoffAndRecovery(t *testing.T) {
 			t.Fatal("expected successful commit on tick 2 to clear degraded mode")
 		}
 
-		// Tick 2 enqueues asynchronously so the worker clears degraded mode right after tickLoop
-		// plans its next wait; the following tick therefore observes !Degraded() and resumes normal
-		// jittered cadence ([54s, 66s]).
-		time.Sleep(DegradedBackoff)
-		synctest.Wait()
-		if got := loop.count(); got != 3 {
-			t.Fatalf("at 2*DegradedBackoff: collect count = %d, want 3", got)
-		}
+		// Tick 2 enqueues asynchronously, so tickLoop may plan its next wait either after
+		// the worker clears Degraded() (resuming normal jittered cadence [54s, 66s] immediately)
+		// or just before (waiting one more DegradedBackoff before resuming normal cadence).
+		// Accept both valid goroutine schedules without flaking under -race.
 		time.Sleep(67 * time.Second)
 		synctest.Wait()
-		if got := loop.count(); got != 4 {
-			t.Fatalf("after recovery (+67s): collect count = %d, want 4", got)
+		var dt time.Duration
+		switch got := loop.count(); got {
+		case 3:
+			dt = loop.at(2).Sub(loop.at(1))
+		case 2:
+			time.Sleep(DegradedBackoff - 67*time.Second)
+			synctest.Wait()
+			if got := loop.count(); got != 3 {
+				t.Fatalf("at 2*DegradedBackoff: collect count = %d, want 3", got)
+			}
+			time.Sleep(67 * time.Second)
+			synctest.Wait()
+			if got := loop.count(); got != 4 {
+				t.Fatalf("after recovery (+67s): collect count = %d, want 4", got)
+			}
+			dt = loop.at(3).Sub(loop.at(2))
+		default:
+			t.Fatalf("at DegradedBackoff+67s: collect count = %d, want 2 or 3", got)
 		}
-		dt := loop.at(3).Sub(loop.at(2))
 		if dt < 54*time.Second || dt > 66*time.Second {
 			t.Fatalf("recovered cadence interval = %v, want within [54s, 66s]", dt)
 		}

@@ -18,7 +18,7 @@ func TestWrapAuth(t *testing.T) {
 		}
 	}
 	for _, code := range []int{200, 404, 429, 500} {
-		if err := WrapAuth(code, base); err != base || errors.Is(err, ErrAuth) {
+		if err := WrapAuth(code, base); err != base || errors.Is(err, ErrAuth) { //nolint:errorlint // Verifies base is returned unchanged without wrapping.
 			t.Errorf("code %d: want the error unchanged, got %v", code, err)
 		}
 	}

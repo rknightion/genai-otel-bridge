@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
 	"os"
+
+	"gopkg.in/yaml.v3"
 )
 
 // perPipelineRules are the bundled rules that judge one pipeline's series. Each carries tenant and

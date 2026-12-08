@@ -252,7 +252,7 @@ func TestCollectErrorTaxonomy(t *testing.T) {
 		defer srv.Close()
 		lp := mkLoop(t, testConfig(srv), now)
 		_, err := lp.Collect(context.Background(), model.Watermark{})
-		if err != source.ErrQuotaExceeded {
+		if !errors.Is(err, source.ErrQuotaExceeded) {
 			t.Fatalf("429 ⇒ want ErrQuotaExceeded, got %v", err)
 		}
 	})
@@ -262,7 +262,7 @@ func TestCollectErrorTaxonomy(t *testing.T) {
 			defer srv.Close()
 			lp := mkLoop(t, testConfig(srv), now)
 			_, err := lp.Collect(context.Background(), model.Watermark{})
-			if err == nil || err == source.ErrQuotaExceeded {
+			if err == nil || errors.Is(err, source.ErrQuotaExceeded) {
 				t.Fatalf("status %d ⇒ want retryable non-quota error, got %v", code, err)
 			}
 		})

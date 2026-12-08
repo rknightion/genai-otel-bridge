@@ -24,7 +24,7 @@ func resolveECSIdentity(metadataURI string) string {
 		return ""
 	}
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(strings.TrimRight(metadataURI, "/") + "/task")
+	resp, err := client.Get(strings.TrimRight(metadataURI, "/") + "/task") //nolint:gosec // G704: ECS_CONTAINER_METADATA_URI_V4 is runtime-injected link-local metadata URI.
 	if err != nil {
 		slog.Warn("ECS task-metadata request failed; leader-election identity unresolved", "err", err)
 		return ""

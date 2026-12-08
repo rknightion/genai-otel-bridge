@@ -192,7 +192,7 @@ func NewScopeGate(cfg ScopeGateConfig) *ScopeGate {
 			if d <= 0 {
 				return 0
 			}
-			return rand.N(d)
+			return rand.N(d) //nolint:gosec // G404: non-cryptographic re-assertion jitter.
 		}
 	}
 	return &ScopeGate{cfg: cfg}

@@ -72,7 +72,11 @@ func TestDoBlocksOnExhaustedLimiterBeforeDialing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
-	if _, err := c.Do(req); err == nil {
+	resp, err := c.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
 		t.Fatal("expected ctx deadline from limiter.Wait, got nil")
 	}
 	if hit {
@@ -112,7 +116,11 @@ func TestDoInvokesObserverOnTransportError(t *testing.T) {
 	c := New(Config{Timeout: 2 * time.Second, AllowPrivate: true,
 		Observer: func(i RequestInfo) { got = i; calls++ }})
 	req, _ := http.NewRequest(http.MethodGet, url, nil)
-	if _, err := c.Do(req); err == nil {
+	resp, err := c.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
 		t.Fatal("expected transport error")
 	}
 	if calls != 1 {
@@ -128,7 +136,11 @@ func TestDoSkipsObserverWhenGuardBlocks(t *testing.T) {
 	c := New(Config{Timeout: time.Second, AllowPrivate: false,
 		Observer: func(RequestInfo) { calls++ }})
 	req, _ := http.NewRequest(http.MethodGet, "http://169.254.169.254/", nil)
-	if _, err := c.Do(req); err == nil {
+	resp, err := c.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
 		t.Fatal("expected egress guard to block the metadata IP")
 	}
 	if calls != 0 {
@@ -140,7 +152,11 @@ func TestDoRejectsDisallowedHost(t *testing.T) {
 	c := New(Config{UserAgent: "x", Timeout: time.Second, AllowHosts: []string{"api.portkey.ai"},
 		Limiter: rate.NewLimiter(rate.Inf, 1)})
 	req, _ := http.NewRequest(http.MethodGet, "https://evil.example.com/x", nil)
-	if _, err := c.Do(req); err == nil {
+	resp, err := c.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
 		t.Fatal("expected host-allowlist rejection")
 	}
 }
@@ -177,7 +193,7 @@ func TestRedactURLError(t *testing.T) {
 
 	// non-*url.Error passes through unchanged; nil ⇒ nil.
 	plain := errors.New("some non-url error")
-	if RedactURLError(plain) != plain {
+	if !errors.Is(RedactURLError(plain), plain) {
 		t.Fatal("a non-*url.Error must pass through unchanged")
 	}
 	if RedactURLError(nil) != nil {

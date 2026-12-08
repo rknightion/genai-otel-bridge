@@ -74,7 +74,12 @@ func TestShutdownServerForceClosesHungRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() { _ = srv.Serve(ln) }()
-	go func() { _, _ = http.Get("http://" + ln.Addr().String() + "/block") }()
+	go func() {
+		resp, gerr := http.Get("http://" + ln.Addr().String() + "/block")
+		if gerr == nil {
+			_ = resp.Body.Close()
+		}
+	}()
 
 	select {
 	case <-entered:

@@ -39,9 +39,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "gen:", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(*path, out, 0o644); err != nil {
+	if err := os.WriteFile(*path, out, 0o644); err != nil { //nolint:gosec // G306: checked-in generated Markdown, world-readable.
 		fmt.Fprintln(os.Stderr, "gen:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("gen: wrote telemetry catalogue to %s\n", *path)
+	fmt.Printf("gen: wrote telemetry catalogue to %s\n", *path) //nolint:forbidigo // CLI generator status output to stdout.
 }

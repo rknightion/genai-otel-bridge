@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -184,7 +185,7 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 	for range skipLines {
 		_, _, c, rerr := readLine(br, lineCap)
 		consumed += int64(c)
-		if rerr == io.EOF {
+		if errors.Is(rerr, io.EOF) {
 			// Fewer lines than the saved offset — the object ended early (shouldn't happen for a stable
 			// S3 object). Treat the page as exhausted rather than crash; the window's frontier won't
 			// advance unless this was the last page, so a genuine shortfall stays loud via window_lag.
@@ -198,7 +199,7 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 	recs = make([]model.LogRecord, 0, max)
 	for linesRead < max {
 		line, tooLong, c, rerr := readLine(br, lineCap)
-		if rerr == io.EOF {
+		if errors.Is(rerr, io.EOF) {
 			break
 		}
 		consumed += int64(c)
@@ -319,12 +320,12 @@ func readLine(br *bufio.Reader, limit int) (line []byte, tooLong bool, consumed 
 		} else {
 			buf = append(buf, chunk...) // ReadSlice's slice aliases the bufio buffer — copy it out now
 		}
-		switch e {
-		case bufio.ErrBufferFull:
+		switch {
+		case errors.Is(e, bufio.ErrBufferFull):
 			continue // more of this line remains in the stream
-		case nil:
+		case e == nil:
 			return buf, tooLong, consumed, nil
-		case io.EOF:
+		case errors.Is(e, io.EOF):
 			if total == 0 {
 				return nil, false, consumed, io.EOF // clean end, nothing pending (consumed==0)
 			}

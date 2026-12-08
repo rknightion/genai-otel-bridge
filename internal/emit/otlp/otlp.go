@@ -250,7 +250,7 @@ func (e *Emitter) post(ctx context.Context, url string, gz []byte) error {
 		}
 		now := e.now()
 		if now.After(deadline) {
-			return &emit.RetryableError{Status: lastStatus, Err: fmt.Errorf("retry budget exhausted: %v", lastErr)}
+			return &emit.RetryableError{Status: lastStatus, Err: fmt.Errorf("retry budget exhausted: %w", lastErr)}
 		}
 		sleep := jittered(delay, p.Jitter)
 		// [#122] Honour a 429 Retry-After: retry no sooner than the gateway's advertised throttle window
@@ -414,7 +414,7 @@ func jittered(d time.Duration, j float64) time.Duration {
 	if j <= 0 {
 		return d
 	}
-	return d + time.Duration(float64(d)*j*(rand.Float64()*2-1))
+	return d + time.Duration(float64(d)*j*(rand.Float64()*2-1)) //nolint:gosec // G404: non-cryptographic retry backoff jitter.
 }
 
 func gzipBytes(b []byte) ([]byte, error) {

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"net/http"
 	"net/http/httptest"
@@ -140,7 +141,8 @@ func invokeValidateCLI(t *testing.T, path, body string) (stdout, stderr string, 
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		if exit, ok := err.(*exec.ExitError); ok && ctx.Err() == nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && ctx.Err() == nil {
 			return out.String(), errOut.String(), exit.ExitCode()
 		}
 		t.Fatalf("run -validate-config: %v (context: %v, stderr: %s)", err, ctx.Err(), errOut.String())

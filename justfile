@@ -52,7 +52,7 @@ cloud-bootstrap: setup _tools-betterleaks
 
 # The pre-commit gate: every CI leg that runs with only the language toolchain installed.
 [group('check')]
-check: fmt-check build typecheck lint (gen-check 'locked') test test-race test-acceptance test-envtest secret-scan forbidden-words spdx-check (helm-lint 'locked') tf-validate
+check: fmt-check build typecheck lint (gen-check 'locked') test test-race test-acceptance test-envtest spec-check secret-scan forbidden-words spdx-check (helm-lint 'locked') tf-validate
 
 # CI superset: semconv-check and e2e need a Docker daemon; test-dynamodb needs the DynamoDB Local service container.
 [group('check')]
@@ -127,6 +127,23 @@ test-envtest: _tools
     export KUBEBUILDER_ASSETS="$assets"
     echo "envtest assets: $KUBEBUILDER_ASSETS"
     {{ go }} test -tags envtest -count=1 ./test/integration/...
+
+# Typecheck, simulate invariants, and run scenario tests for the leader-election and checkpoint Quint model.
+[group('check')]
+[no-exit-message]
+spec-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v node >/dev/null 2>&1 || { echo "node is required for spec-check" >&2; exit 1; }
+    expected_version="$(node -e 'console.log(require("./tools/quint/package.json").devDependencies["@informalsystems/quint"])')"
+    quint_bin="tools/quint/node_modules/.bin/quint"
+    if [[ ! -x "$quint_bin" ]] || [[ "$("$quint_bin" --version)" != "$expected_version" ]]; then
+      command -v npm >/dev/null 2>&1 || { echo "npm is required to install pinned quint ${expected_version} from tools/quint/package-lock.json" >&2; exit 1; }
+      npm ci --prefix tools/quint --ignore-scripts --no-audit --no-fund
+    fi
+    spec="internal/coordinate/leader_checkpoint.qnt"
+    "$quint_bin" run "$spec" --backend=typescript --main=leader_checkpoint --invariant=safetyInvariants --max-samples=300 --max-steps=30 --seed=0x20260656 --verbosity=1
+    "$quint_bin" test "$spec" --backend=typescript --main=leader_checkpoint --seed=0x20260656 --verbosity=1
 
 # Run DynamoDB tests; this CI-only leg needs the dynamodb-local service container at DYNAMODB_ENDPOINT.
 [group('check')]

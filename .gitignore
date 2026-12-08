@@ -15,6 +15,7 @@
 # Pinned task tooling (installed by just recipes)
 /.tools/
 /.venv/
+/tools/quint/node_modules/
 __pycache__/
 
 # Go

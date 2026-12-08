@@ -1,21 +1,217 @@
+# Canonical golangci-lint v2 baseline (rknightion/.github docs/go-standard.md)
+# extended with genai-otel-bridge architectural depguard and forbidigo rules.
 version: "2"
+
 linters:
+  default: standard
   enable:
-    - errcheck
-    - govet
-    - ineffassign
+    - bodyclose
+    - depguard
+    - errorlint
+    - forbidigo
+    - gosec
     - misspell
-    - staticcheck
-    - unused
+    - unconvert
+  settings:
+    depguard:
+      rules:
+        deprecated-stdlib:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: io/ioutil
+              desc: Use os or io instead of the deprecated io/ioutil package.
+        no-otel-semconv:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: go.opentelemetry.io/otel/semconv
+              desc: Avoid upstream otel/semconv schema churn (ErrSchemaURLConflict); use resource.NewSchemaless or generated semconv constants.
+        no-otlp-collector-proto:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: go.opentelemetry.io/proto/otlp/collector
+              desc: Hand-encode OTLP requests via protowire rather than importing collector/* protos.
+        model-pure:
+          list-mode: lax
+          files:
+            - "**/internal/model/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/
+              desc: internal/model is the central vendor-neutral seam and must not import other internal packages.
+        source-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/source/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/app
+              desc: Sources must not import the composition root (internal/app).
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/selfobs
+              desc: Sources must not import internal/selfobs; use injected source.Deps hooks.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/schedule
+              desc: Sources must not import internal/schedule; signal via source sentinel errors.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/emit
+              desc: Sources must not import internal/emit; return model.Batch instead.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/checkpoint
+              desc: Sources must not import internal/checkpoint; use source.ScopeMatchStore or model.Watermark.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/tenancy
+              desc: Sources must not import internal/tenancy.
+        portkey-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/source/portkey/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source/langsmith
+              desc: Vendor source packages must stay isolated from each other.
+        langsmith-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/source/langsmith/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source/portkey
+              desc: Vendor source packages must stay isolated from each other.
+        selfobs-decoupled:
+          list-mode: lax
+          files:
+            - "**/internal/selfobs/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/config
+              desc: internal/selfobs must not import internal/config; map YAML into selfobs-owned config structs in main.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/app
+              desc: internal/selfobs must not import internal/app.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/httpx
+              desc: internal/selfobs must not import internal/httpx; wire httpx.Observer in internal/app.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/emit
+              desc: internal/selfobs must not import internal/emit; wire observers in internal/app.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source
+              desc: internal/selfobs must not import internal/source.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/schedule
+              desc: internal/selfobs must not import internal/schedule; keep shared loopid in internal/loopid.
+        app-no-selfobs:
+          list-mode: lax
+          files:
+            - "**/internal/app/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/selfobs
+              desc: internal/app must not import internal/selfobs; use PipelineTelemetry.
+        tenancy-decoupled:
+          list-mode: lax
+          files:
+            - "**/internal/tenancy/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/app
+              desc: internal/tenancy must import internal/config only.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source
+              desc: internal/tenancy must import internal/config only.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/selfobs
+              desc: internal/tenancy must import internal/config only.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/schedule
+              desc: internal/tenancy must import internal/config only.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/emit
+              desc: internal/tenancy must import internal/config only.
+        helmgen-no-config:
+          list-mode: lax
+          files:
+            - "**/internal/config/gen/helmgen/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/config
+              desc: helmgen must not import internal/config (avoids cycle with in-package gate tests).
+        emit-decoupled:
+          list-mode: lax
+          files:
+            - "**/internal/emit/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/selfobs
+              desc: internal/emit must not import internal/selfobs; use Observer callbacks.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/config
+              desc: internal/emit must not import internal/config.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source
+              desc: internal/emit must not import internal/source.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/app
+              desc: internal/emit must not import internal/app.
+        httpx-decoupled:
+          list-mode: lax
+          files:
+            - "**/internal/httpx/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/selfobs
+              desc: internal/httpx must not import internal/selfobs; use Config.Observer.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/config
+              desc: internal/httpx must not import internal/config.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source
+              desc: internal/httpx must not import internal/source.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/app
+              desc: internal/httpx must not import internal/app.
+        no-vendor-in-core:
+          list-mode: lax
+          files:
+            - "**/internal/config/*.go"
+            - "**/internal/schedule/**"
+            - "**/internal/emit/**"
+            - "**/internal/checkpoint/**"
+            - "**/internal/coordinate/**"
+            - "**/internal/httpx/**"
+            - "**/internal/selfobs/**"
+            - "**/internal/tenancy/**"
+            - "**/internal/cleanup/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source/portkey
+              desc: Core code must stay vendor-neutral; never import vendor source packages.
+            - pkg: github.com/rknightion/genai-otel-bridge/internal/source/langsmith
+              desc: Core code must stay vendor-neutral; never import vendor source packages.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print.*$
+          msg: Use structured logging (log/slog) instead of fmt.Print*.
+        - pattern: ^log\.(Print|Fatal|Panic).*$
+          msg: Use structured logging (log/slog) instead of stdlib log.
+        - pattern: ^http\.DefaultClient$
+          msg: Use httpx.New (SSRF guard, timeouts, User-Agent) or an explicit *http.Client instead of http.DefaultClient.
+        - pattern: ^http\.(Get|Post|PostForm|Head)$
+          msg: Use httpx.New or an explicit *http.Client instead of package-level net/http helpers.
+        - pattern: ^http\.(DefaultServeMux|Handle|HandleFunc)$
+          msg: Register handlers on a private *http.ServeMux instead of http.DefaultServeMux.
+        - pattern: ^go\.opentelemetry\.io/otel/sdk/resource\.(Default|Merge)$
+          msg: Use resource.NewSchemaless to avoid ErrSchemaURLConflict and semconv churn (AR-C5).
   exclusions:
+    generated: lax
     rules:
       # Test fakes (httptest handlers, helper Enqueue/Collect/Save) intentionally ignore errors that
       # cannot meaningfully fail in-test; keep errcheck strict on production code only.
-      - path: _test\.go
+      # Test fixtures also use weaker hashes, synthetic credentials, local subprocesses or http.Get/DefaultClient.
+      - path: _test\.go$
         linters:
           - errcheck
+          - forbidigo
+          - gosec
+      # Test e2e harness is a standalone fake OTLP/vendor helper binary, not production service code.
+      - path: ^test/e2e/harness/
+        linters:
+          - forbidigo
+          - gosec
+
 formatters:
   enable:
     - gofmt
-run:
-  timeout: 5m
+    - goimports
+  exclusions:
+    generated: lax

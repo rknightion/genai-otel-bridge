@@ -59,11 +59,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "gen:", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(*valuesPath, out, 0o644); err != nil {
+	if err := os.WriteFile(*valuesPath, out, 0o644); err != nil { //nolint:gosec // G306: checked-in generated YAML, world-readable.
 		fmt.Fprintln(os.Stderr, "gen: write values.yaml:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("gen: wrote generated config + source-examples blocks to %s\n", *valuesPath)
+	fmt.Printf("gen: wrote generated config + source-examples blocks to %s\n", *valuesPath) //nolint:forbidigo // CLI generator status output to stdout.
 
 	// ECS deployment target: the full default config rendered under the DynamoDB-backed ECS profile
 	// (helmgen.ECSProfile) PLUS the same commented all-loops source-examples (env-refs neutralized) —
@@ -75,9 +75,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "gen:", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(*ecsConfigPath, ecsConfig, 0o644); err != nil {
+	if err := os.WriteFile(*ecsConfigPath, ecsConfig, 0o644); err != nil { //nolint:gosec // G306: checked-in generated YAML, world-readable.
 		fmt.Fprintln(os.Stderr, "gen: write ECS config:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("gen: wrote generated ECS config to %s\n", *ecsConfigPath)
+	fmt.Printf("gen: wrote generated ECS config to %s\n", *ecsConfigPath) //nolint:forbidigo // CLI generator status output to stdout.
 }

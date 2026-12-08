@@ -2,7 +2,11 @@
 
 package otlp
 
-import "google.golang.org/protobuf/encoding/protowire"
+import (
+	"math"
+
+	"google.golang.org/protobuf/encoding/protowire"
+)
 
 // decodePartialSuccess extracts the partial_success reject count + error_message from a 2xx OTLP export
 // response body (ExportMetricsServiceResponse / ExportLogsServiceResponse). [#80] The OTLP/HTTP spec's
@@ -32,7 +36,7 @@ func decodePartialSuccess(body []byte) (rejected int64, msg string) {
 			if vl < 0 {
 				return 0, ""
 			}
-			rejected = int64(v)
+			rejected = int64(min(v, math.MaxInt64))
 			sub = sub[vl:]
 		case num == 2 && typ == protowire.BytesType:
 			b, vl := protowire.ConsumeBytes(sub)

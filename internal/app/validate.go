@@ -67,7 +67,7 @@ var validateEnvRefRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 // The hash of a config with an unset ${ENV} ref covers its placeholder, so it matches a running
 // leader's only when CI has the same environment.
 func ValidateConfigFile(path string) (table, hash string, err error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: operator-configured config file path.
 	if err != nil {
 		return "", "", fmt.Errorf("read %s: %w", path, err)
 	}

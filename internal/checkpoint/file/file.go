@@ -35,7 +35,7 @@ type Store struct {
 // New loads the file. Absent ⇒ empty store. Corrupt ⇒ error unless ignoreInvalid (loud bootstrap).
 func New(path string, ignoreInvalid bool) (*Store, error) {
 	s := &Store{path: path, data: map[string]record{}}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: operator-configured checkpoint file path.
 	if os.IsNotExist(err) {
 		return s, nil
 	}
@@ -104,7 +104,7 @@ func (s *Store) flushLocked() error {
 		return err
 	}
 	tmp := s.path + ".tmp"
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o750); err != nil {
 		return err
 	}
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {

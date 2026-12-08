@@ -454,7 +454,7 @@ type LoopConfig struct {
 // Load reads, secret-resolves, and structurally parses the config. Secret resolution failure
 // (unset ${ENV} / missing file:) is fatal here (F21).
 func Load(path string) (*Config, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: operator-configured config file path.
 	if err != nil {
 		return nil, fmt.Errorf("config: read %s: %w", path, err)
 	}
@@ -849,7 +849,7 @@ func resolveSecretsNode(n *yaml.Node, ph map[string]string) error {
 		}
 		if strings.HasPrefix(val, "file:") {
 			p := strings.TrimSpace(strings.TrimPrefix(val, "file:"))
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(p) //nolint:gosec // G304: operator-configured file: secret reference.
 			if err != nil {
 				return fmt.Errorf("config: file secret %q: %w", p, err)
 			}

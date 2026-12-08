@@ -432,5 +432,5 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 
 // jitter returns d ± frac (uniform), used on every tick to de-align loops/replicas.
 func jitter(d time.Duration, frac float64) time.Duration {
-	return d + time.Duration(float64(d)*frac*(rand.Float64()*2-1))
+	return d + time.Duration(float64(d)*frac*(rand.Float64()*2-1)) //nolint:gosec // G404: non-cryptographic tick jitter.
 }

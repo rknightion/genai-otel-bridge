@@ -39,7 +39,7 @@ func (d dirSecretReader) Read(tenant, file string) (string, error) {
 	if err := bareElement(file); err != nil {
 		return fail(fmt.Errorf("the file name %w", err))
 	}
-	f, err := os.Open(filepath.Join(d.root, tenant, file))
+	f, err := os.Open(filepath.Join(d.root, tenant, file)) //nolint:gosec // G304: tenant and file are validated as bare path elements before joining.
 	if err != nil {
 		return fail(withoutPath(err))
 	}

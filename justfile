@@ -58,17 +58,17 @@ ci: check test-dynamodb e2e
 
 # Format Go, Python and this justfile in place.
 [group('check')]
-fmt:
-    git ls-files -z -- '*.go' | xargs -0 gofmt -s -w
+fmt: _tools-lint
+    {{ tools_dir }}/golangci-lint fmt
     uv run --locked ruff format
     just --fmt
 
 # Verify Go, Python and justfile formatting without mutating tracked files.
 [group('check')]
 [no-exit-message]
-fmt-check:
+fmt-check: _tools-lint
     just --fmt --check
-    @out="$(git ls-files -z -- '*.go' | xargs -0 gofmt -s -l)"; if [ -n "$out" ]; then echo "gofmt: needs formatting (run 'just fmt'):"; echo "$out"; exit 1; fi
+    {{ tools_dir }}/golangci-lint fmt --diff
     uv run --locked ruff format --check
 
 # Type-check Go and the Python helpers.
@@ -84,7 +84,7 @@ typecheck-python:
 # Lint Python and Go (plain, acceptance and envtest/e2e builds).
 [group('check')]
 [no-exit-message]
-lint: _tools
+lint: _tools-lint
     uv run --locked ruff check
     just _ast-grep scan
     {{ tools_dir }}/golangci-lint run
@@ -362,7 +362,7 @@ publish: _tools-e2e
 
 [private]
 [script('bash')]
-_tools:
+_tools-lint:
     set -euo pipefail
     mkdir -p {{ tools_dir }}
     os="$({{ go }} env GOOS)"; arch="$({{ go }} env GOARCH)"
@@ -377,6 +377,12 @@ _tools:
       tar -xzf "$tmp/$asset" -C "$tmp"
       install -m 0755 "$tmp/golangci-lint-${release_version}-$os-$arch/golangci-lint" {{ tools_dir }}/golangci-lint
     fi
+
+[private]
+[script('bash')]
+_tools: _tools-lint
+    set -euo pipefail
+    mkdir -p {{ tools_dir }}
     setup_envtest_module_version="$({{ go }} list -m -json sigs.k8s.io/controller-runtime/tools/setup-envtest@{{ setup_envtest_version }} | awk -F '"' '$2 == "Version" { print $4; exit }')"
     if ! { test -x {{ tools_dir }}/setup-envtest && {{ go }} version -m {{ tools_dir }}/setup-envtest | awk '$1 == "mod" { print $3; exit }' | grep -Fqx "$setup_envtest_module_version"; }; then
       GOBIN={{ tools_dir }} {{ go }} install sigs.k8s.io/controller-runtime/tools/setup-envtest@{{ setup_envtest_version }}

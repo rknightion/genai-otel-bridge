@@ -55,7 +55,7 @@ const (
 // tenantSecretsRoot is the directory each tenant's secret files are read from in the tenant shape:
 // <root>/<tenant id>/<file>, the files a tenant's token_file and value_file name (design §2). The chart
 // mounts each tenant's Secret there. A constant, not a config key; a legacy install never reads it.
-const tenantSecretsRoot = "/var/run/secrets/genai-otel-bridge/tenants"
+const tenantSecretsRoot = "/var/run/secrets/genai-otel-bridge/tenants" //nolint:gosec // G101: directory mount path, not a credential.
 
 func main() {
 	cfgPath := flag.String("config", "/etc/genai-otel-bridge/config.yaml", "config file")
@@ -75,7 +75,7 @@ func main() {
 	// (here + in the self-obs resource wiring below) is also what makes the `-X .../version.Version=…`
 	// stamp actually LINK into the binary — without a real import the linker drops it and it stays "dev".
 	if *versionMode {
-		fmt.Println(version.String())
+		fmt.Println(version.String()) //nolint:forbidigo // CLI -version writes to stdout.
 		return
 	}
 

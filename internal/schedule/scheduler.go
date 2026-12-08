@@ -11,12 +11,12 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/rknightion/genai-otel-bridge/internal/logging"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 )
 
 // tracerName scopes the self-APM spans this package emits. Spans go through the OTel GLOBAL tracer, so
@@ -272,10 +272,10 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	// [followup §4] One span per tick covering the SYNCHRONOUS work (collect → enqueue). The async emit
 	// runs in the runner's worker (decoupled via the queue), so it is NOT in this span — it is covered by
 	// emit_errors_total + the upstream-request histogram; cross-queue span propagation is a future path.
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "loop.tick", trace.WithAttributes(attribute.String("loop", name)))
+	ctx, span := otel.Tracer(tracerName).Start(ctx, semconv.LoopTickSpan, trace.WithAttributes(semconv.LoopKey.String(name)))
 	defer span.End()
 	if sp.Runner.Busy() {
-		span.SetAttributes(attribute.String("outcome", "skipped_busy"))
+		span.SetAttributes(semconv.OutcomeKey.String("skipped_busy"))
 		// [CP-C1] prior batch in flight — skip collect. Signal catch-up (fast retry) only for a WINDOWED
 		// loop that is genuinely draining a backlog; a snapshot loop (Window==0) must NOT accelerate to
 		// 2s ticks just because a slow emit outlasted its cadence ([#92]) — that mirrors the end-of-tick
@@ -292,7 +292,7 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 		decision, err := sp.Gate.Before(ctx)
 		switch {
 		case err != nil && ctx.Err() != nil:
-			span.SetAttributes(attribute.String("outcome", "cancelled"))
+			span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
 			return tickOutcome{}
 		case err != nil && decision == source.ScopeProceed:
 			// [PR #548 review] Inside a matched pipeline's grace: collect anyway, but keep the auth signal
@@ -308,17 +308,17 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 		case decision == source.ScopeMismatched:
 			// Degraded, so the loop is next ticked at DegradedBackoff; its next successful save clears it.
 			sp.Runner.Degrade("scope_mismatch")
-			span.SetAttributes(attribute.String("outcome", "scope_mismatch"))
+			span.SetAttributes(semconv.OutcomeKey.String("scope_mismatch"))
 			return tickOutcome{}
 		default: // ScopeWait, and any value the gate does not define
-			span.SetAttributes(attribute.String("outcome", "scope_wait"))
+			span.SetAttributes(semconv.OutcomeKey.String("scope_wait"))
 			return tickOutcome{}
 		}
 	}
 	wm, err := sp.Runner.Since(ctx) // [CP-C1] in-memory saved frontier, or persisted checkpoint
 	if err != nil && ctx.Err() != nil {
 		// [#368] leadership lost / shutdown mid-load: the cancellation, not a checkpoint failure
-		span.SetAttributes(attribute.String("outcome", "cancelled"))
+		span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
 		return tickOutcome{}
 	}
 	// A failed assertion outside the grace still raises its auth signal even when Since fails.
@@ -373,7 +373,7 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	case errors.Is(err, source.ErrQuotaExceeded):
 		// Discard, no advance (F34); the tick loop stretches the wait while the streak lasts [#370].
 		m.SamplesSkipped(id, "quota_exceeded", 1)
-		span.SetAttributes(attribute.String("outcome", "quota_exceeded"))
+		span.SetAttributes(semconv.OutcomeKey.String("quota_exceeded"))
 		return tickOutcome{quota: true}
 	case errors.Is(err, source.ErrGranularityUnexpected):
 		// [Cdx-M5] A granularity flip is alertable + no-advance (F27). Degrade the loop so the scheduler
@@ -387,7 +387,7 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	case err != nil && ctx.Err() != nil:
 		// [#368] Leadership lost or shutdown mid-collect: the error is the cancellation, not an upstream
 		// failure, so neither count nor warn. Nothing was enqueued, so nothing advances.
-		span.SetAttributes(attribute.String("outcome", "cancelled"))
+		span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
 		return tickOutcome{}
 	case err != nil:
 		// An auth failure (401/403, source.ErrAuth) is still a counted collect error, but the tick loop
@@ -408,9 +408,9 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 		return tickOutcome{collected: true} // ctx cancelled (leadership loss / shutdown)
 	}
 	span.SetAttributes(
-		attribute.String("outcome", "enqueued"),
-		attribute.Int("samples", len(batch.Samples)),
-		attribute.Int("logs", len(batch.Logs)),
+		semconv.OutcomeKey.String("enqueued"),
+		semconv.SamplesKey.Int(len(batch.Samples)),
+		semconv.LogsKey.Int(len(batch.Logs)),
 	)
 	// Per-tick detail for bring-up (Debug — silent at the default info level). Not rate-limited: it only
 	// fires when debug is explicitly enabled, and a steady cadence makes it self-bounding.

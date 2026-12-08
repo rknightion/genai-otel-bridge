@@ -1,0 +1,10 @@
+# Weaver Forge config: the Weaver semantic conventions reference in docs/semconv.md.
+params:
+  namespace: genai_otel_bridge
+  service_name: genai-otel-bridge
+
+templates:
+  - template: semconv.md.j2
+    filter: '{spans: [.groups[] | select(.type == "span")] | sort_by(.id), metrics: [.groups[] | select(.type == "metric")] | sort_by(.metric_name), attributes: [.groups[] | select(.type == "attribute_group" and (.id == ("registry." + $params.namespace) or (.id | startswith("registry." + $params.namespace + ".")))) | .attributes[]] | sort_by(.name)}'
+    application_mode: single
+    file_name: semconv.md

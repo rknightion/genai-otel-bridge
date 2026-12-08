@@ -1,0 +1,99 @@
+groups:
+  - id: span.loop.tick
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "One synchronous scheduler tick covering collection through enqueue."
+    attributes:
+      - ref: loop
+        requirement_level: required
+      - ref: outcome
+        requirement_level: recommended
+      - ref: samples
+        requirement_level:
+          conditionally_required: "when outcome is enqueued"
+      - ref: logs
+        requirement_level:
+          conditionally_required: "when outcome is enqueued"
+
+  - id: span.loop.emit
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Asynchronous worker execution emitting one queued batch and committing its watermark."
+    attributes:
+      - ref: loop
+        requirement_level: required
+
+  - id: span.loop.commit
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Durable checkpoint watermark commit for one loop batch."
+    attributes:
+      - ref: loop
+        requirement_level: required
+      - ref: outcome
+        requirement_level: recommended
+
+  - id: span.portkey.logs_export.create
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Portkey logs export lifecycle step: create export job."
+    attributes: []
+
+  - id: span.portkey.logs_export.page
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Portkey logs export lifecycle step: advance to next export page."
+    attributes: []
+
+  - id: span.portkey.logs_export.start
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Portkey logs export lifecycle step: start created export job."
+    attributes: []
+
+  - id: span.portkey.logs_export.poll
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Portkey logs export lifecycle step: poll running export job status."
+    attributes: []
+
+  - id: span.portkey.logs_export.download
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Portkey logs export lifecycle step: download and strip export chunk."
+    attributes: []
+
+  - id: span.portkey.logs_export.blocked
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Portkey logs export lifecycle step: wait while export window is blocked."
+    attributes: []
+
+  - id: span.genai_otel_bridge.upstream.http
+    type: span
+    span_kind: client
+    stability: development
+    brief: "Outbound HTTP call to an upstream AI platform API or OTLP gateway."
+    note: "References standard OpenTelemetry HTTP attributes instead of redefining them."
+    attributes:
+      - ref: http.request.method
+        requirement_level: required
+      - ref: server.address
+        requirement_level: required
+      - ref: server.port
+        requirement_level: recommended
+      - ref: http.response.status_code
+        requirement_level:
+          conditionally_required: "when a response arrived"
+      - ref: error.type
+        requirement_level:
+          conditionally_required: "when the exchange failed"

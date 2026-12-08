@@ -1,5 +1,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+import 'semconv.just'
+
 # renovate: datasource=github-releases depName=golangci/golangci-lint versioning=semver
 golangci_lint_version := env('GOLANGCI_LINT_VERSION', 'v2.15.0')
 # renovate: datasource=github-tags depName=kubernetes-sigs/controller-runtime versioning=loose
@@ -52,9 +54,9 @@ cloud-bootstrap: setup _tools-betterleaks
 [group('check')]
 check: fmt-check build typecheck lint (gen-check 'locked') test test-race test-acceptance test-envtest secret-scan forbidden-words spdx-check (helm-lint 'locked') tf-validate
 
-# CI superset: test-dynamodb needs the DynamoDB Local service container; e2e needs a Docker daemon for k3d and image builds.
+# CI superset: semconv-check and e2e need a Docker daemon; test-dynamodb needs the DynamoDB Local service container.
 [group('check')]
-ci: check test-dynamodb e2e
+ci: check semconv-check test-dynamodb e2e
 
 # Format Go, Python and this justfile in place.
 [group('check')]

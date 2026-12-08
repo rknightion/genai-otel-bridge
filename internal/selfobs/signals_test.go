@@ -6,17 +6,84 @@ import (
 	"go/parser"
 	"go/token"
 	"sort"
+	"strconv"
 	"testing"
 
 	"github.com/rknightion/genai-otel-bridge/internal/docs/signal"
 )
 
-// instrumentUnitsFromSource extracts the string-literal first arg of every mk/mg/mh/mo(...) call in
-// metrics.go, prefixed "genai_otel_bridge_" (the constructors add that prefix at runtime), mapped to
-// the unit the instrument is created with: mk counters are created with no unit (""), mg/mh take it
-// as their third argument. This is the wire unit the gateway sees.
+// semconvMetricConsts parses the Weaver-generated semconv metrics file into a const-name -> string
+// map so instrumentUnitsFromSource resolves semconv.<Const> references in metrics.go cleanly.
+func semconvMetricConsts(t *testing.T) map[string]string {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "../telemetry/semconv/metrics.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse semconv/metrics.go: %v", err)
+	}
+	out := map[string]string{}
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range vs.Names {
+				if i >= len(vs.Values) {
+					continue
+				}
+				lit, ok := vs.Values[i].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				val, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatalf("unquote semconv.%s: %v", name.Name, err)
+				}
+				out[name.Name] = val
+			}
+		}
+	}
+	return out
+}
+
+func resolveStringExpr(t *testing.T, expr ast.Expr, semconvConsts map[string]string) (string, bool) {
+	t.Helper()
+	switch e := expr.(type) {
+	case *ast.BasicLit:
+		if e.Kind != token.STRING {
+			return "", false
+		}
+		v, err := strconv.Unquote(e.Value)
+		if err != nil {
+			t.Fatalf("unquote %s: %v", e.Value, err)
+		}
+		return v, true
+	case *ast.SelectorExpr:
+		id, ok := e.X.(*ast.Ident)
+		if !ok || id.Name != "semconv" {
+			return "", false
+		}
+		v, ok := semconvConsts[e.Sel.Name]
+		if !ok {
+			t.Fatalf("unknown semconv constant %s in metrics.go", e.Sel.Name)
+		}
+		return v, true
+	default:
+		return "", false
+	}
+}
+
+// instrumentUnitsFromSource extracts the resolved name and unit of every mk/mg/mh/mo(...) call in
+// metrics.go, mapped to the unit the instrument is created with: mk counters are created with no
+// unit (""), mg/mh/mo take it as their third argument. This is the wire unit the gateway sees.
 func instrumentUnitsFromSource(t *testing.T) map[string]string {
 	t.Helper()
+	semconvConsts := semconvMetricConsts(t)
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "metrics.go", nil, 0)
 	if err != nil {
@@ -32,22 +99,22 @@ func instrumentUnitsFromSource(t *testing.T) map[string]string {
 		if !ok || (id.Name != "mk" && id.Name != "mg" && id.Name != "mh" && id.Name != "mo") || len(call.Args) == 0 {
 			return true
 		}
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
+		name, ok := resolveStringExpr(t, call.Args[0], semconvConsts)
+		if !ok {
 			return true
 		}
 		unit := ""
 		if id.Name != "mk" {
 			if len(call.Args) < 3 {
-				t.Fatalf("%s call for %s has no unit argument", id.Name, lit.Value)
+				t.Fatalf("%s call for %s has no unit argument", id.Name, name)
 			}
-			ulit, ok := call.Args[2].(*ast.BasicLit)
-			if !ok || ulit.Kind != token.STRING {
-				t.Fatalf("%s call for %s: unit argument is not a string literal", id.Name, lit.Value)
+			u, ok := resolveStringExpr(t, call.Args[2], semconvConsts)
+			if !ok {
+				t.Fatalf("%s call for %s: unit argument is not a string literal or semconv constant", id.Name, name)
 			}
-			unit = ulit.Value[1 : len(ulit.Value)-1]
+			unit = u
 		}
-		units["genai_otel_bridge_"+lit.Value[1:len(lit.Value)-1]] = unit
+		units[name] = unit
 		return true
 	})
 	return units

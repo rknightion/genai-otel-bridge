@@ -16,8 +16,8 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/logging"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -217,7 +217,7 @@ func (r *LoopRunner) Run(leaderCtx context.Context) {
 			// 1, which is what GenaiOtelBridgeQueueBackpressure alerts on.
 			r.m.QueueDepth(r.id, 1)
 			ctx := trace.ContextWithSpanContext(leaderCtx, b.parent)
-			ctx, span := otel.Tracer(tracerName).Start(ctx, "loop.emit", trace.WithAttributes(attribute.String("loop", r.name)))
+			ctx, span := otel.Tracer(tracerName).Start(ctx, semconv.LoopEmitSpan, trace.WithAttributes(semconv.LoopKey.String(r.name)))
 			r.ProcessBatch(ctx, b.batch)
 			span.End()
 			r.m.QueueDepth(r.id, 0)
@@ -397,7 +397,7 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 	if ctx.Err() != nil {
 		return false
 	}
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "loop.commit", trace.WithAttributes(attribute.String("loop", r.name)))
+	ctx, span := otel.Tracer(tracerName).Start(ctx, semconv.LoopCommitSpan, trace.WithAttributes(semconv.LoopKey.String(r.name)))
 	defer span.End()
 	w := model.Watermark{Time: t, Cursor: cursor, Epoch: epoch}
 	err := r.cp.Save(ctx, key, w)
@@ -405,7 +405,7 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 	defer r.mu.Unlock()
 	if err != nil {
 		if !errors.Is(err, checkpoint.ErrStaleWrite) {
-			span.SetAttributes(attribute.String("outcome", "error"))
+			span.SetAttributes(semconv.OutcomeKey.String("error"))
 			if ctx.Err() != nil {
 				// [#368] The save was cut short by leadership loss or shutdown: not a checkpoint failure, so
 				// no checkpoint_save count, no warn and no saveFails step towards the degrade threshold.
@@ -430,11 +430,11 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 		// Count and log it, and re-sync the in-memory frontier to durable either way so Since() never
 		// runs ahead of a rejected write.
 		if stored, lerr := r.cp.Load(ctx, key); lerr == nil {
-			span.SetAttributes(attribute.String("outcome", "stale"))
+			span.SetAttributes(semconv.OutcomeKey.String("stale"))
 			// [#368] Under a cancelled ctx the fence is the expected hand-over to the next (higher-epoch)
 			// leader, not a stuck loop: the write stays rejected, but it is neither counted nor degraded.
 			if isFencedWrite(stored, w) && ctx.Err() == nil {
-				span.SetAttributes(attribute.String("outcome", "fenced"))
+				span.SetAttributes(semconv.OutcomeKey.String("fenced"))
 				r.m.EmitError(r.id, "checkpoint_fenced")
 				slog.Warn("checkpoint forward-write fenced (stale-epoch or concurrent leader); not advancing",
 					r.logArgs("loop", r.name, "attempted", w.Time, "durable", stored.Time, "epoch", epoch, "durable_epoch", stored.Epoch)...)
@@ -450,11 +450,11 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 			}
 			r.frontier, r.hasFront = stored, true
 		} else {
-			span.SetAttributes(attribute.String("outcome", "error"))
+			span.SetAttributes(semconv.OutcomeKey.String("error"))
 		}
 		return false
 	}
-	span.SetAttributes(attribute.String("outcome", "committed"))
+	span.SetAttributes(semconv.OutcomeKey.String("committed"))
 	r.saveFails = 0
 	if r.degraded { // [#120] zero the gauge on the SAME {loop,reason} series before clearing (no stuck-at-1)
 		r.m.LoopDegraded(r.id, r.degradeReason, false)

@@ -1,0 +1,162 @@
+groups:
+  - id: registry.genai_otel_bridge
+    type: attribute_group
+    brief: Attributes genai-otel-bridge records on its own self-observability metrics and spans.
+    attributes:
+      - id: source
+        type: string
+        stability: development
+        brief: Configured source instance identifier.
+        examples: ["portkey-main"]
+      - id: loop
+        type: string
+        stability: development
+        brief: Polling loop identifier.
+        examples: ["analytics", "logs_export", "sessions", "runs"]
+      - id: tenant
+        type: string
+        stability: development
+        brief: Configured tenant identifier (tenant shape only).
+        examples: ["team-a"]
+      - id: pipeline
+        type: string
+        stability: development
+        brief: Configured pipeline identifier (tenant shape only).
+        examples: ["portkey-prod"]
+      - id: reason
+        type: string
+        stability: development
+        brief: Bounded cause string for skipped samples, incomplete data, loop degradation, capping or blocked tenants.
+        examples: ["window_truncated", "too_old", "dpm", "scope_mismatch", "secret_unreadable"]
+      - id: kind
+        type: string
+        stability: development
+        brief: Bounded emit or loop error kind.
+        examples: ["collect", "checkpoint_load", "checkpoint_save", "retryable_exhausted", "bad_encoding"]
+      - id: series
+        type: string
+        stability: development
+        brief: Product metric series name whose label-value cardinality increased.
+        examples: ["portkey_api_requests"]
+      - id: graph
+        type: string
+        stability: development
+        brief: Upstream analytics graph or sub-stream name.
+        examples: ["requests", "tokens", "latency"]
+      - id: state
+        type: string
+        stability: development
+        brief: Bounded state value for source capability or scope gate signals.
+        examples: ["permission-denied", "no-data", "matched", "unverified", "mismatched"]
+      - id: plane
+        type:
+          members:
+            - id: metrics
+              value: "metrics"
+              brief: "OTLP metrics plane (/v1/metrics)."
+              stability: development
+            - id: logs
+              value: "logs"
+              brief: "OTLP logs plane (/v1/logs)."
+              stability: development
+        stability: development
+        brief: Outbound OTLP telemetry plane.
+      - id: result
+        type:
+          members:
+            - id: matched
+              value: "matched"
+              brief: "Upstream scope matched the configured identity."
+              stability: development
+            - id: mismatch
+              value: "mismatch"
+              brief: "Upstream scope contradicted the configured identity."
+              stability: development
+            - id: unverifiable
+              value: "unverifiable"
+              brief: "Upstream did not return enough information to verify scope."
+              stability: development
+            - id: error
+              value: "error"
+              brief: "Scope assertion call failed."
+              stability: development
+        stability: development
+        brief: Scope assertion outcome.
+      - id: target
+        type: string
+        stability: development
+        brief: Upstream API host name.
+        examples: ["api.portkey.ai"]
+      - id: method
+        type: string
+        stability: development
+        brief: HTTP request method used for an upstream call.
+        examples: ["GET", "POST"]
+      - id: status_class
+        type:
+          members:
+            - id: class_2xx
+              value: "2xx"
+              brief: "HTTP 2xx success response."
+              stability: development
+            - id: class_3xx
+              value: "3xx"
+              brief: "HTTP 3xx redirect response."
+              stability: development
+            - id: class_4xx
+              value: "4xx"
+              brief: "HTTP 4xx client error response."
+              stability: development
+            - id: class_5xx
+              value: "5xx"
+              brief: "HTTP 5xx server error response."
+              stability: development
+            - id: error
+              value: "error"
+              brief: "Transport error with no HTTP response."
+              stability: development
+        stability: development
+        brief: Low-cardinality HTTP response status class or transport error.
+      - id: outcome
+        type: string
+        stability: development
+        brief: Bounded synchronous tick outcome recorded on loop.tick spans.
+        examples: ["enqueued", "skipped_busy", "cancelled", "scope_mismatch", "scope_wait", "quota_exceeded"]
+      - id: samples
+        type: int
+        stability: development
+        brief: Metric sample count enqueued by a loop.tick span.
+        examples: [12]
+      - id: logs
+        type: int
+        stability: development
+        brief: Log record count enqueued by a loop.tick span.
+        examples: [25]
+
+  - id: genai_otel_bridge.resource
+    type: attribute_group
+    brief: Standard OpenTelemetry resource attributes stamped on product and self-observability telemetry.
+    attributes:
+      - ref: service.name
+        requirement_level: required
+      - ref: service.namespace
+        requirement_level: required
+      - ref: deployment.environment.name
+        requirement_level: required
+      - ref: service.instance.id
+        requirement_level:
+          conditionally_required: "on self-observability metrics and traces"
+      - ref: service.version
+        requirement_level:
+          conditionally_required: "on self-observability traces only (deliberately omitted on self metrics)"
+
+  - id: genai_otel_bridge.content_floor
+    type: attribute_group
+    brief: Upstream GenAI content attributes pinned from semantic-conventions-genai v0.1.0 and blocked by the egress content floor.
+    attributes:
+      - ref: gen_ai.input.messages
+        requirement_level: opt_in
+      - ref: gen_ai.output.messages
+        requirement_level: opt_in
+      - ref: gen_ai.system_instructions
+        requirement_level: opt_in

@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/rknightion/genai-otel-bridge/internal/loopid"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 )
 
 // Metrics implements schedule.Metrics over the OTel-Go SDK (its sweet spot — instrumenting live
@@ -35,21 +36,21 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	var err error
 	m := &Metrics{}
 	mk := func(n, desc string) metric.Int64Counter {
-		c, e := me.Int64Counter("genai_otel_bridge_"+n, metric.WithDescription(desc))
+		c, e := me.Int64Counter(n, metric.WithDescription(desc))
 		if e != nil {
 			err = e
 		}
 		return c
 	}
 	mg := func(n, desc, unit string) metric.Float64Gauge {
-		g, e := me.Float64Gauge("genai_otel_bridge_"+n, metric.WithDescription(desc), metric.WithUnit(unit))
+		g, e := me.Float64Gauge(n, metric.WithDescription(desc), metric.WithUnit(unit))
 		if e != nil {
 			err = e
 		}
 		return g
 	}
 	mo := func(n, desc, unit string, read func() float64) {
-		_, e := me.Float64ObservableGauge("genai_otel_bridge_"+n, metric.WithDescription(desc), metric.WithUnit(unit),
+		_, e := me.Float64ObservableGauge(n, metric.WithDescription(desc), metric.WithUnit(unit),
 			metric.WithFloat64Callback(func(_ context.Context, o metric.Float64Observer) error {
 				o.Observe(read())
 				return nil
@@ -59,61 +60,61 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 		}
 	}
 	mh := func(n, desc, unit string) metric.Float64Histogram {
-		h, e := me.Float64Histogram("genai_otel_bridge_"+n, metric.WithDescription(desc), metric.WithUnit(unit))
+		h, e := me.Float64Histogram(n, metric.WithDescription(desc), metric.WithUnit(unit))
 		if e != nil {
 			err = e
 		}
 		return h
 	}
-	m.emitted = mk("emitted_total", "samples emitted")
-	m.emittedLogs = mk("emitted_logs_total", "log records emitted (logs-export loop)")
-	m.skipped = mk("samples_skipped_total", "data points or log records skipped with a counted gap")
-	m.emitErr = mk("emit_errors_total", "emit errors by kind")
-	m.guardDropped = mk("guard_dropped_total", "data points or log records dropped by the governance guard")
-	m.revised = mk("bucket_revised_after_settle_total", "settled buckets observed to change value after settle (late arrival beyond bucket_settle)")
-	m.newLabel = mk("new_label_values_total", "new label-value combinations seen per series")
-	m.capped = mk("samples_capped_total", "samples suppressed by the DPM cap (coalesced last-write-wins per series-minute)")
-	m.sourceCapability = mk("source_capability_total", "source capability or permission condition observed for a configured sub-stream; state is a closed vocabulary")
-	m.sourceDataIncomplete = mk("source_data_incomplete_total", "source data was incomplete for a closed, enumerated reason")
-	m.authErr = mk("auth_errors_total", "upstream source API responded 401/403 — a credential failure (wrong/expired key, missing scope) distinct from a slow/erroring endpoint; alert on rate(...) > 0")
-	m.partialRejected = mk("emit_partial_success_rejected_total", "data points or log records the gateway rejected via an OTLP 200 partial_success response (rejected_data_points/rejected_log_records) — bypasses the 4xx reject taxonomy (emit returned success), so this is its only alertable signal; alert on rate(...) > 0")
+	m.emitted = mk(semconv.EmittedTotalName, semconv.EmittedTotalDescription)
+	m.emittedLogs = mk(semconv.EmittedLogsTotalName, semconv.EmittedLogsTotalDescription)
+	m.skipped = mk(semconv.SamplesSkippedTotalName, semconv.SamplesSkippedTotalDescription)
+	m.emitErr = mk(semconv.EmitErrorsTotalName, semconv.EmitErrorsTotalDescription)
+	m.guardDropped = mk(semconv.GuardDroppedTotalName, semconv.GuardDroppedTotalDescription)
+	m.revised = mk(semconv.BucketRevisedAfterSettleTotalName, semconv.BucketRevisedAfterSettleTotalDescription)
+	m.newLabel = mk(semconv.NewLabelValuesTotalName, semconv.NewLabelValuesTotalDescription)
+	m.capped = mk(semconv.SamplesCappedTotalName, semconv.SamplesCappedTotalDescription)
+	m.sourceCapability = mk(semconv.SourceCapabilityTotalName, semconv.SourceCapabilityTotalDescription)
+	m.sourceDataIncomplete = mk(semconv.SourceDataIncompleteTotalName, semconv.SourceDataIncompleteTotalDescription)
+	m.authErr = mk(semconv.AuthErrorsTotalName, semconv.AuthErrorsTotalDescription)
+	m.partialRejected = mk(semconv.EmitPartialSuccessRejectedTotalName, semconv.EmitPartialSuccessRejectedTotalDescription)
 	// Create both plane series at 0: GenaiOtelBridgePartialSuccessRejected uses increase(), which needs a
 	// prior sample to measure a rise from, so a series born at its first rejection would never alert.
 	// The label set is unchanged ({plane} only) and the plane values are the two OTLP emit legs.
-	for _, plane := range []string{"metrics", "logs"} {
-		m.partialRejected.Add(context.Background(), 0, metric.WithAttributes(attribute.String("plane", plane)))
+	for _, plane := range []attribute.KeyValue{semconv.PlaneMetrics, semconv.PlaneLogs} {
+		m.partialRejected.Add(context.Background(), 0, metric.WithAttributes(plane))
 	}
-	m.lastSuccess = mg("last_success_timestamp_seconds", "unix time of the last fully handled window", "s")
-	m.windowLag = mg("window_lag_seconds", "now minus the watermark frontier", "s")
-	m.queueDepth = mg("queue_depth", "1 while a batch is queued or being emitted, else 0", "1")
+	m.lastSuccess = mg(semconv.LastSuccessTimestampSecondsName, semconv.LastSuccessTimestampSecondsDescription, semconv.LastSuccessTimestampSecondsUnit)
+	m.windowLag = mg(semconv.WindowLagSecondsName, semconv.WindowLagSecondsDescription, semconv.WindowLagSecondsUnit)
+	m.queueDepth = mg(semconv.QueueDepthName, semconv.QueueDepthDescription, semconv.QueueDepthUnit)
 	// [#120] Degraded-state gauge: 1 while a loop is in the degraded state (with the degrade reason as an
 	// attribute), 0 after the clearing commit. The state machine previously only logged + flipped an
 	// internal bool, so "which loop has been degraded, since when, for what reason" was inferable only by
 	// correlating log lines — and the 10m DegradedBackoff meant the triggering error counter ticked ≤1 per
 	// 10m, making an increase[10m] alert flap. A 0/1 gauge answers it in one query and supports a
 	// non-flapping `== 1 for 15m` alert. Bounded cardinality: the reason attr is the fixed enterDegraded set.
-	m.loopDegraded = mg("loop_degraded", "1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends", "1")
+	m.loopDegraded = mg(semconv.LoopDegradedName, semconv.LoopDegradedDescription, semconv.LoopDegradedUnit)
 	// Scope signals are recorded through a pipeline's With copy. The gate exists only in the tenant
 	// shape, so a legacy install exports none. scope_state has no unit, so its exported name has no suffix.
-	m.scopeState = mg("scope_state", "1 for the scope gate's current state (matched, unverified or mismatched) and 0 for the others; all 0 with no result, which is what a replica that is not leading reports", "")
-	m.scopeAssertion = mk("scope_assertion_total", "scope assertion calls by result: matched, mismatch, unverifiable or error")
-	m.scopeMatchWriteFailures = mk("scope_match_write_failures_total", "failed checkpoint saves of a pipeline's remembered scope match, including clears and retry attempts")
+	m.scopeState = mg(semconv.ScopeStateName, semconv.ScopeStateDescription, semconv.ScopeStateUnit)
+	m.scopeAssertion = mk(semconv.ScopeAssertionTotalName, semconv.ScopeAssertionTotalDescription)
+	m.scopeMatchWriteFailures = mk(semconv.ScopeMatchWriteFailuresTotalName, semconv.ScopeMatchWriteFailuresTotalDescription)
 	// Whether a tenant was left unbuilt at assembly, by reason (design §8, §9). No unit, so its exported name
 	// has no suffix. Recorded only for a tenant-shape plan, so a legacy install exports none; every replica
 	// records it from its own read of the secrets.
-	m.tenantBlocked = mg("tenant_blocked", "1 while a tenant is not built for the reason (secret_unreadable or duplicate_key), else 0; recorded at assembly by every replica from its own read of the secrets", "")
+	m.tenantBlocked = mg(semconv.TenantBlockedName, semconv.TenantBlockedDescription, semconv.TenantBlockedUnit)
 	// Per-replica leadership (0 standby, 1 leader), recorded by every replica from startup so a
 	// standby is observable; the gauges above exist only on a replica that has led.
-	m.leader = mg("leader", "1 while this replica holds leadership, 0 while it is a standby; recorded by every replica from startup", "1")
+	m.leader = mg(semconv.LeaderName, semconv.LeaderDescription, semconv.LeaderUnit)
 	m.leader.Record(context.Background(), 0)
 	// Runtime memory, no labels: observed at each collection. heap_inuse against the GC memory limit
 	// (GOMEMLIMIT, 0 when unset) is the "approaching the limit" signal.
-	mo("go_heap_inuse_bytes", "bytes in in-use heap spans (runtime.MemStats.HeapInuse)", "By", func() float64 {
+	mo(semconv.GoHeapInuseBytesName, semconv.GoHeapInuseBytesDescription, semconv.GoHeapInuseBytesUnit, func() float64 {
 		var ms runtime.MemStats
 		runtime.ReadMemStats(&ms)
 		return float64(ms.HeapInuse)
 	})
-	mo("go_memory_limit_bytes", "the Go runtime soft memory limit (GOMEMLIMIT); 0 when no limit is set", "By", func() float64 {
+	mo(semconv.GoMemoryLimitBytesName, semconv.GoMemoryLimitBytesDescription, semconv.GoMemoryLimitBytesUnit, func() float64 {
 		l := debug.SetMemoryLimit(-1)
 		if l == math.MaxInt64 {
 			return 0
@@ -121,10 +122,10 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 		return float64(l)
 	})
 	// Histograms use the provider's base2 exponential view; no fixed upper latency boundary.
-	m.upstreamDur = mh("upstream_request_duration_seconds", "outbound request latency to upstream source APIs (time to response headers)", "s")
-	m.emitDur = mh("emit_request_duration_seconds", "outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs)", "s")
+	m.upstreamDur = mh(semconv.UpstreamRequestDurationSecondsName, semconv.UpstreamRequestDurationSecondsDescription, semconv.UpstreamRequestDurationSecondsUnit)
+	m.emitDur = mh(semconv.EmitRequestDurationSecondsName, semconv.EmitRequestDurationSecondsDescription, semconv.EmitRequestDurationSecondsUnit)
 	// Revision age pairs with the revision counter to support tuning bucket_settle.
-	m.revisedAge = mh("bucket_revised_after_settle_age_seconds", "age (now − bucketEnd) of a settled bucket observed to change after bucket_settle — how late the late arrival is", "s")
+	m.revisedAge = mh(semconv.BucketRevisedAfterSettleAgeSecondsName, semconv.BucketRevisedAfterSettleAgeSecondsDescription, semconv.BucketRevisedAfterSettleAgeSecondsUnit)
 	return m, err
 }
 
@@ -137,12 +138,12 @@ func (m *Metrics) With(tenant, pipeline string) *Metrics {
 	c := *m
 	c.extra = slices.Clone(m.extra)
 	if tenant != "" {
-		c.extra = append(c.extra, attribute.String("tenant", tenant))
+		c.extra = append(c.extra, semconv.TenantKey.String(tenant))
 	}
 	if pipeline != "" {
-		c.extra = append(c.extra, attribute.String("pipeline", pipeline))
-		for _, plane := range []string{"metrics", "logs"} {
-			c.partialRejected.Add(context.Background(), 0, c.attrs(attribute.String("plane", plane)))
+		c.extra = append(c.extra, semconv.PipelineKey.String(pipeline))
+		for _, plane := range []attribute.KeyValue{semconv.PlaneMetrics, semconv.PlaneLogs} {
+			c.partialRejected.Add(context.Background(), 0, c.attrs(plane))
 		}
 	}
 	return &c
@@ -194,16 +195,16 @@ func (m *Metrics) SeedLoop(id loopid.ID, hookLoop string) {
 	ctx := context.Background()
 	hookID := loopid.ID{Source: id.Source, Loop: hookLoop}
 	for _, reason := range alertedIncompleteReasons {
-		m.sourceDataIncomplete.Add(ctx, 0, m.idAttrs(hookID, attribute.String("reason", reason)))
+		m.sourceDataIncomplete.Add(ctx, 0, m.idAttrs(hookID, semconv.ReasonKey.String(reason)))
 	}
 	for _, reason := range alertedSkipReasons {
-		m.skipped.Add(ctx, 0, m.idAttrs(id, attribute.String("reason", reason)))
+		m.skipped.Add(ctx, 0, m.idAttrs(id, semconv.ReasonKey.String(reason)))
 	}
 	for _, kind := range alertedEmitKinds {
-		m.emitErr.Add(ctx, 0, m.idAttrs(id, attribute.String("kind", kind)))
+		m.emitErr.Add(ctx, 0, m.idAttrs(id, semconv.KindKey.String(kind)))
 	}
 	m.authErr.Add(ctx, 0, m.attrs(
-		attribute.String("loop", hookLoop), attribute.String("source", id.Source)))
+		semconv.LoopKey.String(hookLoop), semconv.SourceKey.String(id.Source)))
 }
 
 // SeedScope creates, at 0, every scope_assertion_total result for the pipeline this copy labels, so the
@@ -212,12 +213,12 @@ func (m *Metrics) SeedLoop(id loopid.ID, hookLoop string) {
 // scope_assertion series. On a With copy every seed carries the copy's tenant and pipeline.
 func (m *Metrics) SeedScope() {
 	for _, result := range alertedScopeResults {
-		m.scopeAssertion.Add(context.Background(), 0, m.attrs(attribute.String("result", result)))
+		m.scopeAssertion.Add(context.Background(), 0, m.attrs(semconv.ResultKey.String(result)))
 	}
 }
 
 func (m *Metrics) loopAttr(loop string) metric.MeasurementOption {
-	return m.attrs(attribute.String("loop", loop))
+	return m.attrs(semconv.LoopKey.String(loop))
 }
 
 // idAttrs are the per-loop-instance attributes [#387]: source (the configured source_instance) and
@@ -225,7 +226,7 @@ func (m *Metrics) loopAttr(loop string) metric.MeasurementOption {
 // opening the label set to data. A With copy's tenant and pipeline follow them [#521].
 func (m *Metrics) idAttrs(id loopid.ID, extra ...attribute.KeyValue) metric.MeasurementOption {
 	return m.attrs(append([]attribute.KeyValue{
-		attribute.String("source", id.Source), attribute.String("loop", id.Loop)}, extra...)...)
+		semconv.SourceKey.String(id.Source), semconv.LoopKey.String(id.Loop)}, extra...)...)
 }
 
 func (m *Metrics) EmittedSamples(id loopid.ID, n int) {
@@ -235,10 +236,10 @@ func (m *Metrics) EmittedLogs(id loopid.ID, n int) {
 	m.emittedLogs.Add(context.Background(), int64(n), m.idAttrs(id))
 }
 func (m *Metrics) SamplesSkipped(id loopid.ID, reason string, n int) {
-	m.skipped.Add(context.Background(), int64(n), m.idAttrs(id, attribute.String("reason", reason)))
+	m.skipped.Add(context.Background(), int64(n), m.idAttrs(id, semconv.ReasonKey.String(reason)))
 }
 func (m *Metrics) EmitError(id loopid.ID, kind string) {
-	m.emitErr.Add(context.Background(), 1, m.idAttrs(id, attribute.String("kind", kind)))
+	m.emitErr.Add(context.Background(), 1, m.idAttrs(id, semconv.KindKey.String(kind)))
 }
 func (m *Metrics) GuardDropped(id loopid.ID, n int) {
 	m.guardDropped.Add(context.Background(), int64(n), m.idAttrs(id))
@@ -248,22 +249,22 @@ func (m *Metrics) BucketRevisedAfterSettle(loop, source string, age time.Duratio
 	m.revisedAge.Record(context.Background(), age.Seconds(), m.loopAttr(loop))
 }
 func (m *Metrics) NewLabelValue(series string) {
-	m.newLabel.Add(context.Background(), 1, m.attrs(attribute.String("series", series)))
+	m.newLabel.Add(context.Background(), 1, m.attrs(semconv.SeriesKey.String(series)))
 }
 func (m *Metrics) SamplesCapped(id loopid.ID, n int) {
-	m.capped.Add(context.Background(), int64(n), m.idAttrs(id, attribute.String("reason", "dpm")))
+	m.capped.Add(context.Background(), int64(n), m.idAttrs(id, semconv.ReasonKey.String("dpm")))
 }
 func (m *Metrics) SourceCapability(loop, source, graph, state string) {
 	m.sourceCapability.Add(context.Background(), 1, m.idAttrs(loopid.ID{Source: source, Loop: loop},
-		attribute.String("graph", graph), attribute.String("state", state)))
+		semconv.GraphKey.String(graph), semconv.StateKey.String(state)))
 }
 func (m *Metrics) SourceDataIncomplete(loop, source, reason string) {
 	m.sourceDataIncomplete.Add(context.Background(), 1, m.idAttrs(loopid.ID{Source: source, Loop: loop},
-		attribute.String("reason", reason)))
+		semconv.ReasonKey.String(reason)))
 }
 func (m *Metrics) AuthError(loop, source string) {
 	m.authErr.Add(context.Background(), 1, m.attrs(
-		attribute.String("loop", loop), attribute.String("source", source)))
+		semconv.LoopKey.String(loop), semconv.SourceKey.String(source)))
 }
 func (m *Metrics) QueueDepth(id loopid.ID, depth int) {
 	m.queueDepth.Record(context.Background(), float64(depth), m.idAttrs(id))
@@ -287,7 +288,7 @@ func (m *Metrics) LoopDegraded(id loopid.ID, reason string, degraded bool) {
 	if degraded {
 		v = 1.0
 	}
-	m.loopDegraded.Record(context.Background(), v, m.idAttrs(id, attribute.String("reason", reason)))
+	m.loopDegraded.Record(context.Background(), v, m.idAttrs(id, semconv.ReasonKey.String(reason)))
 }
 
 // scopeStates are the scope_state gauge's state values. No result is all of them at 0.
@@ -301,14 +302,14 @@ func (m *Metrics) ScopeState(state string) {
 		if s == state {
 			v = 1.0
 		}
-		m.scopeState.Record(context.Background(), v, m.attrs(attribute.String("state", s)))
+		m.scopeState.Record(context.Background(), v, m.attrs(semconv.StateKey.String(s)))
 	}
 }
 
 // ScopeAssertion counts one scope assertion call by result: matched, mismatch, unverifiable or error.
 // A With copy adds tenant and pipeline.
 func (m *Metrics) ScopeAssertion(result string) {
-	m.scopeAssertion.Add(context.Background(), 1, m.attrs(attribute.String("result", result)))
+	m.scopeAssertion.Add(context.Background(), 1, m.attrs(semconv.ResultKey.String(result)))
 }
 
 // ScopeMatchWriteFailed counts one failed Save of a remembered scope match. Call it on the
@@ -328,7 +329,7 @@ func (m *Metrics) TenantBlocked(tenant, reason string, blocked bool) {
 		v = 1.0
 	}
 	m.tenantBlocked.Record(context.Background(), v, metric.WithAttributes(
-		attribute.String("tenant", tenant), attribute.String("reason", reason)))
+		semconv.TenantKey.String(tenant), semconv.ReasonKey.String(reason)))
 }
 
 // ObserveEmitRequest records one outbound emit POST attempt: its latency bucketed by {plane,
@@ -342,8 +343,8 @@ func (m *Metrics) ObserveEmitRequest(plane string, statusCode int, err error, d 
 		class = fmt.Sprintf("%dxx", statusCode/100)
 	}
 	m.emitDur.Record(context.Background(), d.Seconds(), m.attrs(
-		attribute.String("plane", plane),
-		attribute.String("status_class", class),
+		semconv.PlaneKey.String(plane),
+		semconv.StatusClassKey.String(class),
 	))
 }
 
@@ -354,7 +355,7 @@ func (m *Metrics) ObserveEmitRequest(plane string, statusCode int, err error, d 
 // never see this reject (the emit POST returned 2xx success), so this is the ONLY alertable signal for it.
 func (m *Metrics) ObserveEmitPartialReject(plane string, rejected int64) {
 	m.partialRejected.Add(context.Background(), rejected, m.attrs(
-		attribute.String("plane", plane)))
+		semconv.PlaneKey.String(plane)))
 }
 
 // ObserveUpstreamRequest records one outbound upstream-API request: its duration bucketed by
@@ -367,8 +368,8 @@ func (m *Metrics) ObserveUpstreamRequest(target, method string, statusCode int, 
 		class = fmt.Sprintf("%dxx", statusCode/100)
 	}
 	m.upstreamDur.Record(context.Background(), d.Seconds(), m.attrs(
-		attribute.String("target", target),
-		attribute.String("method", method),
-		attribute.String("status_class", class),
+		semconv.TargetKey.String(target),
+		semconv.MethodKey.String(method),
+		semconv.StatusClassKey.String(class),
 	))
 }

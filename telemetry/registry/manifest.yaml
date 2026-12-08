@@ -1,0 +1,11 @@
+# Weaver registry for the telemetry genai-otel-bridge emits. Run `just semconv` after editing.
+# open-telemetry/semantic-conventions-genai is strictly pinned at v0.1.0.
+file_format: definition_manifest/2.0
+name: genai_otel_bridge
+description: Self-observability metrics, spans and attributes emitted by genai-otel-bridge.
+schema_url: https://github.com/rknightion/genai-otel-bridge/telemetry/0.1.0
+dependencies:
+  - schema_url: https://opentelemetry.io/schemas/1.45.0
+    registry_path: https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/v1.45.0.zip[model]
+  - schema_url: https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev
+    registry_path: https://github.com/open-telemetry/semantic-conventions-genai/archive/refs/tags/v0.1.0.zip[model]

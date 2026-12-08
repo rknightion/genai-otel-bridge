@@ -17,6 +17,7 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 )
 
 // Export job phases (the logs-export lifecycle state machine, PoC §6). One Collect advances the machine
@@ -267,17 +268,17 @@ func lifecycleStepName(cur exportCursor) string {
 	switch cur.Phase {
 	case phaseCreated:
 		if cur.JobID == "" {
-			return "portkey.logs_export.page"
+			return semconv.PortkeyLogsExportPageSpan
 		}
-		return "portkey.logs_export.start"
+		return semconv.PortkeyLogsExportStartSpan
 	case phasePolling:
-		return "portkey.logs_export.poll"
+		return semconv.PortkeyLogsExportPollSpan
 	case phaseDownloading:
-		return "portkey.logs_export.download"
+		return semconv.PortkeyLogsExportDownloadSpan
 	case phaseBlocked:
-		return "portkey.logs_export.blocked"
+		return semconv.PortkeyLogsExportBlockedSpan
 	default:
-		return "portkey.logs_export.create"
+		return semconv.PortkeyLogsExportCreateSpan
 	}
 }
 

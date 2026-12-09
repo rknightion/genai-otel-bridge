@@ -75,6 +75,8 @@ func (c *Coordinator) Run(ctx context.Context, onElected func(context.Context)) 
 func (c *Coordinator) campaign(ctx context.Context, onElected func(context.Context)) error {
 	var elected atomic.Bool         // [round3 HIGH-1] set iff we started leading
 	leadDone := make(chan struct{}) // closed when onElected (the scheduler drain) returns
+	termCtx, cancelTerm := context.WithCancel(ctx)
+	defer cancelTerm()
 	lock := &resourcelock.LeaseLock{
 		LeaseMeta:  metav1.ObjectMeta{Name: c.name, Namespace: c.ns},
 		Client:     c.cs.CoordinationV1(),
@@ -93,9 +95,24 @@ func (c *Coordinator) campaign(ctx context.Context, onElected func(context.Conte
 		Callbacks: leaderelection.LeaderCallbacks{
 			OnStartedLeading: func(leaderCtx context.Context) {
 				elected.Store(true)
-				slog.Info("leader elected; starting loops", "identity", c.identity)
 				defer close(leadDone)
-				onElected(coordinate.WithEpoch(leaderCtx, c.epoch(leaderCtx)))
+				ep := c.epoch(leaderCtx)
+				if ep == 0 {
+					if leaderCtx.Err() != nil {
+						// [#376] leaderCtx ended before LeaseTransitions could be read; invoke
+						// onElected under the already-cancelled ctx so it observes cancellation
+						// and exits without collecting.
+						onElected(coordinate.WithEpoch(leaderCtx, 0))
+						return
+					}
+					// [#663] Another replica already holds the Lease before client-go cancelled
+					// leaderCtx: abort this term immediately without starting loops so we neither
+					// adopt the successor's epoch nor keep renewing a zombie term with no loops.
+					cancelTerm()
+					return
+				}
+				slog.Info("leader elected; starting loops", "identity", c.identity)
+				onElected(coordinate.WithEpoch(leaderCtx, ep))
 			},
 			// [#74] client-go v0.36.2 defers OnStoppedLeading UNCONDITIONALLY at the top of Run (before the
 			// acquire check), so it fires on EVERY Run() exit: a never-elected standby exiting on ctx cancel,
@@ -112,7 +129,7 @@ func (c *Coordinator) campaign(ctx context.Context, onElected func(context.Conte
 	if err != nil {
 		return err
 	}
-	le.Run(ctx) // blocks; on leadership loss cancels OnStartedLeading's ctx and returns.
+	le.Run(termCtx) // blocks; on leadership loss cancels OnStartedLeading's ctx and returns.
 	// [round3 HIGH-1] client-go's LeaderElector.Run launches OnStartedLeading in a goroutine it does
 	// NOT join — it returns as soon as renewal stops, while our onElected (Scheduler.Run) may still be
 	// in its wg.Wait() drain. Barrier on that drain before returning so app.Run cannot re-enter a new
@@ -167,6 +184,13 @@ func leaseEpoch(transitions *int32) int64 {
 // client-go cancels the leader context when renewal fails, so the wait is bounded by the leadership
 // term. While it lasts the failure is logged at warning level, rate-limited by epochReadWarnEvery.
 //
+// [#663] Because this Get is a separate quorum read after acquire (unlike DynamoDB's atomic
+// UpdateItem fence return), a delayed or retried Get can observe a Lease after a standby has already
+// taken over and before client-go cancels leaderCtx. Before accepting LeaseTransitions, verify
+// l.Spec.HolderIdentity != nil && *l.Spec.HolderIdentity == c.identity; if another replica holds the
+// Lease (or HolderIdentity is absent), log and return 0 immediately so OnStartedLeading aborts the
+// term without adopting the successor's epoch or starting loops under a still-live leaderCtx.
+//
 // This epoch is not re-checked before each Save. The real in-flight fence is leaderCtx cancellation on
 // lease loss (client-go cancels OnStartedLeading's ctx, aborting in-flight Collect/Emit/Save); the
 // durable fence is the monotonic-Time + epoch checkpoint write (DESIGN §9). The value-changed-(series,ts)
@@ -179,6 +203,15 @@ func (c *Coordinator) epoch(ctx context.Context) int64 {
 	for {
 		l, err := c.cs.CoordinationV1().Leases(c.ns).Get(ctx, c.name, metav1.GetOptions{})
 		if err == nil {
+			if l == nil || l.Spec.HolderIdentity == nil || *l.Spec.HolderIdentity != c.identity {
+				holder := ""
+				if l != nil && l.Spec.HolderIdentity != nil {
+					holder = *l.Spec.HolderIdentity
+				}
+				slog.Warn("lease: Lease is not held by this replica; aborting epoch read so loops do not start",
+					"identity", c.identity, "holder", holder, "failed_attempts", failures, "waited", time.Since(began))
+				return 0
+			}
 			if failures > 0 {
 				slog.Info("lease: read LeaseTransitions for the epoch fence after failed attempts; starting loops",
 					"failed_attempts", failures, "waited", time.Since(began))

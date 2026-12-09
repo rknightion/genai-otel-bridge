@@ -1,8 +1,8 @@
 // Formal model of leader lease election, epoch-fenced monotonic checkpoint commits,
 // and LoopRunner.Reset() drain barrier across internal/coordinate/{lease,dynamodb},
 // internal/checkpoint/checkpoint.go (CheckMonotonic), and internal/schedule/{scheduler,runner}.go.
-// Gap surfaced in Go code: K8s lease.go:180-186 reads LeaseTransitions via a separate Get without
-// verifying HolderIdentity == c.identity (DynamoDB acquire returns fence atomically); tracked as follow-up.
+// Note: K8s lease.go Coordinator.epoch() verifies HolderIdentity == c.identity before accepting
+// LeaseTransitions (#663), closing the separate-Get overlap gap (DynamoDB acquire returns fence atomically).
 module leader_checkpoint {
   pure val NONE = "none"
   pure val R1 = "r1"

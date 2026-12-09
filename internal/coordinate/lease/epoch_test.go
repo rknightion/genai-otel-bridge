@@ -20,11 +20,11 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 )
 
-// leaseWith returns a Lease carrying the given LeaseTransitions value.
-func leaseWith(ns, name string, transitions int32) *coordv1.Lease {
+// leaseWith returns a Lease carrying the given HolderIdentity and LeaseTransitions value.
+func leaseWith(ns, name, holder string, transitions int32) *coordv1.Lease {
 	return &coordv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       coordv1.LeaseSpec{LeaseTransitions: &transitions},
+		Spec:       coordv1.LeaseSpec{HolderIdentity: &holder, LeaseTransitions: &transitions},
 	}
 }
 
@@ -38,7 +38,7 @@ func TestEpochRetriesTransientGetError(t *testing.T) {
 		if atomic.AddInt32(&calls, 1) < 3 {
 			return true, nil, errors.New("transient API blip")
 		}
-		return true, leaseWith("genai-otel-bridge", "genai-otel-bridge-leader", 7), nil
+		return true, leaseWith("genai-otel-bridge", "genai-otel-bridge-leader", "replica-a", 7), nil
 	})
 	c := New(cs, "genai-otel-bridge", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
 
@@ -89,7 +89,7 @@ func TestEpochNilTransitionsIsOneWithoutRetry(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return true, &coordv1.Lease{
 			ObjectMeta: metav1.ObjectMeta{Name: "genai-otel-bridge-leader", Namespace: "genai-otel-bridge"},
-			Spec:       coordv1.LeaseSpec{LeaseTransitions: nil},
+			Spec:       coordv1.LeaseSpec{HolderIdentity: ptrStr("replica-a"), LeaseTransitions: nil},
 		}, nil
 	})
 	c := New(cs, "genai-otel-bridge", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
@@ -184,7 +184,7 @@ func TestEpochIsLeaseTransitionsPlusOne(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			lease := &coordv1.Lease{
 				ObjectMeta: metav1.ObjectMeta{Name: "genai-otel-bridge-leader", Namespace: "ns"},
-				Spec:       coordv1.LeaseSpec{LeaseTransitions: tc.transitions},
+				Spec:       coordv1.LeaseSpec{HolderIdentity: ptrStr("replica-a"), LeaseTransitions: tc.transitions},
 			}
 			c := New(fake.NewSimpleClientset(lease), "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
 			if got := c.epoch(context.Background()); got != tc.want {
@@ -205,7 +205,7 @@ func TestOldNumberingCheckpointStaysWritable(t *testing.T) {
 	t0 := time.Unix(1000, 0).UTC()
 	oldStored := model.Watermark{Time: t0, Epoch: n} // previous release: epoch == LeaseTransitions
 
-	c := New(fake.NewSimpleClientset(leaseWith("ns", "genai-otel-bridge-leader", n)), "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
+	c := New(fake.NewSimpleClientset(leaseWith("ns", "genai-otel-bridge-leader", "replica-a", n)), "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
 	newEpoch := c.epoch(context.Background())
 	newWrite := model.Watermark{Time: t0.Add(time.Minute), Epoch: newEpoch}
 	if err := checkpoint.CheckMonotonic(oldStored, newWrite); err != nil {
@@ -334,4 +334,165 @@ wait:
 	}
 }
 
-func ptr(v int32) *int32 { return &v }
+func ptr(v int32) *int32      { return &v }
+func ptrStr(s string) *string { return &s }
+
+// --- #663 (verify HolderIdentity before accepting LeaseTransitions) ---
+
+// TestEpochRejectsForeignOrNilHolder: Coordinator.epoch() must verify that
+// l.Spec.HolderIdentity != nil && *l.Spec.HolderIdentity == c.identity before accepting
+// LeaseTransitions. If another replica holds the Lease (or HolderIdentity is nil/empty),
+// epoch() must return 0 immediately without retrying or adopting the successor's transitions.
+// [#663]
+func TestEpochRejectsForeignOrNilHolder(t *testing.T) {
+	cases := []struct {
+		name            string
+		transientErrors int32
+		holder          *string
+		transitions     int32
+		wantCalls       int32
+	}{
+		{
+			name:        "held by successor",
+			holder:      ptrStr("replica-b"),
+			transitions: 5,
+			wantCalls:   1,
+		},
+		{
+			name:        "nil holder identity",
+			holder:      nil,
+			transitions: 5,
+			wantCalls:   1,
+		},
+		{
+			name:        "empty holder identity",
+			holder:      ptrStr(""),
+			transitions: 5,
+			wantCalls:   1,
+		},
+		{
+			name:            "transient errors then successor takeover",
+			transientErrors: 2,
+			holder:          ptrStr("replica-b"),
+			transitions:     8,
+			wantCalls:       3,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := fake.NewSimpleClientset()
+			var calls int32
+			cs.PrependReactor("get", "leases", func(ktesting.Action) (bool, kruntime.Object, error) {
+				n := atomic.AddInt32(&calls, 1)
+				if n <= tc.transientErrors {
+					return true, nil, errors.New("transient API delay")
+				}
+				tr := tc.transitions
+				return true, &coordv1.Lease{
+					ObjectMeta: metav1.ObjectMeta{Name: "genai-otel-bridge-leader", Namespace: "ns"},
+					Spec: coordv1.LeaseSpec{
+						HolderIdentity:   tc.holder,
+						LeaseTransitions: &tr,
+					},
+				}, nil
+			})
+
+			c := New(cs, "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			got := c.epoch(ctx)
+			if got != 0 {
+				t.Fatalf("epoch = %d, want 0 when Lease is not held by %q", got, c.identity)
+			}
+			if n := atomic.LoadInt32(&calls); n != tc.wantCalls {
+				t.Fatalf("epoch made %d Get calls, want %d (must abort immediately once foreign/nil holder is observed)", n, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// TestRunAbortsWithoutStartingLoopsOnSuccessorTakeover: if a newly elected leader's epoch Get is
+// delayed/retried past a standby takeover before client-go cancels leaderCtx, the stale leader
+// must NOT adopt the successor's LeaseTransitions epoch and must NOT start onElected under the
+// still-live leaderCtx. [#663]
+func TestRunAbortsWithoutStartingLoopsOnSuccessorTakeover(t *testing.T) {
+	cs := fake.NewSimpleClientset()
+	var acquired atomic.Bool
+	var postAcquireGets int32
+	takeoverObserved := make(chan struct{})
+	var takeoverOnce atomic.Bool
+	now := metav1.NewMicroTime(time.Now())
+
+	cs.PrependReactor("create", "leases", func(ktesting.Action) (bool, kruntime.Object, error) {
+		acquired.Store(true)
+		return false, nil, nil
+	})
+	cs.PrependReactor("get", "leases", func(ktesting.Action) (bool, kruntime.Object, error) {
+		if !acquired.Load() {
+			return false, nil, nil
+		}
+		n := atomic.AddInt32(&postAcquireGets, 1)
+		if n == 1 {
+			return true, nil, errors.New("transient API delay before standby takeover")
+		}
+		if takeoverOnce.CompareAndSwap(false, true) {
+			close(takeoverObserved)
+		}
+		return true, &coordv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Name: "genai-otel-bridge-leader", Namespace: "ns"},
+			Spec: coordv1.LeaseSpec{
+				HolderIdentity:       ptrStr("replica-b"),
+				LeaseTransitions:     ptr(1),
+				LeaseDurationSeconds: ptr(60),
+				AcquireTime:          &now,
+				RenewTime:            &now,
+			},
+		}, nil
+	})
+
+	c := New(cs, "ns", "genai-otel-bridge-leader", "replica-a", 5*time.Second, 4*time.Second, 150*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	type electedCall struct {
+		epoch int64
+		err   error
+	}
+	elected := make(chan electedCall, 1)
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- c.Run(ctx, func(lc context.Context) {
+			elected <- electedCall{epoch: coordinate.EpochFromContext(lc), err: lc.Err()}
+			<-lc.Done()
+		})
+	}()
+
+	select {
+	case <-takeoverObserved:
+	case call := <-elected:
+		t.Fatalf("onElected called before takeover observation (epoch=%d, ctxErr=%v)", call.epoch, call.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for epoch Get to observe successor takeover")
+	}
+
+	// Give the still-live leaderCtx a window to verify onElected is neither invoked with the
+	// successor's epoch (2) nor started at epoch 0 under a live context.
+	select {
+	case call := <-elected:
+		t.Fatalf("onElected invoked after successor takeover (epoch=%d, ctxErr=%v); stale leader must abort without adopting successor epoch or starting loops",
+			call.epoch, call.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	cancel()
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v after cancel, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not return promptly after cancel")
+	}
+}

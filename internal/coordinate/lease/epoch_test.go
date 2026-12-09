@@ -20,11 +20,11 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 )
 
-// leaseWith returns a Lease carrying the given LeaseTransitions value.
-func leaseWith(ns, name string, transitions int32) *coordv1.Lease {
+// leaseWith returns a Lease carrying the given HolderIdentity and LeaseTransitions value.
+func leaseWith(ns, name, holder string, transitions int32) *coordv1.Lease {
 	return &coordv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       coordv1.LeaseSpec{LeaseTransitions: &transitions},
+		Spec:       coordv1.LeaseSpec{HolderIdentity: &holder, LeaseTransitions: &transitions},
 	}
 }
 
@@ -38,7 +38,7 @@ func TestEpochRetriesTransientGetError(t *testing.T) {
 		if atomic.AddInt32(&calls, 1) < 3 {
 			return true, nil, errors.New("transient API blip")
 		}
-		return true, leaseWith("genai-otel-bridge", "genai-otel-bridge-leader", 7), nil
+		return true, leaseWith("genai-otel-bridge", "genai-otel-bridge-leader", "replica-a", 7), nil
 	})
 	c := New(cs, "genai-otel-bridge", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
 
@@ -89,7 +89,7 @@ func TestEpochNilTransitionsIsOneWithoutRetry(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return true, &coordv1.Lease{
 			ObjectMeta: metav1.ObjectMeta{Name: "genai-otel-bridge-leader", Namespace: "genai-otel-bridge"},
-			Spec:       coordv1.LeaseSpec{LeaseTransitions: nil},
+			Spec:       coordv1.LeaseSpec{HolderIdentity: ptrStr("replica-a"), LeaseTransitions: nil},
 		}, nil
 	})
 	c := New(cs, "genai-otel-bridge", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
@@ -184,7 +184,7 @@ func TestEpochIsLeaseTransitionsPlusOne(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			lease := &coordv1.Lease{
 				ObjectMeta: metav1.ObjectMeta{Name: "genai-otel-bridge-leader", Namespace: "ns"},
-				Spec:       coordv1.LeaseSpec{LeaseTransitions: tc.transitions},
+				Spec:       coordv1.LeaseSpec{HolderIdentity: ptrStr("replica-a"), LeaseTransitions: tc.transitions},
 			}
 			c := New(fake.NewSimpleClientset(lease), "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
 			if got := c.epoch(context.Background()); got != tc.want {
@@ -205,7 +205,7 @@ func TestOldNumberingCheckpointStaysWritable(t *testing.T) {
 	t0 := time.Unix(1000, 0).UTC()
 	oldStored := model.Watermark{Time: t0, Epoch: n} // previous release: epoch == LeaseTransitions
 
-	c := New(fake.NewSimpleClientset(leaseWith("ns", "genai-otel-bridge-leader", n)), "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
+	c := New(fake.NewSimpleClientset(leaseWith("ns", "genai-otel-bridge-leader", "replica-a", n)), "ns", "genai-otel-bridge-leader", "replica-a", time.Second, 700*time.Millisecond, 150*time.Millisecond)
 	newEpoch := c.epoch(context.Background())
 	newWrite := model.Watermark{Time: t0.Add(time.Minute), Epoch: newEpoch}
 	if err := checkpoint.CheckMonotonic(oldStored, newWrite); err != nil {

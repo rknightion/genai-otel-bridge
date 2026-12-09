@@ -15,10 +15,12 @@ Switching from `lease`/`dynamodb` (epoch >= 2) to `none` permanently fences writ
 
 - **`lease/`:** `OnStartedLeading` drain barrier (`leadDone` / `barrier_test.go`) prevents re-election
   racing old leader drain. `ReleaseOnCancel = false` lets the lease expire on SIGTERM while
-  `leaderCtx` cancels immediately (grace only bounds SIGKILL). `epoch()` returns `LeaseTransitions + 1`
-  so fresh leases start at epoch 1 (#375); failed `Get` retries until read/cancel (#376; note renew
-  fast-path updates without Get). Re-campaigns in-process on renewal lapse. Needs `coordination.k8s.io/leases`
-  create/get/update on the named lease.
+  `leaderCtx` cancels immediately (grace only bounds SIGKILL). `epoch()` verifies
+  `HolderIdentity == c.identity` before accepting `LeaseTransitions + 1` (#663; returns 0 and aborts
+  the term without starting loops if another replica holds the lease) so fresh leases start at epoch 1
+  (#375); failed `Get` retries until read/cancel (#376; note renew fast-path updates without Get).
+  Re-campaigns in-process on renewal lapse. Needs `coordination.k8s.io/leases` create/get/update on
+  the named lease.
 - **`dynamodb/`:** CAS lock item with monotonic `fence` and **no DynamoDB TTL** (TTL deletion would
   reset `fence` below surviving checkpoints). `renew_deadline` is measured from request START (#377).
   Failover compares wall clocks (`expiresAtMs`) so it requires NTP-synced hosts. Needs

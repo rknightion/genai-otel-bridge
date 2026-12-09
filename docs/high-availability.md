@@ -37,7 +37,9 @@ from three cooperating mechanisms:
    carries the epoch; a stale-epoch write is rejected by `CheckMonotonic`. The epoch is read
    from the Lease once at election: if that read fails, the leader keeps retrying and does not
    start its loops until the read succeeds or it loses the Lease, so it never runs at a guessed
-   epoch.
+   epoch. Before accepting `LeaseTransitions`, the read verifies `HolderIdentity` still matches
+   this replica; if another replica has already taken the Lease, the stale leader aborts without
+   adopting the successor's epoch or starting its loops.
 
 ```text
 new leader elected (epoch N+1)

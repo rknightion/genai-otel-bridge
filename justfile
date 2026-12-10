@@ -19,7 +19,7 @@ go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 # renovate: datasource=github-releases depName=anchore/syft versioning=semver
 syft_version := env('SYFT_VERSION', 'v1.57.2')
 # renovate: datasource=github-releases depName=betterleaks/betterleaks versioning=semver extractVersion=^v(?<version>.*)$
-betterleaks_version := env('BETTERLEAKS_VERSION', '2.0.0-rc.18')
+betterleaks_version := env('BETTERLEAKS_VERSION', '2.0.0-rc.19')
 
 # Update this version and the archive digests in _tools-ast-grep together.
 ast_grep_version := '0.51.3'

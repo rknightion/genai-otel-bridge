@@ -1,6 +1,45 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [5.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v5.0.0...v5.0.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **coordinate/lease:** verify HolderIdentity before accepting LeaseTransitions in Coordinator.epoch ([#666](https://github.com/rknightion/genai-otel-bridge/issues/666)) ([fde85ed](https://github.com/rknightion/genai-otel-bridge/commit/fde85ede6fd9d229c7d5f86be015f3c7c7464e1c))
+* **deps:** build with Go 1.27.5 for GO-2026-7052/7051/7038 ([#685](https://github.com/rknightion/genai-otel-bridge/issues/685)) ([1ea5363](https://github.com/rknightion/genai-otel-bridge/commit/1ea53639b12c9a855860bfd48745b3ce15948522))
+* **deps:** update go modules (non-major) ([#593](https://github.com/rknightion/genai-otel-bridge/issues/593)) ([b002f1c](https://github.com/rknightion/genai-otel-bridge/commit/b002f1c43300ebbe7c987b62e80bfba8493ed917))
+* **deps:** update go modules (non-major) ([#607](https://github.com/rknightion/genai-otel-bridge/issues/607)) ([196ca2e](https://github.com/rknightion/genai-otel-bridge/commit/196ca2edcddc67d84c35a445ad1aa6d69fc40b77))
+* **deps:** update go modules (non-major) ([#610](https://github.com/rknightion/genai-otel-bridge/issues/610)) ([3e685d8](https://github.com/rknightion/genai-otel-bridge/commit/3e685d807b6d0877f53f0fb19e54c97518867fab))
+* **deps:** update go modules (non-major) ([#650](https://github.com/rknightion/genai-otel-bridge/issues/650)) ([721a20e](https://github.com/rknightion/genai-otel-bridge/commit/721a20e0f40b7d060fa83a106aa8ab477f2b9ba6))
+* **deps:** update go modules (non-major) ([#658](https://github.com/rknightion/genai-otel-bridge/issues/658)) ([7c07a72](https://github.com/rknightion/genai-otel-bridge/commit/7c07a726876163784f46bbab64405d43ee4c52c5))
+* **deps:** update go modules (non-major) ([#670](https://github.com/rknightion/genai-otel-bridge/issues/670)) ([5512481](https://github.com/rknightion/genai-otel-bridge/commit/5512481ed6e8342aa1e0a97f132e60367643e432))
+* **deps:** update go modules (non-major) ([#683](https://github.com/rknightion/genai-otel-bridge/issues/683)) ([011dff5](https://github.com/rknightion/genai-otel-bridge/commit/011dff5324339d75ddd940b9e2625e0420b2adae))
+* **deps:** update kubernetes libraries to v0.37.4 ([#667](https://github.com/rknightion/genai-otel-bridge/issues/667)) ([82d7dc7](https://github.com/rknightion/genai-otel-bridge/commit/82d7dc79989842bb6ca22699638ab2251aa9b05e))
+* **deps:** update module github.com/aws/aws-sdk-go-v2/config to v1.33.26 ([#619](https://github.com/rknightion/genai-otel-bridge/issues/619)) ([4d40021](https://github.com/rknightion/genai-otel-bridge/commit/4d40021feb94c71200c7a2ff8ca6026839a97c5d))
+* **deps:** update module go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp to v0.73.0 ([#646](https://github.com/rknightion/genai-otel-bridge/issues/646)) ([97727f1](https://github.com/rknightion/genai-otel-bridge/commit/97727f10c8358311bc35e36420deca1d3d8875e4))
+* **deps:** update module go.opentelemetry.io/proto/otlp to v1.12.0 ([#673](https://github.com/rknightion/genai-otel-bridge/issues/673)) ([223eab8](https://github.com/rknightion/genai-otel-bridge/commit/223eab8fc16f00339bf959b6d4fe0b60c1069be7))
+* **deps:** update module k8s.io/client-go to v0.37.4 ([#668](https://github.com/rknightion/genai-otel-bridge/issues/668)) ([67cb357](https://github.com/rknightion/genai-otel-bridge/commit/67cb357a478e9f2a2ff280ba4ff92fee4a64fbbf))
+* **deps:** update opentelemetry to v1.48.0 ([#634](https://github.com/rknightion/genai-otel-bridge/issues/634)) ([96b3f99](https://github.com/rknightion/genai-otel-bridge/commit/96b3f9983800c3a10451410615e82a79693ad080))
+* **selfobs:** stop stamping service.version on self metrics ([#591](https://github.com/rknightion/genai-otel-bridge/issues/591)) ([84922b3](https://github.com/rknightion/genai-otel-bridge/commit/84922b33547579ae11de7a189d312f015564ac92))
+
+
+### Documentation
+
+* correct the multi-tenancy design heading levels ([#633](https://github.com/rknightion/genai-otel-bridge/issues/633)) ([edd333b](https://github.com/rknightion/genai-otel-bridge/commit/edd333bcb6d4a77a3d4f2319190f7d72064f5313))
+* refresh documentation for changes since v5.0.0 ([#676](https://github.com/rknightion/genai-otel-bridge/issues/676)) ([6837770](https://github.com/rknightion/genai-otel-bridge/commit/68377703f95c9a3f60d0de80bc13c238822a792b))
+* remove extra.js that broke mermaid diagrams ([#645](https://github.com/rknightion/genai-otel-bridge/issues/645)) ([bf56224](https://github.com/rknightion/genai-otel-bridge/commit/bf56224b485861d59e215b282d31fa28496190d4))
+
+
+### Build & CI
+
+* drop ready_for_review workflow trigger ([#635](https://github.com/rknightion/genai-otel-bridge/issues/635)) ([c24a9bb](https://github.com/rknightion/genai-otel-bridge/commit/c24a9bb3c859786c760b479d473e10150e846d75))
+* gate the helper scripts with locked tools ([#625](https://github.com/rknightion/genai-otel-bridge/issues/625)) ([d5d065f](https://github.com/rknightion/genai-otel-bridge/commit/d5d065f9e177f93bfea4a26e7e4b780e6341dec4))
+* migrate secret scanning to betterleaks and reusable workflow ([#642](https://github.com/rknightion/genai-otel-bridge/issues/642)) ([377d7f7](https://github.com/rknightion/genai-otel-bridge/commit/377d7f7bd05ee49a291641f1398b15c3fcb40726))
+* overlap k3d cluster start-up with image builds in e2e ([#594](https://github.com/rknightion/genai-otel-bridge/issues/594)) ([99a8e22](https://github.com/rknightion/genai-otel-bridge/commit/99a8e22015dda4eb72ba265b4ab16d01ffd7ad1d))
+* skip application suites on hub-pin, release and vend-sync pull requests ([#598](https://github.com/rknightion/genai-otel-bridge/issues/598)) ([1b93f03](https://github.com/rknightion/genai-otel-bridge/commit/1b93f03643189b051ea4099a286da067b661392a))
+* trim repeated CI work (fleet CI review) ([#596](https://github.com/rknightion/genai-otel-bridge/issues/596)) ([c37bbe1](https://github.com/rknightion/genai-otel-bridge/commit/c37bbe1a4acafee18ed377ed1060858b8b6fa542))
+
 ## [5.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v4.3.1...v5.0.0) (2026-11-27)
 
 

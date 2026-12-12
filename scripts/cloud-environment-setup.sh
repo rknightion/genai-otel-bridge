@@ -9,7 +9,7 @@ set -euo pipefail
 # renovate: datasource=github-releases depName=casey/just
 JUST_VERSION="1.59.0"
 # renovate: datasource=github-releases depName=astral-sh/uv
-UV_VERSION="0.13.14"
+UV_VERSION="0.13.15"
 # renovate: datasource=github-releases depName=opentofu/opentofu extractVersion=^v(?<version>.+)$
 TOFU_VERSION="1.13.11"
 # renovate: datasource=github-releases depName=terraform-linters/tflint extractVersion=^v(?<version>.+)$

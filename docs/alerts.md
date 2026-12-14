@@ -183,7 +183,7 @@ its page cap. The loop advances past undrained records with a counted gap. A Por
 window that is too large is parked instead (see
 [GenaiOtelBridgeExportPipelineDataIncomplete](#genaiotelbridgeexportpipelinedataincomplete)).
 
-**Query:** see the [bundled window-truncation rule](../deploy/grafana/self-obs/alertrule-window-truncated.yaml).
+**Query:** see the [bundled window-truncation rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-window-truncated.yaml).
 It groups by source and loop and keeps tenant and pipeline when present.
 
 **What to check:** find the affected `source` and `loop`. Raise the loop's page cap or narrow
@@ -201,7 +201,7 @@ produce the target's data. `window_oversize` means a Portkey `logs_export` windo
 than `settings.max_pages_per_window`: the loop fires the counter once, parks the window and stops
 advancing. Nothing was dropped, but the loop is stalled until the window changes.
 
-**Query:** see the [bundled incomplete-export rule](../deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml).
+**Query:** see the [bundled incomplete-export rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml).
 It groups by source, loop and reason.
 
 **What to check:** inspect the export-job status, then its retry and backoff behaviour. The `loop` and
@@ -222,7 +222,7 @@ re-planned once the window setting changes. The counter fires once per park, so 
 `graph="workspace_scope",state="permission-denied"`. The loop refuses to emit until the configured
 credential and expected workspace scope agree.
 
-**Query:** see the [bundled workspace-scope rule](../deploy/grafana/self-obs/alertrule-workspace-scope-permission-denied.yaml).
+**Query:** see the [bundled workspace-scope rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-workspace-scope-permission-denied.yaml).
 It groups by source and loop.
 
 **What to check:** compare the configured expected workspace scope with the credential, especially

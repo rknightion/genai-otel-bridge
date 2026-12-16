@@ -246,8 +246,10 @@ static ID prevents an enabled tenant export from starting.
 
 After the analytics scope check, the bridge creates the export with `scope.id`. Check that your
 Portkey edition returns both the job `id` and `workspace_id` in the authenticated job details.
-Any reported workspace slug must also match `scope.name`. The bridge repeats these checks on
-resume. It trusts Portkey to serve the verified job's file when rows lack workspace fields.
+Any reported workspace slug must also match `scope.name`. If `filters.workspace_slug` is
+present, it may be a string or a list containing that string exactly once. An empty list or
+a list with multiple values prevents verification. The bridge repeats these checks on resume.
+It trusts Portkey to serve the verified job's file when rows lack workspace fields.
 Request metadata never proves ownership or chooses a destination.
 
 If job identity is missing or conflicts, the loop sends no records, cancels no job and keeps its

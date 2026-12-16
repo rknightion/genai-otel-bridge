@@ -15,10 +15,9 @@ import (
 )
 
 // fieldPolicy is the content-free ALLOW-LIST applied to every downloaded export record before a
-// model.LogRecord is built. This is the mandatory client-side strip the logs-export PoC (§3) proved is
-// required: `requested_data` is NOT an egress filter — Portkey injects `metadata` (customer PII: owner
-// names, ticket ids, data_classification) and `portkeyHeaders` (gateway config) into the payload
-// regardless of what was requested. The top-level allow-list and the separate selection of scalar
+// model.LogRecord is built. Portkey can return unrequested metadata (including personal data)
+// and portkeyHeaders (gateway config), or omit those fields entirely. The allow-list must
+// apply to either response. The top-level allow-list and the separate selection of scalar
 // metadata are independent. Neither the blob nor an unknown top-level column can become an attribute.
 type fieldPolicy struct {
 	indexed map[string]bool // → LogRecord.IndexedAttributes (OTLP resource attrs → Loki stream labels via GS1)

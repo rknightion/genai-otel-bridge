@@ -107,6 +107,10 @@ scope. Use an explicit assertion or [tenant targets](#tenant-overrides) for isol
 
 ## Choose what each key does
 
+Log discovery and indexing depend on the fields Portkey includes in each export.
+If you see grouped metrics but no matching log fields, check
+[the exported metadata](portkey.md#request-metadata) first.
+
 | Goal | Setting inside a source or shared Portkey block | Effect |
 | --- | --- | --- |
 | Browse logs | `logs_export.metadata.mode: all` (default on an enabled export) | Eligible scalar keys become searchable structured metadata. Filter with LogQL after the stream selector. |

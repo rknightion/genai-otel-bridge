@@ -10,9 +10,10 @@ Always set `signed_url_allow_hosts`. For a legacy source supply `workspace_id`. 
 a tenant target omit it, even when it matches. Use the target's `scope.id` and `scope.name`.
 Verify the analytics scope and the export detail's job and workspace before start,
 each poll, cancellation, empty completion and a fresh download URL, including resumes.
-Check any returned workspace slug. The verified object is authoritative. A conflicting
-workspace marker in a row rejects its whole uncommitted chunk. The six-day lookback also
-covers persisted window bounds.
+Check any returned workspace slug. If present, `filters.workspace_slug` must be the
+`scope.name` string or an array containing only that string once.
+The verified object is authoritative. A conflicting workspace marker in a row rejects
+its whole uncommitted chunk. The six-day lookback also covers persisted window bounds.
 
 The loop is opt-in (#585): it is built only when its block sets `enabled: true`, and an omitted
 `enabled` means off. Every shipped example shows it off. Beyond the two settings, the API key must be
@@ -33,9 +34,11 @@ loops.logs_export:
 
 ## `requested_data` is not an egress filter
 
-Portkey injects `metadata` and `portkeyHeaders` regardless of what is requested, so the strip
-allow-list is the authority. Naming a content or PII field in `requested_data` still fails fast: it
-cannot widen what is emitted, but asking for it at all is a content-minimisation violation.
+Portkey may include unrequested fields such as `metadata` and `portkeyHeaders`.
+The bridge applies its output allow-list to every row and rejects content and personal
+data fields in `requested_data`. A successful export can also omit `metadata` entirely.
+See [missing request metadata](../../../../docs/portkey.md#request-metadata) before
+troubleshooting log selection or indexing.
 
 ## Field settings
 

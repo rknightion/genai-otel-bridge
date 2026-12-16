@@ -145,7 +145,7 @@ The Portkey rules encode the correct query patterns for per-bucket gauges (using
 
     `portkey_api_*` metrics are **per-bucket gauges**, not counters. The loops emit every
     cadence (60s by default), but the newest sample is about 11 minutes old because the query upper
-    bound sits `bucket_settle` (10m) behind now. An instant query can therefore read as absent: use
+    bound sits the settle delay (10m by default) behind now. An instant query can therefore read as absent: use
     `last_over_time(...[20m])` to see the last known value.
     Always use `sum_over_time` to aggregate; never use `rate()` or `increase()` on these metrics.
     `genai_otel_bridge_source_capability_total`, `genai_otel_bridge_source_data_incomplete_total`, and

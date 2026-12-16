@@ -54,6 +54,12 @@ bin/genai-otel-bridge config explain portkey.yaml
 bin/genai-otel-bridge config schema > bridge.schema.json
 ```
 
+`validate`, `explain` and `migrate` accept a positional file or `--config FILE`.
+If you omit the file, they use `/etc/genai-otel-bridge/config.yaml`. The commands
+read files, even when `GENAI_OTEL_BRIDGE_CONFIG` is set. `explain` accepts an optional
+`--tenant ID`. Each command exits with `0` on success, `1` on a processing error
+and `2` for invalid arguments.
+
 The starter uses Kubernetes leader election and includes analytics and log export.
 Replace its endpoint, instance ID, workspace slug, workspace ID and download host before
 running it. Supply the referenced secrets. Remove `logs_export` if the key lacks export
@@ -120,6 +126,8 @@ not cap total ingestion. The installation's `limits.max_stream_label_keys` inclu
 identity and indexed keys. Exceeding it fails startup. Excess series above
 `limits.max_series_per_metric` are dropped and counted by the [guard](governance.md).
 Use native booleans, numbers and lists. Quote `"off"` and IDs so Helm keeps them as strings.
+Version 2 rejects YAML anchors, aliases and merges. Use literal map keys, and do not put
+references in lists converted to Portkey settings.
 
 ## Tenant overrides
 

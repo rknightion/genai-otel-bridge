@@ -21,7 +21,8 @@ request metadata. See [content governance](./governance.md) and [security](./sec
 Enabled exports attach eligible metadata to each record by default. For `feature=search`,
 try `{service_name="genai-otel-bridge"} | portkey_meta_feature="search"`. Check the exported
 JSONL, exclusions, field limits and any tenant override. A field listed under
-`metadata_record_fields` keeps its bare name. The label browser shows stream labels.
+`metadata.record` in Portkey v2 or `metadata_record_fields` in unversioned configuration
+keeps its bare name. The label browser shows stream labels.
 See [request metadata](./portkey.md#request-metadata) for indexing and metric options.
 
 ### The `prompt` label on Portkey metrics sounds like it could contain prompt text — does it?
@@ -31,8 +32,8 @@ text itself. See [Portkey](./portkey.md#groups-loop).
 
 ### Can I opt in fields that aren't emitted by default?
 
-Some safe operational fields can be added via `settings.extra_record_fields` on the relevant
-loop (for example Portkey's `request_id`, `trace_id`, `response_latency`, or LangSmith's
+Some safe operational fields can be added on the relevant loop (for example Portkey's
+`request_id`, `trace_id`, `response_latency`, or LangSmith's
 `app_path`, `tags`). Hard-denied content fields — `inputs`, `outputs`, `messages`, `metadata`,
 `portkeyHeaders`, `gen_ai.*` — cannot be opted in; the config validator rejects them at load
 time. See [Content Governance](./governance.md#opt-in-fields).
@@ -41,7 +42,7 @@ time. See [Content Governance](./governance.md#opt-in-fields).
 
 ### How much API traffic does this add against Portkey or LangSmith?
 
-One request per loop per `cadence` tick (default `60s`), plus jittered retries. Each source
+One request per loop per poll tick (default `60s`), plus jittered retries. Each source
 config also carries its own `rate_limit` (rps/burst) so the bridge won't exceed what you've
 told it the upstream API can take. The `logs_export` and `runs` loops additionally page
 through export/query results within their configured `window`, bounded by
@@ -107,10 +108,9 @@ latest value (`last_over_time`) and do not `sum_over_time` them. See [LangSmith]
 
 ### A `quantile` or `token_type` label isn't showing up on a series — why?
 
-Metric labels are default-deny: an empty `governance.allow_label_keys` list doesn't mean "no
-extra restriction," it's enforced alongside a per-series label allow-list, and only labels the
-composition root has allow-listed (or that you've added under
-`governance.allow_label_keys`) can appear at all. See
+Metric labels are default-deny. An empty configured allow-list does not remove the per-series
+restrictions. Only labels allowed by the composition root or added to the configured allow-list
+can appear. See
 [Content Governance](./governance.md#layer-2-sourceguard-shared-default-deny).
 
 ### A metric I expected for a whole polling window is just absent, not zero — why?
@@ -121,12 +121,10 @@ by `reason` first. See [Troubleshooting](./troubleshooting.md#stale-watermark-an
 
 ### Why is a whole Portkey analytics bucket missing right after it should have appeared?
 
-Buckets are only emitted once they've "settled" (`bucket_end ≤ now − bucket_settle`, default
-10 minutes) to avoid emitting a value that later changes — Mimir can't overwrite an
-already-emitted `(series, timestamp, value)`. If your workspace's late-arrival lag exceeds the
-default, raise `bucket_settle`; the bridge counts
-`genai_otel_bridge_bucket_revised_after_settle_total` so you can tune it from the p95 observed
-age instead of guessing. See [Portkey](./portkey.md#bucket-settle-and-watermark).
+Buckets are only emitted once they have settled, to avoid emitting a value that later changes.
+Mimir cannot overwrite an already-emitted `(series, timestamp, value)`. If your workspace's
+late-arrival lag exceeds the settle delay, see [Buckets revised after settle](troubleshooting.md#buckets-revised-after-settle)
+to tune the setting.
 
 ## See also
 

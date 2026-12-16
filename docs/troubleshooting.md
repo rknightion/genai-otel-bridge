@@ -14,8 +14,10 @@ taxonomy (F1–F47), see [`docs/DESIGN.md §6`](https://github.com/rknightion/ge
 
 Check that Portkey supplied the field on an exported JSONL row and that you are looking at a
 new log. A newly discovered `feature` is `portkey_meta_feature`. A field declared in
-`metadata_record_fields` keeps its bare name. Check the effective tenant configuration
-for `metadata_mode`, exclusions and limits. See [request metadata](./portkey.md#request-metadata).
+`metadata.record` in Portkey v2 or `metadata_record_fields` in unversioned configuration
+keeps its bare name. Check the effective tenant configuration for metadata mode, exclusions
+and limits. See [request metadata](./portkey.md#request-metadata) and
+[Portkey v2 settings](portkey-configuration.md#choose-what-each-key-does).
 
 Two counters in **Cardinality & governance** give cumulative totals on current replicas.
 To inspect recent omissions use the following query.
@@ -50,8 +52,9 @@ Common reasons:
 - API key expired or rotated without updating the secret.
 - The secret environment variable or Kubernetes Secret is not mounted correctly.
 - The API key lacks the required permissions for the configured graphs or workspace.
-- The API key is workspace-scoped but `settings.expected_workspace` references a different
-  workspace slug (Portkey).
+- The API key is workspace-scoped but `analytics.expected_workspace` or `groups.expected_workspace`
+  in Portkey v2, or `settings.expected_workspace` in unversioned configuration, references a
+  different workspace slug.
 
 **How to diagnose:**
 
@@ -126,7 +129,7 @@ cycle, the loop errors loudly and does not advance its watermark.
 2. For `workspace_scope` permission denial, compare the credential's workspace scope with the configured expectation.
 3. For export failure or a stuck export, inspect the export-job status plus retry/backoff behaviour.
 4. For `window_truncated` (LangSmith `runs` only), increase `settings.max_pages_per_window` or reduce `settings.window`.
-5. For `window_oversize` (Portkey `logs_export`), the window is parked and nothing was dropped: shrink `settings.window`; the block clears when the window changes.
+5. For `window_oversize` (Portkey `logs_export`), the window is parked and nothing was dropped: shrink `logs_export.window` in v2 or `settings.window` in unversioned configuration; the block clears when the window changes.
 
 ---
 
@@ -177,7 +180,7 @@ windows per cycle.
 The Portkey `logs_export` loop never emits `window_truncated`. When a window needs more pages than
 `max_pages_per_window` it parks the window (`reason="window_oversize"`, alerting through
 `GenaiOtelBridgeExportPipelineDataIncomplete`), drops nothing and stops advancing. **Fix:** shrink
-`settings.window`; the block clears when the window changes.
+`logs_export.window` in Portkey v2 or `settings.window` in unversioned configuration; the block clears when the window changes.
 
 ---
 
@@ -204,7 +207,8 @@ window. Because Mimir cannot overwrite an already-emitted `(series, timestamp, v
 revisions cannot be corrected — they are counted but not re-emitted.
 
 **Fix:** check `genai_otel_bridge_bucket_revised_after_settle_age_seconds` histogram for the p95
-of observed revision ages. Increase `bucket_settle` on the `analytics` loop to cover at least
+of observed revision ages. Increase `analytics.settle_delay` in Portkey v2 or `bucket_settle`
+on the unversioned `analytics` loop to cover at least
 the p95 age. This delays the reporting horizon slightly but eliminates under-counting.
 
 ---
@@ -213,7 +217,8 @@ the p95 age. This delays the reporting horizon slightly but eliminates under-cou
 
 **Symptom:** the bridge exits at startup with an error about a field being hard-denied.
 
-A `settings.extra_record_fields` or `settings.extra_indexed_fields` entry on a loop contains
+A `logs_export.extra_record_fields` or `logs_export.extra_indexed_fields` entry in Portkey v2,
+or the corresponding `settings` entry on an unversioned loop, contains
 a field from the hard-denied content floor: `gen_ai.*`, `input.value`, `output.value`,
 `request`, `response`, `inputs`, `outputs`, `messages`, `metadata`, or `portkeyHeaders`.
 

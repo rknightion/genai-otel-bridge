@@ -54,7 +54,7 @@ These terms appear throughout the documentation. They map directly to the code.
 : A vendor integration (e.g. Portkey, LangSmith). Each source exposes one or more independent loops. Registered by type name in the config (`type: portkey`).
 
 **Loop**
-: One independent pull–derive cycle within a source. For example, Portkey has an `analytics` loop (time-bucketed metrics) and a `logs_export` loop (per-request log records). Each loop has its own `cadence`, `window`, and watermark.
+: One independent pull and derive cycle within a source. For example, Portkey has an `analytics` loop (time-bucketed metrics) and a `logs_export` loop (per-request log records). Each loop has its own poll interval, window, and watermark.
 
 **Window**
 : The time range queried by a single `Collect` call. Kept short (≤ 55 minutes for Portkey analytics) to stay within the source API's fine-granularity bucket regime.
@@ -62,11 +62,11 @@ These terms appear throughout the documentation. They map directly to the code.
 **Watermark**
 : The loop's forward-only position: the last fully-emitted (or explicitly skipped) observation time. Persisted durably in a Kubernetes ConfigMap (or a local file for dev). A new leader loads the watermark and resumes without a replay log — the source API is the replayable buffer.
 
-**Bucket settle** (`bucket_settle`)
+**Bucket settle**
 : The age at which a source bucket stops changing after first observation. The bridge emits a bucket only once, after it has settled, to avoid emitting a value that will change. The default of 10 minutes is the live-measured late-arrival lag for Portkey analytics.
 
 **Emit (once after settle)**
-: A bucket is emitted exactly once. If a later poll shows a settled bucket changed (late arrival beyond settle), the bridge does not re-emit (Mimir rejects a changed value at the same series and timestamp); instead, it counts the drift as `bucket_revised_after_settle_total` so `bucket_settle` can be tuned.
+: A bucket is emitted exactly once. If a later poll shows a settled bucket changed (late arrival beyond settle), the bridge does not re-emit (Mimir rejects a changed value at the same series and timestamp); instead, it counts the drift as `bucket_revised_after_settle_total` so the settle delay can be tuned.
 
 **Guard**
 : The governance layer between derive and emit. Enforces the label-key allow-list (default-deny: an empty allow-list denies all labels), a per-metric cardinality budget, and the outbound field deny-list that prevents any content from leaving via non-label fields. See [Content governance](./governance.md).

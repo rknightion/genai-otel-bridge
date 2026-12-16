@@ -31,7 +31,7 @@ gcx resources push -p deploy/grafana/self-obs --context self-obs-stack
 | [GenaiOtelBridgeExportPipelineDataIncomplete](#genaiotelbridgeexportpipelinedataincomplete) | critical | A Portkey export job failed or remained stuck, or a `logs_export` window is parked as oversize |
 | [GenaiOtelBridgeWorkspaceScopePermissionDenied](#genaiotelbridgeworkspacescopepermissiondenied) | critical | A credential does not match the configured workspace scope |
 | [GenaiOtelBridgeDataLoss](#genaiotelbridgedataloss) | warning | Samples skipped for a real-loss reason (too-old / duplicate) |
-| [GenaiOtelBridgeBucketRevisedAfterSettle](#genaiotelbridgebucketrevisedaftersettle) | warning | > 30 settled buckets/h still changing after `bucket_settle` |
+| [GenaiOtelBridgeBucketRevisedAfterSettle](#genaiotelbridgebucketrevisedaftersettle) | warning | > 30 settled buckets/h still changing after the settle delay |
 | [GenaiOtelBridgeQueueBackpressure](#genaiotelbridgequeuebackpressure) | warning | Emit cannot keep up with collect (queue depth > 0 for 15m) |
 | [GenaiOtelBridgeCardinalitySpike](#genaiotelbridgecardinalityspike) | warning | Sustained creation of new label-value combinations on a series |
 | [GenaiOtelBridgeLoopDegraded](#genaiotelbridgeloopdegraded) | warning | A loop has been held in the degraded state for 15m |
@@ -106,7 +106,8 @@ alert firing until the loop recovers. It also catches a parked `logs_export` win
 4. Check `genai_otel_bridge_queue_depth_ratio` — 1 means a batch is in flight; held at 1 the emit is
    slow or failing, and the loop collects nothing new until it finishes.
 5. For `runs` or `logs_export` with no errors but a steadily rising lag, the loop may be at its
-   throughput ceiling: raise `governance.max_catchup_per_tick` or shorten `cadence` (shrinking
+   throughput ceiling: raise `limits.max_catchup_per_tick` or shorten `logs_export.interval` in
+   Portkey v2; in unversioned configuration, raise `governance.max_catchup_per_tick` or shorten `cadence` (shrinking
    `window` does not help). See [LangSmith](./langsmith.md#throughput-ceiling) and
    [Portkey](./portkey.md#throughput-ceiling).
 
@@ -198,7 +199,8 @@ its scope or window. The number of undrained records is unknown because the loop
 **Fires when:** `genai_otel_bridge_source_data_incomplete_total` increases for `reason=export_failed`,
 `reason=export_stuck` or `reason=window_oversize`. For the first two the export-job lifecycle cannot
 produce the target's data. `window_oversize` means a Portkey `logs_export` window needed more pages
-than `settings.max_pages_per_window`: the loop fires the counter once, parks the window and stops
+than `logs_export.max_pages_per_window` in Portkey v2 or `settings.max_pages_per_window` in
+unversioned configuration: the loop fires the counter once, parks the window and stops
 advancing. Nothing was dropped, but the loop is stalled until the window changes.
 
 **Query:** see the [bundled incomplete-export rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml).
@@ -209,7 +211,8 @@ policy or a byte limit does not fire this alert. Use the
 **What to check:** inspect the export-job status, then its retry and backoff behaviour. The `loop` and
 `reason` labels distinguish a failed export from a stuck one.
 
-For `reason=window_oversize`, shrink `settings.window` on the affected `logs_export` loop. Raising
+For `reason=window_oversize`, shrink `logs_export.window` in Portkey v2 or `settings.window`
+on the unversioned `logs_export` loop. Raising
 `max_pages_per_window` is not the remedy here and no records were dropped; the parked window is
 re-planned once the window setting changes. The counter fires once per park, so use
 `GenaiOtelBridgePollerStale` for the lasting signal that the loop is not advancing.
@@ -260,13 +263,14 @@ Mimir's accept window), `payload_too_large` (413 on a minimal chunk), or
 **Severity:** warning
 
 **Fires when:** more than 30 settled buckets per hour are still changing value after
-`bucket_settle` — the late-arrival lag for the analytics loop exceeds the current setting.
+the settle delay - the late-arrival lag for the analytics loop exceeds the current setting.
 
 **What to check:**
 
 1. Check `genai_otel_bridge_bucket_revised_after_settle_age_seconds` histogram for the p95
-   of observed revision ages. Set `bucket_settle` to at least the p95 value.
-2. Widening `bucket_settle` delays the reporting horizon slightly but eliminates
+   of observed revision ages. Set `analytics.settle_delay` in Portkey v2 or `bucket_settle` in
+   unversioned configuration to at least the p95 value.
+2. Increasing the settle delay delays the reporting horizon slightly but eliminates
    under-counting. Metrics cannot be re-emitted once settled.
 
 See also: [Portkey — bucket settle](./portkey.md#bucket-settle-and-watermark).
@@ -303,11 +307,12 @@ series — a cardinality early warning.
 
 1. Check `genai_otel_bridge_new_label_values_total` labelled by `series` to identify which
    metric is growing.
-2. Check whether a high-cardinality field was recently added to `governance.allow_label_keys`
-   or `settings.extra_indexed_fields`.
+2. Check whether a high-cardinality field was added to `fields.allow_label_keys` or
+   `logs_export.extra_indexed_fields` in Portkey v2, or to `governance.allow_label_keys`
+   or `settings.extra_indexed_fields` in unversioned configuration.
 3. For the LangSmith `session` label: check that `session_filter` is set to bound the number
    of sessions in scope.
-4. Review `governance.per_metric_cardinality_budget` — the guard drops over-budget series
+4. Review the [cardinality budget](governance.md#cardinality-governance) - the guard drops over-budget series
    (counted via `genai_otel_bridge_guard_dropped_total`).
 
 See also: [Content Governance](./governance.md#cardinality-governance).

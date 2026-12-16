@@ -1,5 +1,12 @@
 # Multi-tenancy for genai-otel-bridge
 
+!!! note "Superseded parts of the launch design"
+    The [operator guide](../multi-tenancy.md) supersedes the launch restrictions on shared loop
+    settings and log records. A tenant can override loop enablement and individual settings.
+    Portkey exports verify each job against the target's workspace and include the source URL,
+    workspace slug and ID in the log checkpoint fingerprint. This design's estimates for a
+    metrics-only install do not cover export jobs.
+
 *   **Status:** Approved for implementation. Every question is settled (see "Questions and
     answers"). The units are issues #520 to #536.
 *   **Date:** 2026-11-26. Revised for the rule that one API key serves exactly one workspace.
@@ -173,8 +180,7 @@ Each goal states how it is checked.
     Pointing it at a second scope is a second key.
 *   **Organisation keys at launch.** The launch supports workspace keys only. Nothing in the
     binary tells the two kinds apart, so the operator documentation states it.
-*   **Log records in the tenant shape.** A loop that emits log records is rejected until question
-    Q7 shows an API key cannot export another scope's logs.
+*   **Unscoped log exports.** A log loop must bind its export to the target's scope.
 *   **Per-API-key use-case labels in the tenant shape.** The legacy `api_key_use_cases` setting is
     not offered on a target in this version.
 *   **Discovery of scopes.** No pipeline is created from a listing.
@@ -212,7 +218,7 @@ author's decision. None gates a unit.
 | Q4 | On each destination's stack, do the identity attributes become labels, and is the pipeline attribute kept and searchable? | Yes, by Grafana Cloud's documentation: `service.namespace` and `service.name` form the `job` label, `deployment.environment.name` is promoted by default, and every other resource attribute, the pipeline attribute included, is kept on `target_info`. A stack can change its promoted set, so each tenant's onboarding still checks its stack. |
 | Q5 | What checkpoint save rate does one install sustain, and are lease renewals delayed? | Not measured. The author accepted the estimate of under one save a second at 20 tenants. Alternative L is the first response if saves become the limit. |
 | Q6 | Does every analytics endpoint honour `workspace_slug` for an organisation key? | Deferred with organisation keys. The launch supports workspace keys only (Alternative Q). The slug is still sent on every request, so organisation keys need no code change once Q6 is run with an organisation key over two workspaces that both have traffic. |
-| Q7 | Can a workspace API key export another workspace's logs? | Open. Log records stay out of the tenant shape until it is answered. |
+| Q7 | Can a workspace API key export another workspace's logs? | The vendor permission boundary remains unverified. The bridge requires [independent job and workspace checks](../multi-tenancy.md#how-portkey-log-exports-verify-the-workspace) even for a workspace key. |
 | Q8 | Does the launch run a hot standby? | Yes, by the author: two replicas, a leader and a hot standby. |
 | Q9 | What does a workspace key return when sent a slug for another workspace? Is a slug unique across organisations? Can a workspace have several keys? | A live probe on 2026-11-26 showed a workspace key ignores the slug: the graph, model-group and workspace-grouping endpoints returned the same rows for no slug, the right slug, a slug naming no workspace, `include_all_workspaces` and `exclude_workspace_slugs`. The workspace grouping returns a slug and no id. Portkey does not document whether slugs are unique across organisations, and its documented slugs carry a random suffix; the residual case is accepted in Risks. Several keys per workspace is implied by Portkey's documentation (a service key can create others) but not stated. |
 
@@ -424,10 +430,8 @@ process, except the two that block one tenant: an unreadable secret and a duplic
 *   A tenant's `identity` is required, with both fields. It does not fall back to the install's
     top-level `identity`.
 *   A target with an `identity` block uses that block, whole, in place of the tenant's.
-*   A target has no `loops` block. Every target uses the blocks in `defaults.<type>.loops`. Each
-    of those blocks must be complete: after the loader applies the defaults it applies to a legacy
-    loop block today (settle), it must pass the validation a legacy loop block passes. The same
-    holds for a tenant source and the legacy defaults for its rate limit.
+*   A target has no `loops` block. Each target uses the loops in `defaults.<type>.loops` with its
+    [tenant's overrides](../config-reference.md#tenant-shape). The merged loop must pass validation.
 *   The tenant `source` block has its own schema: `type`, `base_url`, `auth`, `rate_limit` and
     the existing optional HTTP settings. It has no `enabled`, `source_instance` or `loops` key.
     The existing rules that a source URL and an OTLP endpoint must be https apply. A destination
@@ -449,7 +453,8 @@ process, except the two that block one tenant: an unreadable secret and a duplic
     write the same series at the same timestamps and the stack would reject one of them.
 *   No target may share both a stack and an identity with the install's self-telemetry.
 *   The source type must support the scope assertion (section 5.1).
-*   A loop that emits log records is rejected.
+*   A log loop must bind its export to the target's workspace. The analytics scope assertion alone
+    cannot establish which workspace owns an export.
 *   `ha.coordinator` must be `lease` and `ha.checkpoint` must be `configmap`.
 
 ### 3. The resolved plan and the three phases
@@ -482,7 +487,7 @@ Rules are checked in three phases:
 | --- | --- | --- |
 | Load | Config package | Shape, ids and names, required keys, complete loop blocks, the https rules, the form of the secret file names, no references under `tenants` or `defaults`, `ha` values. |
 | Resolve | Plan package | References between a target and its destination, the two stack-sharing rules, the self-telemetry rule, no scope in two tenants. |
-| Assemble | Composition root | Rules that need a built source and its loops, or the secrets: no two targets with the same API key (section 5.5; blocks the tenants, does not stop the process), scope assertion support, no vendor loop named `scope-match`, no loop that emits log records, no two loops in a group declaring one metric name (section 4). |
+| Assemble | Composition root | Check for duplicate API keys (section 5.5), scope assertion support, the reserved loop name `scope-match`, scoped log exports and metric name ownership within each group (section 4). |
 
 The config check runs the load and resolve phases, then builds the app with placeholder credentials,
 an inert emitter and checkpoint store and no network, as it already does for the legacy shape. So
@@ -812,11 +817,9 @@ string.
 *   Legacy shape: the source instance is the configured `source_instance`, untouched.
 *   Tenant shape: the source instance is `mt.<tenant>.<target>`. Tenant ids and target names
     cannot contain `.`, so two different pairs cannot produce the same string.
-*   The loop name and the fingerprint are produced as today.
-*   The destination and the scope are not in the key. A target pointed at a different destination
-    or given a different scope keeps its watermark. The new destination or scope receives data
-    from the watermark onward, and nothing earlier is sent again. To start a fresh history, use a
-    new target name.
+*   Changing only the destination keeps the watermark. Changing scope keeps the analytics
+    watermark. Tenant log checkpoints also depend on the source URL, scope and indexed keys.
+    See [checkpoint behaviour](../multi-tenancy.md#renames) for replay implications.
 *   Nothing parses a key back into its parts.
 *   A legacy `source_instance` may already have the form `mt.a.b`. If that install is later
     converted and has a tenant `a` with a target `b`, the two share checkpoints. The binary logs a
@@ -1278,7 +1281,6 @@ The first draft's behaviour for an idle workspace.
     for that workspace, with an alert if the two ever differ.
 *   **Scope discovery as a detector**: list scopes, compare with the plan, and signal the ones
     with no target. An operator adds the target.
-*   **Log records in the tenant shape**, after Q7.
 *   **Per-API-key use-case labels on a target.**
 *   **Per-tenant governance settings.**
 *   **LangSmith in the tenant shape**, which needs a scope assertion for that source.

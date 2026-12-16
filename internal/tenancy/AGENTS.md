@@ -11,10 +11,12 @@ and `DirSecretReader` are depended-on seams (do not widen `Plan` without a desig
 - **Tenant (`len(cfg.Tenants) > 0`):** sorted by `(tenant, target)`; `Pipeline` = `<tenant>.<target>`,
   `SourceInstance` = `mt.<tenant>.<target>`; deep-copies loop maps/slices per row; keeps secret file
   names only (`AuthValueFile`, `TokenFile`).
+- Apply each tenant's overrides to every target of the matching source type with
+  `config.LoopOverride.Apply`. Keep scope, identity, credentials and destination outside overrides.
 - **Resolve rules (`errors.Join`):** target's destination exists on same tenant; no two tenants share
   a `StackKey`; no two targets of one tenant share `(StackKey, identity)`; no target sends to the
-  self-telemetry stack with self identity; no scope name/id shared across tenants (kept in sync with
-  `config.Validate`).
+  self-telemetry stack with self identity. Compare scope names and IDs across tenants using
+  `config.ScopeOwnershipKey` as in `config.Validate`. Retain the literal values on each row.
 
 ## Table, hash & SecretReader
 

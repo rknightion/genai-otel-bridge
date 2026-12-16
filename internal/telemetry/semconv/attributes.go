@@ -39,7 +39,7 @@ var (
 	PlaneLogs = PlaneKey.String("logs")
 )
 
-// ReasonKey is reason: Bounded cause string for skipped samples, incomplete data, loop degradation, capping or blocked tenants.
+// ReasonKey is reason: Bounded cause string for skipped samples, omitted metadata, incomplete data, loop degradation, capping or blocked tenants.
 const ReasonKey = attribute.Key("reason")
 
 // ResultKey is result: Scope assertion outcome.

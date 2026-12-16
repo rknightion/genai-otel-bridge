@@ -322,7 +322,9 @@ of bucket-time resolution. Not used in v1; documented in followup.md if needed.)
     `settings.max_response_bytes` defaults to 32 MiB and rejects values above 256 MiB. An oversize
     page can fail decoding; lower `page_size` to reduce the working set. Budget for every configured
     loop that can decode at once, rather than just the largest page in the process.
-  - **Portkey `logs_export`** streams JSONL in chunks. Budget for the chunk, not the whole export.
+  - **Portkey `logs_export`** streams JSONL in chunks. Stop at the row cap or after a
+    complete row brings selected metadata to 1 MiB. Allow for one row beyond the threshold,
+    parsing and encoding overhead, other attributes and concurrent pipelines.
   - Use the estimate with headroom to size container requests and limits. Set `GOMEMLIMIT` below
     the container memory limit. It is a soft Go GC target and does not prevent an OOM kill.
     The `go_heap_inuse_bytes` and `go_memory_limit_bytes` self-metrics back the
@@ -574,8 +576,7 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   Cdx-C7 lands as `TestLogsExportContentLeakConformanceGate` (drives Build→strip→guard→encode→/v1/logs
   and asserts injected PII/content never reaches the wire). **Delivery is at-least-once** for logs (not
   the metric plane's exactly-once gap-free): in-flight pages resume via the cursor, but a job failure /
-  mid-window leader change restarts the window from page 0 and may re-emit a page (Loki tolerates dup
-  operational records); a completed window is never re-pulled. **Still required before ship: GS1** — the
+  mid-window leader change restarts the window from page 0 and may re-emit a page after a lost job. A new indexed schema or scope can bootstrap another window. **Still required before ship: GS1** — the
   stack-side Loki stream-label promotion of `ai_org`/`ai_model`/`response_status_code`;
   un-promoted, those land as structured metadata and `{label=…}`
   matches nothing. GS1 is a Grafana-staff action, not a code blocker.
@@ -598,10 +599,18 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   FROZEN seam change. The lifecycle ids link the per-step self-APM spans named in §4.6 across ticks
   and leader resume without becoming emitted log content. Loki label-promotion list (feeds GS1): promote `ai_org`, `ai_model`,
   `response_status_code` as new stream labels; keep `trace_id` as structured metadata (high-card);
-  never promote `id`, `created_at`, cost/token values; strip `metadata`/`portkeyHeaders`/content
-  fields entirely. GS1 is a SHIP prerequisite (stream labels) for the logs loop, not a code-build
+  never promote `id`, `created_at`, cost/token values; drop raw `metadata`, `portkeyHeaders` and content fields. GS1 is a SHIP prerequisite (stream labels) for the logs loop, not a code-build
   blocker — the loop emits OTLP logs today; GS1 makes the indexed attrs queryable as Loki stream labels.
-  This RP2 section and `internal/source/portkey/AGENTS.md` are the durable contract.
+  **Current metadata and tenancy contract.** The raw blobs stay blocked. The bridge
+  selects eligible scalar members of the injected `metadata` object, applies explicit
+  exclusions and byte budgets, and checks normalised names again in the guard.
+  [Portkey settings](./portkey.md#request-metadata) distinguish searchable fields, optional
+  indexed resources and separate upstream groups. The [tenant plan](./multi-tenancy.md)
+  applies settings and enablement overrides to cloned defaults. Each log loop requires
+  the target scope and job identity check before start, cancellation, empty completion and
+  each new signed download. Tests cover resumed jobs and decoded records at separate receivers.
+  The earlier live probe established injection and lifecycle behaviour only. Verify the
+  job identity contract on the target edition before enabling tenant logs.
 
 - **RP3 — Portkey `api_key_use_cases`: per-key use-case label (BUILT 2026-06-24).** Operators configure
   a source-level `api_key_use_cases` list mapping each use-case name to one or more Portkey api-key UUIDs.

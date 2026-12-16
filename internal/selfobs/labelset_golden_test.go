@@ -76,6 +76,8 @@ func TestSelfMetricLabelSetsGolden(t *testing.T) {
 	m.SamplesCapped(id, 1)
 	m.SourceCapability(id.Loop, id.Source, "g", "st")
 	m.SourceDataIncomplete(id.Loop, id.Source, "r")
+	m.MetadataSelectedBytes(id.Loop, id.Source, 42)
+	m.MetadataFieldsOmitted(id.Loop, id.Source, "non_scalar", 2)
 	m.AuthError("lp", "src")
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1700, 0))
@@ -91,6 +93,8 @@ func TestSelfMetricLabelSetsGolden(t *testing.T) {
 	for name, want := range legacySelfMetricLabelKeys {
 		assertLabelSet(t, got, name, want)
 	}
+	assertLabelSet(t, got, "genai_otel_bridge_metadata_selected_bytes_total", "loop,source")
+	assertLabelSet(t, got, "genai_otel_bridge_metadata_fields_omitted_total", "loop,reason,source")
 
 	// Check the legacy sets before With also seeds a pipeline-labelled partial reject series.
 	pipelineMetrics := m.With("tenant", "pipeline")

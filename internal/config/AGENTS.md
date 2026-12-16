@@ -47,5 +47,10 @@ Config schema (`config.go`), `${ENV}` / `file:` secret substitution, validation 
   a mapping/list key anywhere (`rejectComplexKeys` / `rejectTenantRefs`). Secret file names are bare
   elements (no `/`, `.`, `..`).
 - `SourceConfig.Scope` is `yaml:"-"` (plan-filled only, rejected in YAML).
+- Keep `ScopeOwnershipKey` consistent between validation and resolution. Reject surrounding
+  whitespace and preserve literal scope values for requests and job checks.
+- Use `LoopOverride.Apply` for both validation and resolution. A nil `Enabled` inherits, `false`
+  disables, and an empty setting replaces the inherited string. Validate enabled merged loops
+  even when the shared loop is disabled.
 - `governance.allow_label_keys`: GS1 limitation (a label still lands as Loki structured metadata unless
   promoted on the Grafana OTel gateway).

@@ -1,10 +1,8 @@
 # Multi-tenancy
 
-From the version that enables the tenant shape, one install can serve several teams (tenants). Each
-tenant's data goes to its own Grafana Cloud stack, with its own credentials and identity. An older
-image refuses a config file with a `tenants` map at startup, so upgrade the image before you change
-the config ([Converting a legacy install](#converting-a-legacy-install)). The design and its reasoning are in
-[`docs/designs/multi-tenancy.md`](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/designs/multi-tenancy.md).
+One install can send each team's metrics and optional Portkey logs to its own Grafana Cloud stack.
+Each team (tenant) has its own credentials and identity. If you are
+[converting a legacy install](#converting-a-legacy-install), upgrade the image before changing the config.
 
 ```yaml
 identity:                               # the install's own identity, used for self-telemetry
@@ -22,7 +20,7 @@ emit:
       token: ${GC_OTLP_TOKEN}
 
 defaults:
-  portkey:                              # keyed by source type; every target of the type uses it
+  portkey:                              # shared by Portkey targets unless a tenant overrides a setting
     loops:
       analytics:
         enabled: true
@@ -36,12 +34,29 @@ defaults:
       groups:
         enabled: true
         cadence: 60s
+        settings:
+          metadata_keys: ""
+      logs_export:
+        enabled: false
+        cadence: 60s
 
 tenants:                                # a map keyed by tenant id
   team-a:
     identity:                           # required; stamped on this tenant's product telemetry
       service_namespace: team-a-llm
       deployment_environment: prod
+    overrides:
+      portkey:
+        loops:
+          groups:
+            settings:
+              metadata_keys: "team"     # opt in to request and cost gauges by team
+          logs_export:
+            enabled: false              # enable only after checking every Portkey target in team-a
+            settings:
+              signed_url_allow_hosts: "downloads.example.com"
+              metadata_mode: "named"
+              metadata_record_fields: "feature"
     destinations:                       # a map keyed by name, local to this tenant
       main:
         otlp:
@@ -61,18 +76,36 @@ tenants:                                # a map keyed by tenant id
         destination: main
 ```
 
-Tenant, destination and target names match `[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?`. The tenant shape
-needs `ha.coordinator: lease` and `ha.checkpoint: configmap` (set in the block above), so the ECS and DynamoDB deployment
-does not support it. Log-record loops (`logs_export`) are refused in the tenant shape: the launch
-emits metrics only. The load and resolve rules are listed in
-[Configuration reference](./config-reference.md#tenant-shape). The chart renders the config from
-`config.tenants` and `config.defaults`, or from `configOverride`; the worked example is
-`deploy/helm/examples/tenants-values.yaml`.
+The tenant shape needs Kubernetes leader election and checkpoints, so the ECS and DynamoDB
+deployment does not support it. See the [configuration reference](./config-reference.md#tenant-shape)
+for the validation rules. Helm renders `config.tenants` and `config.defaults`, or accepts a complete
+config in `configOverride`. The [two-tenant Helm example](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/examples/tenants-values.yaml)
+shows where to set each option.
 
-**Workspace keys only.** Every target's API key must be a workspace-level key limited to one
-workspace. Organisation-level keys are not supported. Whether every analytics endpoint honours the
-workspace slug for an organisation key is still an open question, Q6 of the design, and organisation
-keys follow once it has been run (see [below](#what-the-scope-assertion-covers-and-re-running-q6)).
+## Choose loops for a tenant
+
+Set shared loops under `defaults.<type>.loops`. Each tenant's `overrides.<type>.loops` applies to
+**every target of that type in that tenant**. An omitted `enabled` inherits the shared value.
+An explicit `false` disables the loop even if the shared value is `true`. Each setting replaces one
+string. Use `""` to clear an inherited list such as `metadata_keys`. Other settings stay in place.
+
+In the example, only `team-a` asks Portkey for request and cost gauges grouped by `team`.
+This adds API calls and metric series. Choose a field with few distinct values.
+The `groups` loop works independently of log selection and indexing.
+
+To export logs, first check the [permissions](#least-privilege-keys) and
+[workspace checks](#how-portkey-log-exports-verify-the-workspace) for each affected target.
+Replace `downloads.example.com` with the permitted signed download host and set
+`enabled: true` on the tenant's `logs_export` override. The example selects only `feature` from
+request metadata and keeps its bare name. Leave `metadata_indexed_fields` empty to avoid adding
+stream labels. See [request metadata](./portkey.md#request-metadata) for field limits and indexing.
+
+!!! warning "Review request metadata before enabling logs or upgrading"
+    Enabled exports default to `metadata_mode: all`. Eligible scalar fields can reach the tenant's
+    logs as soon as a producer adds them. A string can contain sensitive data under an ordinary name.
+    Review a sample of keys and restrict producers to operational values. If unsure, use
+    `metadata_mode: named` for explicit fields or `metadata_mode: "off"` to omit request metadata.
+    Neither setting disables the export itself.
 
 ## Adding, changing and removing a tenant
 
@@ -89,10 +122,9 @@ keys follow once it has been run (see [below](#what-the-scope-assertion-covers-a
    the first buckets are older than `bucket_settle`, about ten minutes later (see
    [Idle and mismatched tenants](#idle-and-mismatched-tenants)).
 
-Changing a tenant is a config change and goes through the same steps. Changing a tenant's identity
-starts new series in its stack. Changing a target's destination or scope keeps its watermark: the new
-destination or scope receives data from the watermark onward and nothing earlier is sent again. To
-start a fresh history, use a new target name (see [Renames](#renames)).
+Changing a tenant follows the same steps. Changing its identity starts new series in its stack.
+Changing only a destination keeps the saved position. Changing the workspace affects log and metric
+checkpoints differently (see [Renames](#renames)).
 
 Removing a tenant stops its pipelines at the next rollout. Its data stays in its stack and its old
 checkpoint keys stay in the checkpoint ConfigMap. Delete its Secret once the rollout has finished.
@@ -153,13 +185,13 @@ target, source URL, scope name and id, pipeline id, destination name, destinatio
 instance id, identity and loops. The destination columns are where every target is sent, so a
 tenant pointed at the wrong stack is visible in review. The table never prints a secret.
 
-The hash is the same one the leader logs each time a replica becomes leader, with the row count.
-Match the two to confirm a running install uses the plan that CI printed. The layout of the table
-is not a contract across versions, so compare hashes only between CI and an install on the same
-image.
+Compare the hash with the one the leader logs on election, using the same image. It covers the
+table, including enabled loop names. Review the rendered settings separately. A change to metadata
+selection alone leaves the hash unchanged.
 
-The check finds every rule that needs no secret. It cannot find an unreadable secret or a duplicate
-key, because it never reads secrets: those are found when the pod starts.
+An invalid override or missing setting required by an enabled loop fails the check and stops
+startup. The check uses placeholder tenant credentials. The pod detects unreadable secrets and
+duplicate keys at startup. The check cannot verify live workspace access or job details.
 
 ## What the scope assertion covers and re-running Q6
 
@@ -182,18 +214,15 @@ What it proves, and what it does not:
 - If the assertion endpoint, which Portkey does not document, changes or is removed, every matched
   pipeline rides out 20 minutes of failed calls and then the stale-poller alert fires for each.
 
-The main defence is how teams issue keys: a workspace key limited to reading analytics (see
-[Least-privilege keys](#least-privilege-keys)).
+Use a [workspace-level key](#least-privilege-keys) for each target. Log export also requires a
+separate check on each job.
 
-**Re-running Q6.** Organisation keys stay unsupported until a person has run Q6 with an organisation
-key over two workspaces that both have traffic: send each analytics and groups endpoint the slug of
-one workspace and confirm only that workspace's rows come back. The bridge already sends
-`workspace_slug` on every request in the tenant shape, so a pass needs no code change. Run it again
-for each version that changes the Portkey package. A workspace key ignores the slug (probed on
-2026-11-26: no slug, the right slug, a slug naming no workspace and the all-workspaces parameters
-returned the same rows), which is why the assertion, not the slug, is the control for workspace
-keys. Until then, a target configured with an organisation key is outside what this version
-supports, even where the assertion happens to pass.
+**Re-running Q6.** The [launch design](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/designs/multi-tenancy.md)
+records a test of whether every analytics and groups endpoint honours `workspace_slug` for an
+organisation key. It requires two workspaces with traffic. Ask each endpoint for one workspace
+and check that every row belongs to it. Organisation keys remain unsupported, even if the
+scope assertion passes. Workspace keys can ignore the slug, so the bridge checks the workspace
+returned by the API.
 
 **Residual risk of a stale match.** A mismatch writes the remembered match empty. If the checkpoint
 store fails both that clearing write and the re-read across a mismatch, and leadership then
@@ -202,14 +231,33 @@ within the first ten minutes and returns to mismatched if the cause remains, so 
 to ten minutes of collection by a key that no longer matches. A scope mismatch alert that fired
 earlier is the sign to look for.
 
+## How Portkey log exports verify the workspace
+
+For each target, check that `scope.name` is the workspace slug and `scope.id` is the ID of the
+same workspace. Match both to the target's workspace key and the destination in its own tenant.
+The bridge trusts this assignment. It cannot tell that a consistent assignment belongs to the
+wrong team. Omit `settings.workspace_id` from both defaults and overrides. Even a matching
+static ID prevents an enabled tenant export from starting.
+
+After the analytics scope check, the bridge creates the export with `scope.id`. Check that your
+Portkey edition returns both the job `id` and `workspace_id` in the authenticated job details.
+Any reported workspace slug must also match `scope.name`. The bridge repeats these checks on
+resume. It trusts Portkey to serve the verified job's file when rows lack workspace fields.
+Request metadata never proves ownership or chooses a destination.
+
+If job identity is missing or conflicts, the loop sends no records, cancels no job and keeps its
+committed position for that step. A conflicting row stops the current chunk. Earlier chunks
+stay in the destination and other tenants can continue. Check the workspace assignment and
+disable that tenant's log loop if the API cannot provide both IDs. See
+[Portkey job checks](./portkey.md#tenant-shape) for empty exports, retries and the lookback limit.
+
 ## The slug residual risk
 
 The assertion compares slugs, because the workspace grouping returns a slug and no id. Portkey does
 not document whether a slug is unique across organisations, and its documented slugs carry a random
 suffix. A key from another Portkey organisation whose workspace has the configured slug would
-return a match. The binary has no defence against this: the accepted residual risk is that the key
-was issued by the team that owns the tenant, which is why the central team creates or reviews every
-key. Q9 of the design records this as accepted.
+return a match. The central team should create or review every key. The separate export job
+check also compares the workspace ID, but it cannot protect the analytics endpoints.
 
 ## Idle and mismatched tenants
 
@@ -237,8 +285,8 @@ match, and does not recur after restarts because a matched pipeline emits throug
 
 ## Renames
 
-A rename is not blocked. A renamed tenant or target gets a new pipeline id and a new checkpoint key,
-so it starts new watermarks from `bootstrap_lookback` and leaves its old checkpoint keys behind.
+A renamed tenant or target gets a new pipeline ID and new checkpoint keys. Analytics restarts from
+`bootstrap_lookback` and log export starts with one export window. The old checkpoint keys remain.
 Alerts, recording rules and dashboard series follow the new `tenant` and `pipeline` labels. If a
 stack turns the pipeline attribute into a label, every series of that pipeline there becomes a
 new series.
@@ -248,9 +296,12 @@ count against that limit (an offline prune is future work). A tenant id that is 
 added again picks up its old watermark, and the time since then that is older than the lookback is
 counted as skipped.
 
-The checkpoint key contains the source instance `mt.<tenant>.<target>` and no destination or scope.
-A legacy `source_instance` that begins with `mt.` could collide with a tenant's keys when the
-install is converted, and the binary logs a warning at start when one does.
+The checkpoint key contains the source instance `mt.<tenant>.<target>`. Changing only a workspace
+keeps the analytics watermark. A tenant log checkpoint also depends on the source URL, scope name,
+scope ID and set of indexed fields. Changing any of these can replay a window. Changes to record
+selection alone reuse the saved position and can change the fields sent on a retry. A legacy
+`source_instance` that begins with `mt.` could collide with a tenant's keys during conversion.
+The binary logs a warning at startup for that prefix.
 
 ## Rollouts and rolling back a stopped one
 
@@ -276,39 +327,38 @@ unreadable secret and a duplicate key are not: they block one tenant and are fou
 
 The chart's NetworkPolicy has one OTLP egress range, `networkPolicy.otlpEgressCIDR`, which defaults
 to everything and is not changed by tenants. An install that has narrowed it must cover every
-tenant's destination, and every target's source host through `sourceEgressCIDR`. A missing range
-shows as that tenant's emits failing while others succeed.
+tenant's destination, and every target's source host through `sourceEgressCIDR`. For log exports
+also allow the signed download host through `networkPolicy.exportEgressCIDR` if it lies outside
+the source range. A missing range can stall one tenant's exports while others succeed.
 
 ## Converting a legacy install
 
 Converting a running legacy install to the tenant shape is a migration, not an upgrade. Do it in
 two steps:
 
-1. Upgrade the image with the legacy config. This is an ordinary upgrade: checkpoint keys, emitted
-   bytes and self-metric labels are unchanged, and a rollback to the previous image works.
-2. Change the config to the tenant shape and roll again.
+1. Review enabled exports before upgrading. To keep only explicitly selected request metadata, set
+   `metadata_mode: named` on the log loop in the config for the new image. Upgrade the image
+   while keeping the legacy shape.
+2. Change the config to the tenant shape. Remove `settings.expected_workspace` and
+   `settings.workspace_id` and set each target's `scope`. Roll again.
 
 Do not skip step one: verify the new binary on the current shape before changing the config and
-checkpoint keys. After step two the checkpoint keys change, so every loop starts from
-its `bootstrap_lookback` and sends the last settled buckets again. With an unchanged identity the
-backend treats them as repeats. With a new identity they are new series. An idle workspace emits
-nothing until its first match under the new keys, then emits zeros through idle spells as before.
-Replace `settings.expected_workspace` with the target's `scope`: the tenant shape refuses the
-legacy setting.
+checkpoint keys. The second step starts new checkpoints as for [renames](#renames). Analytics
+resends settled buckets and log exports can repeat records. An idle workspace emits nothing
+until its first match under the new keys.
 
 ## The tenant data contract
 
 What a tenant can rely on in its own stack:
 
-- **Metrics only.** Log records are not exported in the tenant shape.
-- **Its identity.** Every product series carries the tenant's `service.namespace`,
-  `service.name` and `deployment.environment` (or a target's own identity). On Grafana Cloud these
-  form the `job` label, and the environment is promoted by default; check the stack's promoted set
-  when onboarding.
-- **The pipeline attribute.** Every resource carries `genai_otel_bridge.pipeline`, whose value is
-  `<tenant>.<target>`. It is kept on `target_info` unless the stack promotes it to a label. It is
-  evidence, not routing.
-- **Settled data.** Buckets appear after `bucket_settle`, about ten minutes behind real time, and
+- **Optional logs.** Enabled Portkey exports send records to the same target destination as its
+  metrics. Retries can repeat records. Use the upstream gauges for request and cost totals.
+- **Its identity.** Metrics and logs carry `service.namespace`, `service.name` and
+  `deployment.environment.name` from the tenant or target identity. Check which attributes
+  the stack promotes to labels when onboarding.
+- **The pipeline attribute.** Every product resource carries `genai_otel_bridge.pipeline` with
+  value `<tenant>.<target>`. The target's configuration determines the destination.
+- **Settled analytics.** Buckets appear after `bucket_settle`, about ten minutes behind real time, and
   are sent once, in a byte-identical form.
 - **No data before first traffic.** A new tenant, or one with a rotated key, shows no data (not
   zeros) until its workspace has traffic. After that, idle spells emit zeros.
@@ -330,8 +380,10 @@ count by (genai_otel_bridge_pipeline) (
 ```
 
 It must return nothing. The label name assumes the stack converts the attribute dots to underscores,
-as Grafana Cloud does, and that it keeps the attribute; confirm both for your stack first. The
-bridge side of the same check is `genai_otel_bridge_emitted_total` by `tenant` and `pipeline`.
+as Grafana Cloud does, and that it keeps the attribute. Confirm both for your stack first.
+For delivery counts, check `genai_otel_bridge_emitted_total` and
+`genai_otel_bridge_emitted_logs_total` by `tenant` and `pipeline`. These counters cannot verify
+the contents of a destination.
 
 ## Least-privilege keys
 
@@ -339,9 +391,10 @@ One process holds every tenant's source API key and destination token. Anyone wh
 in the install's namespace, or exec into its pods, can read all of them, so access to that namespace
 belongs to the central team alone.
 
-- **Source keys.** Ask each team for a workspace-level key for its one workspace, limited to reading
-  analytics. Organisation keys are not supported (see the top of this page). One key serves one
-  target: a key configured twice blocks both tenants.
-- **Destination tokens.** Issue a token limited to writing metrics for that stack.
+- **Source keys.** Use a workspace-level key with analytics read access for each target.
+  Grant log export access only for enabled exports. Organisation keys are unsupported.
+  Reusing a key blocks every affected tenant.
+- **Destination tokens.** Grant metrics write access for that stack. Add logs write access only
+  where a target exports logs.
 - **Every credential is a file** in the tenant's own Secret and never in the config tree, so a config
   error cannot contain one. Emitters remove their own credentials from error text.

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	neturl "net/url"
 	"sort"
@@ -50,8 +51,8 @@ func Register(reg *source.Registry) { reg.Register("portkey", New) }
 // *scopedSource, which also implements source.ScopeAsserter, and every analytics and groups request
 // carries the scope name as workspace_slug. It then refuses settings.expected_workspace on any loop (the
 // scope replaces it; this is the only place that rule is enforced, since core config never names a vendor
-// setting), an analytics max_backfill or a groups window_span longer than scopeMaxLookback, and a scope
-// with no name. With no scope it returns a *portkeySource and every request is the one it always sent.
+// setting), a lookback longer than scopeMaxLookback, and a scope with no name. Scoped log exports
+// also need the workspace ID to create and independently verify each job.
 func New(cfg config.SourceConfig, deps source.Deps) (source.Source, error) {
 	scoped := cfg.Scope != (config.ScopeConfig{})
 	if scoped {
@@ -114,6 +115,10 @@ func refuseScopedLookback(src *portkeySource) error {
 			if l.windowSpan > scopeMaxLookback {
 				return fmt.Errorf("portkey groups: window_span (%s) is longer than %s, the longest lookback allowed with a scope (the scope assertion reads %s)", l.windowSpan, scopeMaxLookback, scopeProbeWindow)
 			}
+		case *logsExportLoop:
+			if l.maxBackfill > scopeMaxLookback || l.window > scopeMaxLookback {
+				return fmt.Errorf("portkey logs_export: max_backfill and window must each be at most %s with a scope", scopeMaxLookback)
+			}
 		}
 	}
 	return nil
@@ -152,6 +157,18 @@ func newLoops(cfg config.SourceConfig, deps source.Deps) (*portkeySource, *httpx
 		loops = append(loops, lp)
 	}
 	if enL {
+		// A target owns its workspace. Never inject it into the shared defaults. A static
+		// workspace_id remains unbound, so assembly can name the offending pipeline.
+		_, staticWorkspace := logsConf.Settings["workspace_id"]
+		bindWorkspace := cfg.Scope.Name != "" && !staticWorkspace
+		if bindWorkspace {
+			if strings.TrimSpace(cfg.Scope.ID) == "" || strings.TrimSpace(cfg.Scope.Name) == "" {
+				return nil, nil, fmt.Errorf("portkey logs_export: a scoped export requires scope.name and scope.id")
+			}
+			settings := map[string]string{"workspace_id": cfg.Scope.ID}
+			maps.Copy(settings, logsConf.Settings)
+			logsConf.Settings = settings
+		}
 		// Fan-out: one logsExportLoop instance per use-case (ownership-safe — the loop declares an
 		// EMPTY series set, so distinct cursors carry no duplicate-series risk). The legacy unlabelled
 		// path (no api_key_use_cases configured) runs a single instance with an empty resolvedUseCase.
@@ -164,6 +181,8 @@ func newLoops(cfg config.SourceConfig, deps source.Deps) (*portkeySource, *httpx
 			if err != nil {
 				return nil, nil, err
 			}
+			lp.scope = cfg.Scope
+			lp.workspaceFromScope = bindWorkspace
 			loops = append(loops, lp)
 		}
 	}

@@ -581,6 +581,7 @@ func TestResolveRuleScopeInTwoTenants(t *testing.T) {
 	}{
 		{"name", func(s *config.ScopeConfig) { s.Name = "scope-a2" }, `tenants.team-b.targets.prod.scope.name "scope-a2" is also used by tenant team-a`},
 		{"id", func(s *config.ScopeConfig) { s.ID = "scope-id-a1" }, `tenants.team-b.targets.prod.scope.id "scope-id-a1" is also used by tenant team-a`},
+		{"id case", func(s *config.ScopeConfig) { s.ID = "SCOPE-ID-A1" }, `tenants.team-b.targets.prod.scope.id "SCOPE-ID-A1" is also used by tenant team-a`},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			cfg := tenantConfig()
@@ -817,5 +818,32 @@ func TestLegacyMtPrefixWarning(t *testing.T) {
 	mustResolve(t, tenantConfig())
 	if got := h.warnings(); len(got) != 0 {
 		t.Fatalf("warnings %v for configs with no legacy mt. source_instance", got)
+	}
+}
+
+func TestTenantOverridesDoNotBleed(t *testing.T) {
+	cfg := tenantConfig()
+	tc := cfg.Tenants["team-a"]
+	disabled, enabled := false, true
+	tc.Overrides = map[string]config.SourceOverrides{"portkey": {Loops: map[string]config.LoopOverride{
+		"analytics": {Enabled: &disabled, Settings: map[string]string{"knob": ""}},
+		"groups":    {Settings: map[string]string{"metadata_keys": "team"}},
+		"spare":     {Enabled: &enabled},
+	}}}
+	cfg.Tenants["team-a"] = tc
+	for _, row := range mustResolve(t, cfg).Rows {
+		l := row.Source.Loops
+		if row.Tenant == "team-a" {
+			knob, present := l["analytics"].Settings["knob"]
+			if !present || knob != "" || l["analytics"].Enabled || !l["groups"].Enabled || l["groups"].Settings["metadata_keys"] != "team" || !l["spare"].Enabled {
+				t.Fatalf("wrong overrides for %s: %+v", row.Pipeline, l)
+			}
+			l["groups"].Settings["metadata_keys"] = "mutated"
+		} else if l["analytics"].Settings["knob"] != "v1" || !l["analytics"].Enabled || l["groups"].Settings != nil || l["spare"].Enabled {
+			t.Fatalf("override reached %s: %+v", row.Pipeline, l)
+		}
+	}
+	if tc.Overrides["portkey"].Loops["groups"].Settings["metadata_keys"] != "team" || cfg.Defaults["portkey"].Loops["analytics"].Settings["knob"] != "v1" {
+		t.Fatal("resolving or mutating a row changed its config")
 	}
 }

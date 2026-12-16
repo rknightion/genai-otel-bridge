@@ -316,8 +316,8 @@ config:
 #           expected_workspace: ""
 #           # groups: per-poll cap on distinct dimension rows (cardinality guard)
 #           max_groups: "10000"
-#           # groups: opt-in per-metadata-field group endpoints (csv); each adds a _by_metadata gauge
-#           metadata_keys: use_case
+#           # Choose exact low-cardinality keys (CSV, e.g. team) for request and cost gauges. Empty disables metadata grouping independently of logs.
+#           metadata_keys: ""
 #           # page size per fetch (groups: dimension rows; logs_export: records per export page, server ceiling 50000)
 #           page_size: "1000"
 #           # exclude the still-mutating recent tail from the query upper bound
@@ -342,9 +342,21 @@ config:
 #           max_backfill: 24h
 #           # logs_export: tripwire — a window needing MORE than this many export pages errors LOUD with NO advance (a deliberate stall; window_lag grows) rather than silently tail-dropping. Reduce `window` (or raise this) so a window fits within the cap.
 #           max_pages_per_window: "50"
-#           # logs_export: lift named sub-keys OUT of the (otherwise hard-denied) Portkey metadata blob into the structured-metadata tier (csv, default empty) — e.g. correlation_id. Only operator-named content-free sub-keys are extracted; the rest of metadata (PII) stays dropped. Bodies hard-denied.
+#           # Exclude exact metadata keys (CSV) and their normalised aliases before selection, promotion or trace correlation.
+#           metadata_exclude_fields: ""
+#           # Copy low-cardinality metadata keys (CSV, e.g. team) to portkey_meta_<key> resource attributes. Configure Loki indexing separately. Changing these keys can replay logs.
+#           metadata_indexed_fields: ""
+#           # Maximum selected metadata keys per record (1 to 96). Explicit keys take priority.
+#           metadata_max_fields: "64"
+#           # Maximum UTF-8 bytes for added names and values per record, including indexed copies (1 to 49152).
+#           metadata_max_total_bytes: "16384"
+#           # Maximum UTF-8 bytes per metadata value (1 to 2048). Larger values are omitted.
+#           metadata_max_value_bytes: "512"
+#           # Enabled exports select eligible scalar metadata by default, including on upgrade. Check producers before using all. Use named for explicit keys only or off to omit request metadata.
+#           metadata_mode: all
+#           # Keep these exact metadata keys (CSV, e.g. correlation_id) as bare record attributes. Other selected keys use portkey_meta_<key>.
 #           metadata_record_fields: ""
-#           # logs_export: name ONE metadata sub-key whose UUID value is also mapped to the OTLP log trace_id (logs↔traces correlation), e.g. correlation_id (default empty). Auto-lifted into the record tier too. Bodies hard-denied.
+#           # Use one metadata UUID (e.g. correlation_id) as the OTLP trace ID and keep its bare record attribute. Exclusions and limits apply.
 #           metadata_trace_id_field: ""
 #           # page size per fetch (groups: dimension rows; logs_export: records per export page, server ceiling 50000)
 #           page_size: "50000"

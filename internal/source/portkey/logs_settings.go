@@ -39,10 +39,12 @@ type logsSettings struct {
 	extraIndexedFields  []string      // operator opt-in: extra content-free fields → strip INDEXED tier (Loki stream-label candidate; auto-allow-listed in the guard; also added to requested_data; GS1-gated)
 	signedURLAllowHosts []string      // signed-URL host allow-list (SSRF, §7) — REQUIRED non-empty when enabled
 	workspaceID         string        // export filter scope — REQUIRED when enabled
-	// metadataRecordFields names sub-keys to LIFT OUT of the Portkey-injected `metadata` object into the
-	// strip RECORD tier (the only sanctioned path into `metadata` — operator-named, content-free sub-keys
-	// only, e.g. a correlation_id). NOT added to requested_data: we never ASK for the metadata blob (a
-	// minimisation violation, contentRequestKeys) — Portkey injects it regardless and we extract client-side.
+	// These selectors only apply to the injected object. Never add it to requested_data.
+	metadataMode          string
+	metadataLimits        metadataLimits
+	metadataExcludeFields []string
+	metadataIndexedFields []string
+	// Explicit record fields keep their original bare names.
 	metadataRecordFields []string
 	// metadataTraceIDField names the ONE metadata sub-key whose UUID value also populates the OTLP
 	// LogRecord.TraceID (logs↔traces correlation). Empty = no trace mapping; auto-lifted into the record tier.
@@ -68,11 +70,9 @@ var hardDeniedLogFields = func() map[string]bool {
 	return m
 }()
 
-// isHardDeniedLogField reports whether k may never be opted in: the content floor by PREFIX
-// (source.IsContentFloorKey, the rule the guard applies, so a flattened gen_ai.prompt.0.content is
-// rejected at load rather than dropping whole records) or a member of hardDeniedLogFields.
+// Include aliases of content and credential fields before any name is prefixed.
 func isHardDeniedLogField(k string) bool {
-	return source.IsContentFloorKey(k) || hardDeniedLogFields[k]
+	return source.IsMetadataContentKey(k) || hardDeniedLogFields[k]
 }
 
 // contentRequestKeys are fields that must NEVER be named in requested_data (defence-in-depth beyond the
@@ -118,6 +118,8 @@ func defaultLogsSettings() logsSettings {
 		jobPollTimeout: 30 * time.Minute, downloadTimeout: 5 * time.Minute,
 		requestedData:     defaultRequestedData(),
 		extraRecordFields: []string{"cache_status"}, // Portkey cache hit/miss — content-free operational, on by default
+		metadataMode:      "all",
+		metadataLimits:    defaultMetadataLimits(),
 	}
 }
 
@@ -147,8 +149,20 @@ func applyLogsSettings(ls *logsSettings, s map[string]string) error {
 			ls.extraRecordFields = splitCSV(v)
 		case "extra_indexed_fields":
 			ls.extraIndexedFields = splitCSV(v)
+		case "metadata_mode":
+			ls.metadataMode = strings.TrimSpace(v)
+		case "metadata_max_fields":
+			ls.metadataLimits.fields, err = parsePositiveInt(k, v)
+		case "metadata_max_value_bytes":
+			ls.metadataLimits.valueBytes, err = parsePositiveInt(k, v)
+		case "metadata_max_total_bytes":
+			ls.metadataLimits.totalBytes, err = parsePositiveInt(k, v)
+		case "metadata_exclude_fields":
+			ls.metadataExcludeFields, err = metadataSelectors(k, v)
+		case "metadata_indexed_fields":
+			ls.metadataIndexedFields, err = metadataSelectors(k, v)
 		case "metadata_record_fields":
-			ls.metadataRecordFields = splitCSV(v)
+			ls.metadataRecordFields, err = metadataSelectors(k, v)
 		case "metadata_trace_id_field":
 			ls.metadataTraceIDField = strings.TrimSpace(v)
 		case "trace_id_field":
@@ -158,6 +172,9 @@ func applyLogsSettings(ls *logsSettings, s map[string]string) error {
 		case "workspace_id":
 			ls.workspaceID = strings.TrimSpace(v)
 		default:
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(k)), "metadata_") {
+				return fmt.Errorf("portkey logs_export: unknown metadata setting %q", k)
+			}
 			slog.Warn("portkey logs_export: ignoring unknown setting", "key", k)
 		}
 		if err != nil {
@@ -197,8 +214,11 @@ func validateLogsSettings(ls *logsSettings) error {
 		return fmt.Errorf("portkey logs_export: signed_url_allow_hosts is required (the download URL is a server-controlled input — refusing to fetch from an unvalidated host)")
 	}
 	for _, f := range ls.requestedData {
-		if contentRequestKeys[f] {
+		if isHardDeniedLogField(f) {
 			return fmt.Errorf("portkey logs_export: requested_data must not name content/PII field %q (content minimisation)", f)
+		}
+		if !exactSelector(f) {
+			return fmt.Errorf("portkey logs_export: requested_data requires exact field names")
 		}
 	}
 	for _, f := range ls.extraRecordFields {
@@ -234,6 +254,12 @@ func validateLogsSettings(ls *logsSettings) error {
 		if ls.metadataTraceIDField != "" {
 			return fmt.Errorf("portkey logs_export: trace_id_field and metadata_trace_id_field are mutually exclusive — both map to the OTLP trace_id; set exactly one (top-level field vs metadata sub-key)")
 		}
+	}
+	if err := ls.validateMetadata(); err != nil {
+		return err
+	}
+	if ls.metadataMode != "off" && len(ls.metadataIndexedFields) > 0 {
+		slog.Warn("portkey logs_export: use only low-cardinality metadata_indexed_fields, promoted values count towards the stream budget and require indexing on the destination")
 	}
 	if len(ls.extraIndexedFields) > 0 {
 		// Promoting fields to the INDEXED tier creates Loki streams; an un-bounded field explodes
@@ -313,16 +339,10 @@ func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps so
 		Limiter:  rate.NewLimiter(rate.Limit(cfg.RateLimit.RPS), cfg.RateLimit.Burst),
 		Observer: deps.UpstreamObserver,
 	})
-	// The content-free default policy + any operator-opted-in record fields (validated above to exclude
-	// hard-denied content). The opted-in fields are also added to requested_data so Portkey actually
-	// includes them in the export (else the strip allow-lists a field the export never carried); both
-	// sets are content-free so the requested_data minimisation invariant holds.
-	//
-	// CRITICAL: set policy.useCase on a SEPARATE line AFTER the with* builder chain — the builders each
-	// return a fresh fieldPolicy{...} literal that does NOT copy useCase, so threading it through the
-	// chain would silently drop it. Zero value (uc.slug=="") ⇒ no-op in stampUseCaseRecord (legacy path).
+	// Only top-level fields belong in the create request. Metadata selection
+	// runs separately on the object Portkey may inject into the downloaded row.
 	policy := defaultLogFieldPolicy().withExtraRecordFields(ls.extraRecordFields).withExtraIndexedFields(ls.extraIndexedFields).
-		withMetadataFields(ls.metadataRecordFields, ls.metadataTraceIDField).withTraceIDField(ls.traceIDField)
+		withTraceIDField(ls.traceIDField).withMetadataPolicy(ls)
 	policy.useCase = uc.slug
 	// trace_id_field names a top-level export field (unlike a metadata sub-key, which Portkey injects), so
 	// ask Portkey to include it; content-free (validated) so the requested_data minimisation invariant holds.
@@ -338,6 +358,7 @@ func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps so
 		useCase:          uc.slug,
 		apiKeyIDs:        uc.apiKeyIDsCSV,
 		onDataIncomplete: deps.OnDataIncomplete,
+		onMetadata:       deps.OnMetadata,
 		onAuthError:      deps.OnAuthError,
 		onCapability:     deps.OnCapability,
 		now:              func() time.Time { return time.Now().UTC() },

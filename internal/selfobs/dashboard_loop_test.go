@@ -54,6 +54,8 @@ func loopValuesByInstrument(t *testing.T) map[string]string {
 	m.BucketRevisedAfterSettle(fanoutBase, id.Source, time.Second)
 	m.SourceCapability(fanoutBase, id.Source, "g", "permission-denied")
 	m.SourceDataIncomplete(fanoutBase, id.Source, "window_truncated")
+	m.MetadataSelectedBytes(fanoutBase, id.Source, 42)
+	m.MetadataFieldsOmitted(fanoutBase, id.Source, "denied", 1)
 	m.AuthError(fanoutBase, "s")
 
 	var rm metricdata.ResourceMetrics
@@ -330,5 +332,32 @@ func TestDashboardHasTenantAndPipelineFilters(t *testing.T) {
 	}
 	if filtered == 0 {
 		t.Error("no panel selector filters on $tenant and $pipeline")
+	}
+
+	for name, labels := range map[string][]string{
+		"genai_otel_bridge_metadata_selected_bytes_total": {"tenant", "pipeline", "source", "loop"},
+		"genai_otel_bridge_metadata_fields_omitted_total": {"tenant", "pipeline", "source", "loop", "reason"},
+	} {
+		found := false
+		for _, e := range es {
+			if !strings.Contains(e, name) {
+				continue
+			}
+			found = true
+			for _, variable := range []string{"tenant", "pipeline", "loop"} {
+				if !strings.Contains(e, variable+`=~"$`+variable+`"`) {
+					t.Errorf("%s missing $%s filter: %s", name, variable, e)
+				}
+			}
+			group := byClauseRe.FindStringSubmatch(e)
+			for _, label := range labels {
+				if group == nil || !hasLabel(group[1], label) {
+					t.Errorf("%s loses %s: %s", name, label, e)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no dashboard panel shows %s", name)
+		}
 	}
 }

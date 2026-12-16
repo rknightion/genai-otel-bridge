@@ -6,7 +6,10 @@
 // until this list and the generated doc are updated).
 package selfobs
 
-import "github.com/rknightion/genai-otel-bridge/internal/docs/signal"
+import (
+	"github.com/rknightion/genai-otel-bridge/internal/docs/signal"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
+)
 
 func selfMetric(name, instrument, unit, desc string, attrs ...string) signal.Signal {
 	// metrics.go creates every counter with no unit (mk has no WithUnit), so a counter's wire unit is
@@ -28,6 +31,8 @@ func Signals() []signal.Signal {
 	return []signal.Signal{
 		selfMetric("emitted_total", "counter", "1", "samples emitted", "source", "loop", "tenant", "pipeline"),
 		selfMetric("emitted_logs_total", "counter", "1", "log records emitted (logs-export loop)", "source", "loop", "tenant", "pipeline"),
+		selfMetric("metadata_selected_bytes_total", "counter", "", semconv.MetadataSelectedBytesTotalDescription, "source", "loop", "tenant", "pipeline"),
+		selfMetric("metadata_fields_omitted_total", "counter", "", semconv.MetadataFieldsOmittedTotalDescription, "source", "loop", "reason", "tenant", "pipeline"),
 		selfMetric("samples_skipped_total", "counter", "1", "data points or log records skipped with a counted gap", "source", "loop", "reason", "tenant", "pipeline"),
 		selfMetric("emit_errors_total", "counter", "1", "emit errors by kind", "source", "loop", "kind", "tenant", "pipeline"),
 		selfMetric("guard_dropped_total", "counter", "1", "data points or log records dropped by the governance guard", "source", "loop", "tenant", "pipeline"),

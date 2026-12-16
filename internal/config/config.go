@@ -16,6 +16,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -337,7 +338,7 @@ type SourceConfig struct {
 }
 
 // ScopeConfig names a source's scope: the vendor's name for it (sent on requests and compared with what
-// the key reads) and its id (part of the remembered-match digest only).
+// the key reads) and its id (also used to verify scoped exports).
 type ScopeConfig struct {
 	Name string `yaml:"name"`
 	ID   string `yaml:"id"`
@@ -358,6 +359,35 @@ type TenantConfig struct {
 	Identity     IdentityConfig                     `yaml:"identity" helm:"omit"`
 	Destinations map[string]TenantDestinationConfig `yaml:"destinations" helm:"omit"`
 	Targets      map[string]TargetConfig            `yaml:"targets" helm:"omit"`
+	// Overrides apply to every target of the specified source type in this tenant.
+	Overrides map[string]SourceOverrides `yaml:"overrides" helm:"omit"`
+}
+
+type SourceOverrides struct {
+	Loops map[string]LoopOverride `yaml:"loops" helm:"omit"`
+}
+
+// LoopOverride can change enablement and individual settings, never the source,
+// scope, credentials, destination, cadence or metric identity.
+type LoopOverride struct {
+	Enabled  *bool             `yaml:"enabled" helm:"omit"`
+	Settings map[string]string `yaml:"settings" helm:"omit"`
+}
+
+// Apply gives each target an independent settings map. Empty strings are
+// intentional replacements, so a tenant can clear a list inherited from defaults.
+func (o LoopOverride) Apply(base LoopConfig) LoopConfig {
+	if o.Enabled != nil {
+		base.Enabled = *o.Enabled
+	}
+	base.Settings = maps.Clone(base.Settings)
+	if len(o.Settings) > 0 {
+		if base.Settings == nil {
+			base.Settings = make(map[string]string, len(o.Settings))
+		}
+		maps.Copy(base.Settings, o.Settings)
+	}
+	return base
 }
 
 // TenantDestinationConfig is tenants.<id>.destinations.<name>: one OTLP stack of the tenant.
@@ -1145,6 +1175,7 @@ func (c *Config) validateTenantShape(known map[string]struct{}) []error {
 		if len(tc.Targets) == 0 {
 			errs = append(errs, fmt.Errorf("%s: at least one target is required", p))
 		}
+		errs = append(errs, c.validateOverrides(p, tc)...)
 		for _, dn := range sortedKeys(tc.Destinations) {
 			dp := p + ".destinations." + dn + ".otlp"
 			if !tenantNameRe.MatchString(dn) {
@@ -1191,8 +1222,12 @@ func (c *Config) validateTenantShape(known map[string]struct{}) []error {
 				if f.value == "" {
 					continue
 				}
-				if owner, ok := f.owner[f.value]; !ok {
-					f.owner[f.value] = id
+				key := ScopeOwnershipKey(f.value)
+				if key == "" || f.value != strings.TrimSpace(f.value) {
+					errs = append(errs, fmt.Errorf("%s.scope.%s must not have surrounding whitespace", tp, f.field))
+				}
+				if owner, ok := f.owner[key]; !ok {
+					f.owner[key] = id
 				} else if owner != id {
 					errs = append(errs, fmt.Errorf("scope %s %q is used by tenants %s and %s: a scope belongs to one tenant", f.field, f.value, owner, id))
 				}
@@ -1314,4 +1349,40 @@ func loopbackURL(s string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// ScopeOwnershipKey compares configured names and IDs conservatively across
+// tenants. Requests and job checks still use the target's literal values.
+func ScopeOwnershipKey(s string) string {
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+func (c *Config) validateOverrides(path string, tc TenantConfig) []error {
+	if len(tc.Overrides) == 0 {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, target := range tc.Targets {
+		used[target.Source.Type] = true
+	}
+	var errs []error
+	for _, typ := range sortedKeys(tc.Overrides) {
+		base, ok := c.Defaults[typ]
+		p := path + ".overrides." + typ
+		if !ok || !used[typ] {
+			errs = append(errs, fmt.Errorf("%s must name a source type declared in defaults and used by this tenant", p))
+			continue
+		}
+		loops := tc.Overrides[typ].Loops
+		for _, name := range sortedKeys(loops) {
+			lp, ok := base.Loops[name]
+			field := p + ".loops." + name
+			if !ok {
+				errs = append(errs, fmt.Errorf("%s must name a loop declared in defaults.%s.loops", field, typ))
+				continue
+			}
+			errs = append(errs, validateLoop(field, loops[name].Apply(lp))...)
+		}
+	}
+	return errs
 }

@@ -12,12 +12,17 @@ detail — treat those linked pages as the source of truth.
 
 ### Does it ever see prompt or completion text?
 
-No. `genai-otel-bridge` never requests prompt text, completion text, message bodies, or any
-inference content from the platform APIs it polls — it collects request counts, latencies,
-token counts, cost, error rates, and status codes only. This is enforced by a three-layer
-model (per-source strip, a shared `source.Guard` denylist, and release-gate conformance
-tests), not by convention. See [Content Governance](./governance.md) and
-[Security](./security.md).
+The bridge never requests prompts or completions and blocks known body fields. An upstream
+export can include additional data. Producers must keep arbitrary text out of Portkey
+request metadata. See [content governance](./governance.md) and [security](./security.md).
+
+### Why is a new Portkey field missing from the label browser?
+
+Enabled exports attach eligible metadata to each record by default. For `feature=search`,
+try `{service_name="genai-otel-bridge"} | portkey_meta_feature="search"`. Check the exported
+JSONL, exclusions, field limits and any tenant override. A field listed under
+`metadata_record_fields` keeps its bare name. The label browser shows stream labels.
+See [request metadata](./portkey.md#request-metadata) for indexing and metric options.
 
 ### The `prompt` label on Portkey metrics sounds like it could contain prompt text — does it?
 

@@ -85,6 +85,9 @@ func (l *logsExportLoop) createExport(ctx context.Context, winMin, winMax time.T
 		}
 		return "", 0, fmt.Errorf("portkey logs_export: create response missing id/total (schema changed?)")
 	}
+	if *out.Total < 0 {
+		return "", 0, fmt.Errorf("portkey logs_export: create response has a negative total")
+	}
 	return out.ID, *out.Total, nil
 }
 
@@ -93,14 +96,29 @@ func (l *logsExportLoop) startExport(ctx context.Context, jobID string) error {
 }
 
 func (l *logsExportLoop) pollExport(ctx context.Context, jobID string) (string, error) {
+	path := "/logs/exports/" + url.PathEscape(jobID)
+	if l.workspaceFromScope {
+		return l.pollScopedExport(ctx, path, jobID)
+	}
 	var out exportDetailResp
-	if err := l.lifecycle(ctx, http.MethodGet, "/logs/exports/"+url.PathEscape(jobID), nil, &out); err != nil {
+	if err := l.lifecycle(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return "", err
 	}
 	return out.Status, nil
 }
 
 func (l *logsExportLoop) getDownloadURL(ctx context.Context, jobID string) (string, error) {
+	// A signed URL is never checkpoint state. Verify and mint afresh even
+	// when the preceding step just polled this job or we resume by Range.
+	if l.workspaceFromScope {
+		status, err := l.pollExport(ctx, jobID)
+		if err != nil {
+			return "", err
+		}
+		if status != statusSuccess {
+			return "", fmt.Errorf("portkey logs_export: scoped job is not ready for download")
+		}
+	}
 	var out downloadResp
 	if err := l.lifecycle(ctx, http.MethodGet, "/logs/exports/"+url.PathEscape(jobID)+"/download", nil, &out); err != nil {
 		return "", err

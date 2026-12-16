@@ -16,7 +16,9 @@ assembles the runtime from that plan (with `cfg` supplying only install-wide `go
    duplicate API key fingerprint (`OnTenantBlocked`; never logs values/fingerprints). Per built row:
    build `source.Deps`, source + loops, reconcile enabled loop names against built loops, attach
    `ScopeGate` (rejects `scope-match` loop name; fails if scoped source lacks `ScopeAsserter`),
-   refuse log-emitting loops (`IndexedKeyDeclarer`) on tenant-shape rows, and check Loki
+   require each tenant `IndexedKeyDeclarer` to implement `ScopedLogLoop` and bind the row's exact
+   scope independently of the analytics gate. Reject log field collisions with the pipeline's
+   resource identity after label normalisation. Check the Loki
    stream-label budget (`len(pipelineIdentity(row)) + len(IndexedKeys()) <= max_stream_label_keys`,
    re-defaulted at point of use because struct-built test configs bypass `config.Load`). Loops are
    built **before** guards so per-loop denylists key by `CheckpointKey.String()`.
@@ -34,6 +36,8 @@ assembles the runtime from that plan (with `cfg` supplying only install-wide `go
   backstop (metrics fallback). `DenyFieldKeysByLoop` releases gray fields (`extra_record_fields` |
   `extra_indexed_fields` | `metadata_record_fields`) **only** on `IndexedKeyDeclarer` loops; floor
   keys stay denied regardless.
+- Key `MetadataByLoop` by the complete checkpoint key. Only the declaring loop may promote
+  prefixed metadata. Keep counts and selected bytes on the pipeline's own telemetry.
 - **Run:** health-server bind failure aborts `runCtx` synchronously; `coord.Run` logs `leader elected`
   with `plan_hash` + `plan_rows` on entry.
 

@@ -29,6 +29,8 @@ bounded enum or a configured low-cardinality name, so each is safe as a label.
 | `genai_otel_bridge_last_success_timestamp_seconds` | gauge | `s` | `loop`, `pipeline`, `source`, `tenant` | unix time of the last fully handled window |
 | `genai_otel_bridge_leader` | gauge | `1` |  | 1 while this replica holds leadership, 0 while it is a standby; recorded by every replica from startup |
 | `genai_otel_bridge_loop_degraded` | gauge | `1` | `loop`, `pipeline`, `reason`, `source`, `tenant` | 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends |
+| `genai_otel_bridge_metadata_fields_omitted_total` | counter | - | `loop`, `pipeline`, `reason`, `source`, `tenant` | Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again. |
+| `genai_otel_bridge_metadata_selected_bytes_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again. |
 | `genai_otel_bridge_new_label_values_total` | counter | - | `pipeline`, `series`, `tenant` | new label-value combinations seen per series |
 | `genai_otel_bridge_queue_depth` | gauge | `1` | `loop`, `pipeline`, `source`, `tenant` | 1 while a batch is queued or being emitted, else 0 |
 | `genai_otel_bridge_samples_capped_total` | counter | - | `loop`, `pipeline`, `reason`, `source`, `tenant` | samples suppressed by the DPM cap (coalesced last-write-wins per series-minute) |
@@ -157,7 +159,7 @@ Outbound OTLP telemetry plane.
 
 ### `reason`
 
-Bounded cause string for skipped samples, incomplete data, loop degradation, capping or blocked tenants.
+Bounded cause string for skipped samples, omitted metadata, incomplete data, loop degradation, capping or blocked tenants.
 Type `string`, for example `window_truncated`.
 
 ### `result`

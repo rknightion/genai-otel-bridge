@@ -6,8 +6,13 @@ defaults do not tell you.
 
 ## Required, no default
 
-`workspace_id` and `signed_url_allow_hosts` are deliberately absent from the default set so an unset
-config fails validation loudly rather than exporting unscoped or fetching from an unvalidated host.
+Always set `signed_url_allow_hosts`. For a legacy source supply `workspace_id`. For
+a tenant target omit it, even when it matches. Use the target's `scope.id` and `scope.name`.
+Verify the analytics scope and the export detail's job and workspace before start,
+each poll, cancellation, empty completion and a fresh download URL, including resumes.
+Check any returned workspace slug. The verified object is authoritative. A conflicting
+workspace marker in a row rejects its whole uncommitted chunk. The six-day lookback also
+covers persisted window bounds.
 
 The loop is opt-in (#585): it is built only when its block sets `enabled: true`, and an omitted
 `enabled` means off. Every shipped example shows it off. Beyond the two settings, the API key must be
@@ -32,18 +37,27 @@ Portkey injects `metadata` and `portkeyHeaders` regardless of what is requested,
 allow-list is the authority. Naming a content or PII field in `requested_data` still fails fast: it
 cannot widen what is emitted, but asking for it at all is a content-minimisation violation.
 
-## The four opt-in keys
+## Field settings
 
 - **`extra_record_fields`** (csv) appends content-free fields to the strip's RECORD allow-list and to
   `requested_data`. It is NOT empty by default: `cache_status` ships on.
 - **`extra_indexed_fields`** (csv) routes a field into the INDEXED tier, is merged into
   `requested_data`, and is auto-allow-listed in the guard so a promotion cannot be silently dropped.
   A startup WARN flags the cardinality blast radius. GS1-gated to be queryable as `{label=...}`.
-- **`metadata_record_fields`** (csv) lifts named sub-keys OUT of the hard-denied `metadata` blob into
-  the RECORD tier. This is the **only** sanctioned path into `metadata`. Only scalar, non-hard-denied
-  sub-keys are lifted; the rest of the blob stays dropped. It is deliberately NOT added to
-  `requested_data` - the blob is never asked for, it is extracted client-side from what Portkey
-  injects.
+- **`metadata_mode`** defaults to `all` on every enabled export. Select `named` to
+  limit collection to explicit record, trace and indexed keys, or `off` for no request metadata.
+  The top-level column list stays closed. Never add the raw blob to `requested_data`.
+- **`metadata_record_fields`** retains bare names. Otherwise use `portkey_meta_` plus
+  the normalised key. **`metadata_indexed_fields`** copies selected names into resource
+  attributes. `IndexedKeys` feeds both the stream budget and the checkpoint fingerprint.
+  The guard confines these promotions to the declaring loop and checks derived keys.
+  **`metadata_exclude_fields`** wins over every log selection, including trace IDs.
+- **`metadata_max_fields`**, **`metadata_max_value_bytes`** and **`metadata_max_total_bytes`**
+  default to 64, 512 and 16384. Count each selected key once and the UTF-8 bytes of both
+  name/value copies for a promotion. A chunk stops at the next row boundary at 1 MiB of
+  selected metadata. The counters measure work before delivery. Reprocessing counts again.
+  Keep `groups.settings.metadata_keys` independent. See the operator guide for the
+  [selection order and upgrade contract](../../../../docs/portkey.md#request-metadata).
 - **`metadata_trace_id_field`** / **`trace_id_field`** name the one key whose UUID populates
   `model.LogRecord.TraceID`, giving OTLP `trace_id` for logs-to-traces correlation (ledger #15). The
   first names a metadata sub-key and is auto-lifted into the record tier; the second names a
@@ -58,9 +72,9 @@ free-text caller label.
 
 ## Hard-denied everywhere
 
-`hardDeniedLogFields` is `source.AbsoluteNeverDenyKeys()` plus the Portkey content fields
-(`contentRequestKeys`, which includes a bare `prompt`). It gates every one of the keys above, so the
-fail-fast mirror cannot drift from the guard backstop.
+`isHardDeniedLogField` covers the shared floor, normalised aliases and Portkey content
+keys. The guard checks the derived name again without the prefix. Treat automatic field
+names and values as producer input. Do not use them in self-observation labels.
 
 ## Sizing
 

@@ -7,17 +7,16 @@ description: Security model for genai-otel-bridge — SSRF guard, secret handlin
 
 ## Content-free design
 
-genai-otel-bridge **never requests prompt text, completion text, message bodies, or any LLM
-inference content** from the platform APIs it polls. It collects only operational signals:
-request counts, latencies, token counts, cost, error rates, and status codes.
+The bridge does not request prompts, completions, message bodies or the raw Portkey
+metadata object. An export may contain extra fields. A producer can put free text in
+any string, so review the metadata it supplies before rollout. Use
+[explicit selection or opt out](./portkey.md#selection-and-limits) where needed.
 
-This is enforced at three layers:
-
-1. **Source strip** — a default-deny allow-list in each source package drops every field not
-   on the explicit list before any value enters the processing pipeline.
+1. **Source strip** filters top-level fields. For enabled Portkey exports, eligible
+   scalar request metadata passes a separate set of name, type and byte checks.
 2. **Source.Guard content denylist** — a defence-in-depth backstop at the composition root
-   denies the `AbsoluteNeverDenyKeys` floor regardless of any opt-in:
-   `gen_ai.*`, `input.value`, `output.value`, `request`, `response`, `inputs`, `outputs`,
+   checks namespaced fields after normalisation and always blocks the content floor,
+   including GenAI prompt and completion fields, `input.value`, `output.value`, `request`, `response`, `inputs`, `outputs`,
    `messages`, `metadata`, `portkeyHeaders`.
 3. **Conformance gate tests** — `TestLogsExportContentLeakConformanceGate` and
    `TestLangsmithRunsContentLeakConformanceGate` are release gate tests in `internal/app`.

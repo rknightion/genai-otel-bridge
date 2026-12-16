@@ -34,15 +34,15 @@ func Signals() []signal.Signal {
 		// metadata dimensions; cost gauge gated by emit_cost; prompt dimension gated by emit_prompts.
 		m(px+"_requests_by_model", "gauge", "1", "request count per AI model (groups ai-models dimension)", "loops.groups.enabled=true", "ai_model"),
 		m(px+"_cost_usd_by_model", "gauge", "USD", "cost per AI model (÷100 from Portkey cents)", "loops.groups settings.emit_cost=true", "ai_model"),
-		m(px+"_requests_by_metadata", "gauge", "1", "request count per metadata-dimension value", "loops.groups enabled with a metadata dimension", "metadata_key", "metadata_value"),
-		m(px+"_cost_usd_by_metadata", "gauge", "USD", "cost per metadata-dimension value (÷100 from Portkey cents)", "loops.groups settings.emit_cost=true with a metadata dimension", "metadata_key", "metadata_value"),
+		m(px+"_requests_by_metadata", "gauge", "1", "request count per explicitly configured metadata value", "loops.groups enabled with settings.metadata_keys", "metadata_key", "metadata_value"),
+		m(px+"_cost_usd_by_metadata", "gauge", "USD", "cost per explicitly configured metadata value (US dollars)", "loops.groups enabled with settings.metadata_keys and settings.emit_cost=true", "metadata_key", "metadata_value"),
 		m(px+"_requests_by_prompt", "gauge", "1", "request count per saved-prompt id (content-free — the label is a prompt ID, not text)", "loops.groups settings.emit_prompts=true", "prompt"),
 		// logs_export loop — one content-free OTLP log per request.
 		{
 			Plane: signal.PlaneProduct, Type: signal.KindLog, Source: "portkey",
-			Name: "portkey logs_export record", Description: "one content-free OTLP log per request: status/latency/tokens/cost as structured metadata; no prompt/response bodies",
+			Name: "portkey logs_export record", Description: "one log per request with status, latency, tokens and cost. By default eligible scalar metadata appears as portkey_meta_{key}. Explicit record and trace keys keep bare names. Only metadata_indexed_fields adds metadata resource attributes.",
 			DependsOn:  "loops.logs_export.enabled=true",
-			Attributes: []string{"ai_org", "ai_model", "response_status_code", "api_key_use_case"},
+			Attributes: []string{"ai_org", "ai_model", "response_status_code", "api_key_use_case", "portkey_meta_{key}"},
 		},
 	}
 }

@@ -184,19 +184,26 @@ func BuildFromPlan(ctx context.Context, cfg *config.Config, plan tenancy.Plan, c
 		if err != nil {
 			return nil, err
 		}
-		// A tenant-shape row runs no loop that emits log records (design §2).
+		// The analytics assertion alone cannot authorise log downloads.
 		if err := refuseLogsLoops(row, src); err != nil {
 			return nil, err
 		}
 		// The identity the row's emitter stamps (pass 3), so the budget counts the same keys.
-		identityReserve := len(pipelineIdentity(row))
+		identity := pipelineIdentity(row)
+		identityReserve := len(identity)
 		p := &pipeline{row: row, t: t, src: src, gate: gate}
 		for _, lp := range src.Loops() {
 			lcName := lp.Key().Loop
 			lc := sc.Loops[lcName]
 			if d, ok := lp.(source.IndexedKeyDeclarer); ok {
-				if n := identityReserve + len(d.IndexedKeys()); n > streamLabelCeiling {
-					return nil, fmt.Errorf("loop %q would emit %d Loki stream labels (identity %d + indexed %d) > governance.max_stream_label_keys %d (Loki max_label_names_per_series); reduce settings.extra_indexed_fields / governance.allow_label_keys, or raise the limit only if your tenant's max_label_names_per_series was increased by Grafana staff", lcName, n, identityReserve, len(d.IndexedKeys()), streamLabelCeiling)
+				indexed := d.IndexedKeys()
+				if row.Pipeline != "" {
+					if err := checkLogIdentity(row.Pipeline, identity, indexed, lc); err != nil {
+						return nil, err
+					}
+				}
+				if n := identityReserve + len(indexed); n > streamLabelCeiling {
+					return nil, fmt.Errorf("loop %q would emit %d Loki stream labels (identity %d + indexed %d) > governance.max_stream_label_keys %d (Loki max_label_names_per_series), reduce settings.extra_indexed_fields / settings.metadata_indexed_fields or verify a higher limit with the stack operator", lcName, n, identityReserve, len(indexed), streamLabelCeiling)
 				}
 			}
 			p.loops = append(p.loops, loopConfigured{loop: lp, cfg: lc})
@@ -224,8 +231,14 @@ func BuildFromPlan(ctx context.Context, cfg *config.Config, plan tenancy.Plan, c
 	vendorKeys := append(append([]string{}, portkey.AllowedLabelKeys()...), langsmith.AllowedLabelKeys()...)
 	for _, g := range groups {
 		var gloops []loopConfigured
+		metadata := make(map[string]source.MetadataDeclarer)
 		for _, p := range g {
 			gloops = append(gloops, p.loops...)
+			for _, l := range p.loops {
+				if d, ok := l.loop.(source.MetadataDeclarer); ok {
+					metadata[l.loop.Key().String()] = d
+				}
+			}
 		}
 		// Build the group's guard now its per-loop denylists (keyed by loop identity) are known. Its
 		// allow-list is the vendor keys, the install-wide governance.allow_label_keys and the group's own
@@ -241,6 +254,7 @@ func BuildFromPlan(ctx context.Context, cfg *config.Config, plan tenancy.Plan, c
 			// has no effect on the guard at all.
 			DenyFieldKeys:       contentDenylist(nil),
 			DenyFieldKeysByLoop: contentDenyByLoop(gloops),
+			MetadataByLoop:      metadata,
 			PerSeriesBudget:     cfg.Governance.PerMetricCardinalityBudget, // per-metric cap; config-keyed, default 10k
 			OnNewLabelValue:     g[0].t.NewLabelValue,
 		})
@@ -354,6 +368,14 @@ func groupKey(row tenancy.Row) string {
 // source instance, which differs per pipeline, so one pipeline's failures cannot throttle another's.
 func sourceDeps(m PipelineTelemetry, authLim *logging.Limiter) source.Deps {
 	return source.Deps{
+		OnMetadata: func(loop, src string, stats source.MetadataStats) {
+			if stats.SelectedBytes > 0 {
+				m.MetadataSelectedBytes(loop, src, stats.SelectedBytes)
+			}
+			for reason, count := range stats.Omitted {
+				m.MetadataFieldsOmitted(loop, src, reason, count)
+			}
+		},
 		// Wire the upstream-request self-obs histogram into every source's HTTP client (decoupled: httpx
 		// emits a RequestInfo, selfobs records it; neither imports the other).
 		UpstreamObserver: func(i httpx.RequestInfo) {
@@ -437,10 +459,7 @@ func grayBackstopDenyKeys() []string {
 	// (source.AbsoluteNeverDenyKeys) and can no longer be opted in via any knob (#95). "no LLM content to
 	// Grafana Cloud — ever" (followup.md). The keys below are content-free-BY-DEFAULT free-text/operational
 	// fields: subtractable defence-in-depth only.
-	return []string{
-		"events", "extra", "serialized",
-		"manifest", "s3_urls", "error", "name",
-	}
+	return source.GrayFields()
 }
 
 // contentDenylist is the outbound field denylist (defence beyond data-minimisation, Cdx-H7): the

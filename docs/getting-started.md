@@ -15,7 +15,9 @@ For installation steps, see [Installation](./installation.md).
 
 `genai-otel-bridge` sits between AI-platform APIs (Portkey, LangSmith) and an OTLP backend (Grafana Cloud Mimir for metrics, Loki for logs). It polls those APIs on a cadence, derives a vendor-neutral set of metrics and log records, and pushes them via OTLP/HTTP.
 
-Because the APIs are pull-only and rate-limited, `genai-otel-bridge` does the pulling well, once, and converts the result into clean Grafana-native telemetry — with the content-free guarantee enforced at every step.
+The bridge handles polling and rate limits. If you enable Portkey logs, check which
+[request metadata](./portkey.md#request-metadata) your producers include. Eligible
+scalar fields are exported by default.
 
 ---
 

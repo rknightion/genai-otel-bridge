@@ -280,17 +280,47 @@ func rowsOfPipelines(rows []tenancy.Row, ps []string) []int {
 	return out
 }
 
-// refuseLogsLoops is assembly pass 1's log-record rule (design §2, §3): a row with a pipeline id, which
-// every tenant-shape row has, may not run a loop that emits log records. Such a loop is one implementing
-// source.IndexedKeyDeclarer, the capability the content denylist and the stream-label budget already use
-// to tell the logs loops. A legacy row has no pipeline id and is not checked.
+// A tenant log source must attest to the same target as its analytics gate.
 func refuseLogsLoops(row tenancy.Row, src source.Source) error {
 	if row.Pipeline == "" {
 		return nil
 	}
 	for _, lp := range src.Loops() {
 		if _, ok := lp.(source.IndexedKeyDeclarer); ok {
-			return fmt.Errorf("pipeline %q (source type %q): loop %q emits log records, which a tenant-shape pipeline may not run; disable it in defaults.%s.loops", row.Pipeline, row.Source.Type, lp.Key().Loop, row.Source.Type)
+			scoped, bound := lp.(source.ScopedLogLoop)
+			scope := row.Source.Scope
+			if !bound || scope.ID == "" || scope.Name == "" || !scoped.BindsLogScope(scope) {
+				return fmt.Errorf("pipeline %q (source type %q): loop %q emits log records without binding its export to the target scope, remove static workspace settings or disable this loop", row.Pipeline, row.Source.Type, lp.Key().Loop)
+			}
+		}
+	}
+	return nil
+}
+
+// checkLogIdentity protects both the OTLP resource merge and the resulting
+// labels after Loki normalises punctuation to underscores.
+func checkLogIdentity(pipeline string, identity map[string]string, indexed []string, lc config.LoopConfig) error {
+	normalise := func(k string) string {
+		return strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+				return r
+			}
+			return '_'
+		}, k)
+	}
+	reserved := make(map[string]bool, len(identity))
+	for key := range identity {
+		reserved[normalise(key)] = true
+	}
+	keys := optedInContentFieldsForLoop(lc)
+	for _, k := range indexed {
+		keys[k] = true
+	}
+	keys[lc.Settings["metadata_trace_id_field"]] = true
+	keys[lc.Settings["trace_id_field"]] = true
+	for k := range keys {
+		if reserved[normalise(strings.TrimSpace(k))] {
+			return fmt.Errorf("pipeline %q: log field %q conflicts with a resource identity attribute", pipeline, k)
 		}
 	}
 	return nil

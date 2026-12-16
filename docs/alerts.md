@@ -202,7 +202,9 @@ than `settings.max_pages_per_window`: the loop fires the counter once, parks the
 advancing. Nothing was dropped, but the loop is stalled until the window changes.
 
 **Query:** see the [bundled incomplete-export rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml).
-It groups by source, loop and reason.
+It groups by tenant, pipeline, source, loop and reason. A metadata field omitted by
+policy or a byte limit does not fire this alert. Use the
+[metadata counters](./troubleshooting.md#missing-portkey-metadata) for that diagnosis.
 
 **What to check:** inspect the export-job status, then its retry and backoff behaviour. The `loop` and
 `reason` labels distinguish a failed export from a stuck one.

@@ -82,9 +82,10 @@ type LoopSpec struct {
 // Scheduler drives the per-loop tick→collect→enqueue cycle. The runner owns the checkpoint
 // (Since/commit), so the scheduler holds no Checkpointer. [CP-C1]
 type Scheduler struct {
-	specs []LoopSpec
-	m     Metrics
-	beat  func() // [AR-H-beat] heartbeat hook, fed each tick attempt; wired to selfobs.Health.Beat
+	downloads downloadSlots
+	specs     []LoopSpec
+	m         Metrics
+	beat      func() // [AR-H-beat] heartbeat hook, fed each tick attempt; wired to selfobs.Health.Beat
 	// lim throttles the per-tick warn lines (collect/checkpoint failures) to ≤1/min per loop so a
 	// flapping upstream doesn't spam stdout; the metric counters carry the true rate. Keys are
 	// "collect:<loop>" / "checkpoint_load:<loop>" / "scope_assertion:<loop>", with the pipeline id before
@@ -133,6 +134,8 @@ func (s *Scheduler) Run(leaderCtx context.Context) {
 	// [#369] Leadership ended and every goroutine has joined: zero any degraded gauge now, so a demoted
 	// replica does not keep exporting loop_degraded == 1 until it is re-elected or restarted.
 	for _, sp := range s.specs {
+		// A ticker can win the enqueue race after its worker has exited.
+		sp.Runner.discardQueued()
 		sp.Runner.ClearDegradedGauge()
 	}
 	for _, g := range gates {
@@ -288,12 +291,15 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	// failed collect below, after the lag accounting.
 	var scopeErr error
 	gateAuth := false // the gate's call got a 401/403, with or without matched grace
-	if sp.Gate != nil {
+	checkScope := func() bool {
+		if sp.Gate == nil {
+			return true
+		}
 		decision, err := sp.Gate.Before(ctx)
 		switch {
 		case err != nil && ctx.Err() != nil:
 			span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
-			return tickOutcome{}
+			return false
 		case err != nil && decision == source.ScopeProceed:
 			// [PR #548 review] Inside a matched pipeline's grace: collect anyway, but keep the auth signal
 			// for the gate's 401/403 (the asserter never calls the hook). One count per 401 response: the
@@ -309,17 +315,44 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 			// Degraded, so the loop is next ticked at DegradedBackoff; its next successful save clears it.
 			sp.Runner.Degrade("scope_mismatch")
 			span.SetAttributes(semconv.OutcomeKey.String("scope_mismatch"))
-			return tickOutcome{}
+			return false
 		default: // ScopeWait, and any value the gate does not define
 			span.SetAttributes(semconv.OutcomeKey.String("scope_wait"))
-			return tickOutcome{}
+			return false
 		}
+		return true
+	}
+	if !checkScope() {
+		return tickOutcome{}
 	}
 	wm, err := sp.Runner.Since(ctx) // [CP-C1] in-memory saved frontier, or persisted checkpoint
 	if err != nil && ctx.Err() != nil {
 		// [#368] leadership lost / shutdown mid-load: the cancellation, not a checkpoint failure
 		span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
 		return tickOutcome{}
+	}
+	var slot downloadSlots
+	if loop, ok := sp.Loop.(downloadLoop); ok && s.downloads != nil && err == nil && scopeErr == nil && loop.IsDownload(wm) {
+		waited, acquired := s.downloads.acquire(ctx)
+		if !acquired {
+			span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
+			return tickOutcome{}
+		}
+		slot = s.downloads
+		defer func() { slot.release() }()
+		// The gate is shared with other loops, so a match can expire or
+		// change while we wait.
+		if waited && ctx.Err() == nil {
+			if !checkScope() {
+				return tickOutcome{}
+			}
+			now = time.Now().UTC()
+		}
+		// Cancellation can race a successful send or happen during recheck.
+		if ctx.Err() != nil {
+			span.SetAttributes(semconv.OutcomeKey.String("cancelled"))
+			return tickOutcome{}
+		}
 	}
 	// A failed assertion outside the grace still raises its auth signal even when Since fails.
 	// The asserter does not count it, and the tick must back off instead of retrying at cadence.
@@ -404,9 +437,10 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	// [CP-C2] Enqueue even an EMPTY batch: Collect sets Watermark.Time = the polled settled cutoff
 	// (`until`), and ProcessBatch's full-completion path commits it, advancing the frontier over a
 	// confirmed-empty/quiet window so window_lag does not grow as if the poller were broken.
-	if err := sp.Runner.Enqueue(ctx, batch); err != nil {
+	if err := sp.Runner.enqueue(ctx, batch, slot); err != nil {
 		return tickOutcome{collected: true} // ctx cancelled (leadership loss / shutdown)
 	}
+	slot = nil // the worker now owns the slot
 	span.SetAttributes(
 		semconv.OutcomeKey.String("enqueued"),
 		semconv.SamplesKey.Int(len(batch.Samples)),

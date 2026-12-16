@@ -321,8 +321,10 @@ func BuildFromPlan(ctx context.Context, cfg *config.Config, plan tenancy.Plan, c
 	}
 	// Every spec carries its row's telemetry (LoopSpec.Metrics), so the scheduler's own metrics are only
 	// the fallback: the unlabelled hooks.
+	sched := schedule.NewScheduler(specs, telemetryFor("", ""))
+	sched.SetMaxConcurrentDownloads(cfg.Governance.MaxConcurrentDownloads)
 	return &App{
-		sched: schedule.NewScheduler(specs, telemetryFor("", "")), coord: coord, specs: specs,
+		sched: sched, coord: coord, specs: specs,
 		planHash: plan.Hash(), planRows: len(plan.Rows),
 	}, nil
 }

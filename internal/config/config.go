@@ -47,6 +47,9 @@ const defaultMaxDPM = 1
 // per cadence (no catch-up acceleration) — the conservative v1 behaviour.
 const defaultMaxCatchupPerTick = 1
 
+const defaultMaxConcurrentDownloads = 32
+const defaultCheckpointBatchInterval = 750 * time.Millisecond
+
 // DefaultMaxStreamLabelKeys is applied when governance.max_stream_label_keys is unset (0). It is the
 // Grafana Cloud Loki `max_label_names_per_series` default — the hard ceiling on stream-label names per
 // log series; Loki REJECTS (silently drops) a stream that exceeds it. genai-otel-bridge's product identity resource
@@ -191,6 +194,8 @@ type GovernanceConfig struct {
 	// defaultMaxCatchupPerTick (1) ⇒ one window per cadence, i.e. no acceleration (the v1 behaviour);
 	// negative is rejected. (DESIGN §7a Cdx-C13/F44.)
 	MaxCatchupPerTick int `yaml:"max_catchup_per_tick" helm:"default=1"`
+	// Share download slots across all targets until log delivery finishes. Zero uses the default.
+	MaxConcurrentDownloads int `yaml:"max_concurrent_downloads" helm:"default=32"`
 	// MaxStreamLabelKeys caps how many OTLP resource attributes a single LOGS loop may contribute to a
 	// Loki stream: genai-otel-bridge's product identity resource attrs (service.name/service.namespace/
 	// deployment.environment.name) PLUS the loop's indexed attrs (its base content-free set ∪
@@ -284,6 +289,8 @@ type HAConfig struct {
 	Coordinator string `yaml:"coordinator" helm:"default=lease"` // lease | none | dynamodb
 	// configmap: durable watermark in a k8s ConfigMap (required with coordinator=lease). file: local file (dev only). dynamodb: DynamoDB item (ECS/AWS).
 	Checkpoint string `yaml:"checkpoint" helm:"default=configmap"` // configmap | file | dynamodb
+	// ConfigMap only. Group pending saves for this long before writing. Set 0s for immediate writes.
+	CheckpointBatchInterval Duration `yaml:"checkpoint_batch_interval" helm:"default=750ms"`
 	// DynamoDB-backed HA (ECS). Required when coordinator|checkpoint == dynamodb. ECS-only ⇒ helm:"omit".
 	DynamoDB DynamoDBHAConfig `yaml:"dynamodb" helm:"omit"`
 }
@@ -536,6 +543,8 @@ func LoadBytesWithEnv(raw []byte, getenv func(string) string) (*Config, error) {
 		return nil, redactSecretValues(fmt.Errorf("config: re-marshal after secret resolution: %w", err), placeholders)
 	}
 	var cfg Config
+	// Decode over this default so an explicit 0s disables ConfigMap batching.
+	cfg.HA.CheckpointBatchInterval = Duration(defaultCheckpointBatchInterval)
 	dec := yaml.NewDecoder(strings.NewReader(string(resolved)))
 	dec.KnownFields(true) // unknown YAML key ⇒ error
 	if err := dec.Decode(&cfg); err != nil {
@@ -551,6 +560,9 @@ func LoadBytesWithEnv(raw []byte, getenv func(string) string) (*Config, error) {
 	}
 	if cfg.Governance.MaxCatchupPerTick == 0 { // unset ⇒ 1 (no catch-up acceleration)
 		cfg.Governance.MaxCatchupPerTick = defaultMaxCatchupPerTick
+	}
+	if cfg.Governance.MaxConcurrentDownloads == 0 {
+		cfg.Governance.MaxConcurrentDownloads = defaultMaxConcurrentDownloads
 	}
 	if cfg.Governance.MaxStreamLabelKeys == 0 { // unset ⇒ GC Loki max_label_names_per_series default (15)
 		cfg.Governance.MaxStreamLabelKeys = DefaultMaxStreamLabelKeys
@@ -927,6 +939,12 @@ func (c *Config) Validate(known map[string]struct{}) error {
 	}
 	if c.Governance.MaxCatchupPerTick < 0 {
 		errs = append(errs, fmt.Errorf("governance.max_catchup_per_tick must be >= 0 (0 ⇒ default %d), got %d", defaultMaxCatchupPerTick, c.Governance.MaxCatchupPerTick))
+	}
+	if c.Governance.MaxConcurrentDownloads < 0 {
+		errs = append(errs, errors.New("governance.max_concurrent_downloads must be >= 0"))
+	}
+	if c.HA.CheckpointBatchInterval < 0 {
+		errs = append(errs, errors.New("ha.checkpoint_batch_interval must be >= 0"))
 	}
 	if c.Governance.MaxStreamLabelKeys < 0 {
 		errs = append(errs, fmt.Errorf("governance.max_stream_label_keys must be >= 0 (0 ⇒ default %d), got %d", DefaultMaxStreamLabelKeys, c.Governance.MaxStreamLabelKeys))

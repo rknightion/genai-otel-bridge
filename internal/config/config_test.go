@@ -207,6 +207,8 @@ func TestValidateRejectsTable(t *testing.T) {
 		{"queue max_batch_bytes negative", func(c *Config) { c.Queue.MaxBatchBytes = -1 }, "queue.max_batch_bytes must be >= 0"},
 		{"emit endpoint required", func(c *Config) { c.Emit.Telemetry.OTLP.Endpoint = "" }, "emit.telemetry.otlp.endpoint required"},
 		{"max_catchup_per_tick negative", func(c *Config) { c.Governance.MaxCatchupPerTick = -1 }, "governance.max_catchup_per_tick must be >= 0"},
+		{"negative download limit", func(c *Config) { c.Governance.MaxConcurrentDownloads = -1 }, "governance.max_concurrent_downloads must be >= 0"},
+		{"negative checkpoint interval", func(c *Config) { c.HA.CheckpointBatchInterval = -1 }, "ha.checkpoint_batch_interval must be >= 0"},
 		{"max_stream_label_keys negative", func(c *Config) { c.Governance.MaxStreamLabelKeys = -1 }, "governance.max_stream_label_keys must be >= 0"},
 		{"file checkpoint with lease", func(c *Config) { c.HA.Coordinator, c.HA.Checkpoint = "lease", "file" }, "ha.checkpoint=file is unsafe with ha.coordinator=lease"},
 		{"empty source_instance", func(c *Config) { c.Sources[0].SourceInstance = "" }, "source_instance required"},

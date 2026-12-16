@@ -40,6 +40,8 @@ ha:
   coordinator: dynamodb
   # configmap: durable watermark in a k8s ConfigMap (required with coordinator=lease). file: local file (dev only). dynamodb: DynamoDB item (ECS/AWS).
   checkpoint: dynamodb
+  # ConfigMap only. Group pending saves for this long before writing. Set 0s for immediate writes.
+  checkpoint_batch_interval: 750ms
   # DynamoDB-backed HA (ECS). Required when coordinator|checkpoint == dynamodb. ECS-only ⇒ helm:"omit".
   dynamodb:
     table: genai-otel-bridge-ha
@@ -78,6 +80,8 @@ governance:
   # defaultMaxCatchupPerTick (1) ⇒ one window per cadence, i.e. no acceleration (the v1 behaviour);
   # negative is rejected. (DESIGN §7a Cdx-C13/F44.)
   max_catchup_per_tick: 1
+  # Share download slots across all targets until log delivery finishes. Zero uses the default.
+  max_concurrent_downloads: 32
   # MaxStreamLabelKeys caps how many OTLP resource attributes a single LOGS loop may contribute to a
   # Loki stream: genai-otel-bridge's product identity resource attrs (service.name/service.namespace/
   # deployment.environment.name) PLUS the loop's indexed attrs (its base content-free set ∪

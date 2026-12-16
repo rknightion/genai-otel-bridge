@@ -82,6 +82,7 @@ These three resource attributes (`service.name`, `service.namespace`, `deploymen
 ha:
   coordinator: lease      # lease | none | dynamodb
   checkpoint: configmap   # configmap | file | dynamodb
+  checkpoint_batch_interval: 750ms
 ```
 
 - `coordinator: lease` — Kubernetes Lease leader election. Required for multi-replica HA. The bridge uses `coordination.k8s.io/v1` via client-go; RBAC is created by the Helm chart.
@@ -90,6 +91,7 @@ ha:
 - `checkpoint: configmap` — watermarks stored in a Kubernetes ConfigMap (`genai-otel-bridge-checkpoints`). Required with `coordinator: lease` — the file checkpoint is per-pod and not shared across replicas.
 - `checkpoint: file` — local file (dev / non-Kubernetes only). **Not safe with `coordinator: lease`.**
 - `checkpoint: dynamodb` — watermarks stored as DynamoDB items (AWS ECS deployment target).
+- `checkpoint_batch_interval` controls how long [ConfigMap saves](high-availability.md#backends) wait for other keys to join a write. A longer wait increases replay exposure after a crash.
 
 ### ECS (`ha.coordinator`/`ha.checkpoint: dynamodb`)
 
@@ -185,12 +187,14 @@ governance:
   per_metric_cardinality_budget: 10000
   max_dpm: 1
   max_catchup_per_tick: 1
+  max_concurrent_downloads: 32
   max_stream_label_keys: 15
   allow_label_keys: []
 ```
 
 - **`per_metric_cardinality_budget`** — caps the number of distinct label-sets per metric name that are active (emitted within the last hour). Over-budget series are dropped and counted as `genai_otel_bridge_guard_dropped_total`.
 - **`max_dpm`** — hard cap on data points per minute per series, on both planes. Default 1 (the Grafana Cloud standard).
+- **`max_concurrent_downloads`** shares [download slots](portkey-configuration.md#limit-work-across-tenants) across all Portkey log exports on this process.
 - **`max_stream_label_keys`** — caps how many OTLP resource attributes a single logs loop may contribute as Loki stream labels. The Grafana Cloud Loki default limit is 15 per series; the bridge fails fast at startup if a loop would exceed it.
 - **`allow_label_keys`** — extra content-free attribute keys the operator opts into the label allow-list, on top of every registered source's declared keys (the base union is unconditional — not gated on which sources are enabled; every key is content-free by declaration, so a disabled vendor's keys only widen the default-deny surface, never leak). Default empty. See [Content governance](./governance.md).
 

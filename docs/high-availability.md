@@ -97,7 +97,24 @@ for stability.
 ha:
   coordinator: lease
   checkpoint: configmap
+  checkpoint_batch_interval: 750ms
 ```
+
+The first pending save starts a timer. Other keys from the same leader can join the
+write until the timer expires. Each caller waits for Kubernetes to confirm its save.
+The writer reads the latest ConfigMap and checks the epoch, watermark and size limit
+for each key on every attempt. A stale key can fail while other keys advance. A failed
+API write fails every pending change in that request.
+
+On election, the leader can share a ConfigMap read across distinct keys for up to one
+second. A repeat read of a key, a write attempt or a new leadership term invalidates
+the snapshot. The ConfigMap still has a 900 KiB checkpoint budget.
+
+The wait applies to individual saves too, including each historical analytics bucket
+and export cursor step. Shorten the interval if catch-up takes too long. Use `0s` to
+restore immediate writes and independent reads. This can increase Kubernetes traffic.
+Longer intervals leave more delivered work awaiting a checkpoint. A crash can replay
+that work even if the destination already accepted it.
 
 **File backend (dev/test only)** — a local YAML file. Uses atomic temp-then-rename writes.
 **Not suitable for production HA** — it is per-pod and not shared across replicas. Config

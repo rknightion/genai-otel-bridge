@@ -34,9 +34,11 @@ loops.logs_export:
 
 ## `requested_data` is not an egress filter
 
-Portkey injects `metadata` and `portkeyHeaders` regardless of what is requested, so the strip
-allow-list is the authority. Naming a content or PII field in `requested_data` still fails fast: it
-cannot widen what is emitted, but asking for it at all is a content-minimisation violation.
+Portkey may include unrequested fields such as `metadata` and `portkeyHeaders`.
+The bridge applies its output allow-list to every row and rejects content and personal
+data fields in `requested_data`. A successful export can also omit `metadata` entirely.
+See [missing request metadata](../../../../docs/portkey.md#request-metadata) before
+troubleshooting log selection or indexing.
 
 ## Field settings
 

@@ -162,8 +162,8 @@ The bridge creates an export job and streams the JSONL file into OTLP logs. Enab
 Existing installations that only poll analytics or groups continue to do so.
 
 !!! warning "Upgrade changes which fields leave the workspace"
-    Every enabled export now collects eligible request metadata by default, even when
-    `metadata_record_fields` already lists some names. To keep selection explicit, set
+    Every enabled export now collects eligible metadata present in each row by default,
+    even when `metadata_record_fields` already lists some names. To keep selection explicit, set
     `settings.metadata_mode: "named"` before upgrading. Use `"off"` to disable all request
     metadata including metadata trace mapping and promotion. Remove wildcard selectors,
     duplicate names and output name collisions before validating the new configuration.
@@ -179,10 +179,16 @@ which resource attributes become indexed stream labels.
 
 ### Request metadata
 
-Portkey can include a first-level `metadata` object in a JSONL row even when the export
-request omits it. The bridge reads only that object for discovery. It never requests the
-blob. If the export omits a field, the bridge cannot reconstruct it from the UI. There is
-no schema scan or extra API request per discovered key.
+Discovery reads the first-level `metadata` object in each exported JSONL row.
+The bridge omits that column from the export request. Portkey can still include it,
+but some exports contain only operational fields.
+
+If logs arrive without `portkey_meta_*` fields, check whether the same export contains
+the `metadata` object before changing your Loki settings. Check only the presence of
+the object and the expected key. Keep raw rows out of diagnostics. If the object is
+absent, neither `all` nor a list of names can supply the missing values. The bridge
+rejects `metadata` in `requested_data`. Portkey can still return grouped metrics for
+that key because analytics uses a separate API.
 
 | Goal | Where to configure it | Result for `team=payments` |
 |---|---|---|

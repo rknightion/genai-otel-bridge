@@ -52,10 +52,9 @@ type downloadResp struct {
 }
 
 // createExport registers a content-free export DEFINITION for [winMin, winMax] at the given page and
-// returns (job id, matched-record total). requested_data lists only operational fields, but that is NOT
-// an egress filter (PoC §3: Portkey injects metadata/portkeyHeaders regardless), so the downloaded
-// payload is ALWAYS stripped our side. The description is a stable, content-free trace tag (there is no
-// API delete; terminal jobs persist — §6 — so the tag aids manual audit, never carries content).
+// returns (job id, matched-record total). requested_data lists only operational fields. Portkey
+// may add other columns, so the bridge always filters downloaded rows. Terminal jobs persist
+// (§6). A stable, content-free description lets operators identify them later.
 func (l *logsExportLoop) createExport(ctx context.Context, winMin, winMax time.Time, page int) (string, int, error) {
 	filters := map[string]any{
 		"time_of_generation_min": winMin.UTC().Format(time.RFC3339),

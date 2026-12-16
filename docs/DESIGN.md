@@ -582,9 +582,9 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   matches nothing. GS1 is a Grafana-staff action, not a code blocker.
   The export lifecycle is confirmed end-to-end: `create (draft)` → `start (queued)` → poll
   `in_progress` → `success` → `download` (signed AWS S3 URL, **6h expiry** `X-Amz-Expires=21600`) →
-  resume/page. Key invariants proven: (a) **`requested_data` is not an egress allow-list** — `metadata`
-  (PII: owner names, RITM #s, `data_classification:C3`) and `portkeyHeaders` are injected regardless;
-  mandatory downstream field-allow-list strip required (Cdx-C7 release gate). (b) **50k-record split
+  resume/page. Key invariants proven: (a) **The bridge must enforce its own output allow-list.**
+  The initial probe received `metadata` and `portkeyHeaders` even though `requested_data`
+  omitted them. Other exports omitted the metadata object. (b) **50k-record split
   confirmed** (1,022,784-record match → exactly 50,000 lines delivered); cover larger windows with one
   export per `current_page`. (c) **No DELETE** — exports are permanent server-side records; "cleanup"
   = `cancel` on queued/in_progress only; terminal jobs persist. (d) **Signed URL re-call mints a fresh

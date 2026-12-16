@@ -37,8 +37,11 @@ func ExplainConfig(raw []byte, tenant string) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString("Offline plan (credentials and workspace access unverified)\n")
 	g := v.cfg.Governance
-	fmt.Fprintf(&b, "limits max_series_per_metric=%d max_stream_label_keys=%d max_dpm=%d max_catchup_per_tick=%d\n",
-		g.PerMetricCardinalityBudget, g.MaxStreamLabelKeys, g.MaxDPM, g.MaxCatchupPerTick)
+	fmt.Fprintf(&b, "limits max_series_per_metric=%d max_stream_label_keys=%d max_dpm=%d max_catchup_per_tick=%d max_concurrent_downloads=%d\n",
+		g.PerMetricCardinalityBudget, g.MaxStreamLabelKeys, g.MaxDPM, g.MaxCatchupPerTick, g.MaxConcurrentDownloads)
+	if v.cfg.HA.Checkpoint == "configmap" {
+		fmt.Fprintf(&b, "ha checkpoint_batch_interval=%s\n", time.Duration(v.cfg.HA.CheckpointBatchInterval))
+	}
 	for _, sc := range v.cfg.Sources {
 		if !sc.Enabled {
 			fmt.Fprintf(&b, "source_instance=%q disabled\n", sc.SourceInstance)

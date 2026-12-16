@@ -134,6 +134,35 @@ Use native booleans, numbers and lists. Quote `"off"` and IDs so Helm keeps them
 Version 2 rejects YAML anchors, aliases and merges. Use literal map keys, and do not put
 references in lists converted to Portkey settings.
 
+## Limit work across tenants
+
+These version 2 settings apply to the whole bridge process. Set them at the top level.
+
+```yaml
+ha:
+  coordinator: lease
+  checkpoint: configmap
+  checkpoint_batch_interval: 750ms
+limits:
+  max_concurrent_downloads: 32
+  max_dpm: 1
+```
+
+Each log chunk occupies one slot from download through decoding, validation and
+OTLP delivery, including retries. The slot becomes available before the
+[checkpoint write](high-availability.md#backends). The same loop waits for its own
+save to finish before it can advance. Creating an export, checking its status and
+polling for metrics use no slots.
+
+Lower the slot count if many large exports arrive together and memory spikes.
+Watch `genai_otel_bridge_window_lag_seconds` for a growing backlog. Slow destinations
+can hold slots for longer. The limit caps concurrent chunks, so actual memory also
+depends on chunk size and metadata. Zero selects the default.
+
+Tune `logs_export.interval` and `limits.max_catchup_per_tick` independently of
+`limits.max_dpm`. At 1 DPM, each metric series can have one point per UTC sample
+minute. Catch-up can send several different minutes in quick succession.
+
 ## Tenant overrides
 
 Start with the [two-tenant values file](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/examples/portkey-multitenant.yaml).

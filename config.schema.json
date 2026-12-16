@@ -551,6 +551,12 @@
           ],
           "type": "string"
         },
+        "checkpoint_batch_interval": {
+          "default": "750ms",
+          "description": "Group pending ConfigMap saves for this long. Set 0s for immediate writes.",
+          "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+          "type": "string"
+        },
         "coordinator": {
           "enum": [
             "lease",
@@ -621,6 +627,12 @@
         "max_catchup_per_tick": {
           "default": 1,
           "description": "Windows or pages per tick when catching up.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_concurrent_downloads": {
+          "default": 32,
+          "description": "Shared limit on log chunks being downloaded or delivered. Zero uses the default.",
           "minimum": 0,
           "type": "integer"
         },

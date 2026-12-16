@@ -353,7 +353,7 @@ func buildHA(ctx context.Context, cfg *config.Config, ns, identity, cpFile strin
 	var cp checkpoint.Checkpointer
 	switch cfg.HA.Checkpoint {
 	case "configmap":
-		cp = cpcm.New(cs, ns, checkpointCMName)
+		cp = cpcm.NewBatched(cs, ns, checkpointCMName, time.Duration(cfg.HA.CheckpointBatchInterval))
 	case "dynamodb":
 		cp = cpddb.New(ddb, cfg.HA.DynamoDB.Table, cfg.HA.DynamoDB.KeyPrefix+"ckpt#")
 	default: // file

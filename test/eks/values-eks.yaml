@@ -77,6 +77,7 @@ configOverride: |
   ha:
     coordinator: lease
     checkpoint: configmap
+    checkpoint_batch_interval: 750ms
   queue:
     max_batches: 256
     max_batch_bytes: 1048576
@@ -85,6 +86,7 @@ configOverride: |
     per_metric_cardinality_budget: 10000
     max_dpm: 1
     max_catchup_per_tick: 1
+    max_concurrent_downloads: 32
     # Loki stream-label budget (max_label_names_per_series, GC default 15). The logs loops here promote
     # only their base content-free indexed attrs, well under budget; default 15. Raise only on a tenant override.
     max_stream_label_keys: 15

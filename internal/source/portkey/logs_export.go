@@ -229,6 +229,11 @@ func (l *logsExportLoop) naming() string {
 // last_success / window_lag / queue_depth series. The legacy unlabelled path keeps "logs_export". [#387]
 func (l *logsExportLoop) MetricsLoopName() string { return l.naming() }
 
+// IsDownload marks only the step that can return a chunk of log records.
+func (l *logsExportLoop) IsDownload(since model.Watermark) bool {
+	return decodeCursor(since.Cursor).Phase == phaseDownloading
+}
+
 // Collect advances the export state machine by one step. It returns either an EMPTY batch with the
 // watermark unchanged (a job is mid-flight — the loop does not stall and window_lag reflects in-flight
 // work), a cursor-only batch (a non-emitting lifecycle step — persisted so the next tick resumes), or a

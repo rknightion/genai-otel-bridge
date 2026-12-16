@@ -362,6 +362,33 @@ func TestLogsCollectChunkedPage(t *testing.T) {
 	}
 }
 
+func TestDownloadAdmissionMatchesObjectRequests(t *testing.T) {
+	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+	f := newFakeExport(t, 5, func(int) string { return nLines(5, "m") })
+	l := mkLogsLoop(t, logsCfg(f.srv, map[string]string{"window": "1h", "settle": "10m", "chunk_max_records": "2"}), now)
+	w := model.Watermark{Time: now.Add(-time.Hour)}
+	hits := 0
+	for step := range 12 {
+		download := l.IsDownload(w)
+		b, err := l.Collect(t.Context(), w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		got := f.downloadHits
+		f.mu.Unlock()
+		if download != (got > hits) {
+			t.Fatalf("step %d marked download=%v, made %d object requests", step, download, got-hits)
+		}
+		hits = got
+		if b.Watermark.Time.After(w.Time) && hits >= 3 {
+			return
+		}
+		w = b.Watermark
+	}
+	t.Fatalf("chunked export failed to finish after %d object requests", hits)
+}
+
 // TestLogsCollectEmptyWindow: a window with zero matched records advances the frontier cleanly with NO
 // logs and NO download (create returns total 0 → skip straight to win_max).
 func TestLogsCollectEmptyWindow(t *testing.T) {

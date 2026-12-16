@@ -61,6 +61,7 @@ the explicit view remains authoritative.
 |---|---|---|---|
 | `ha.coordinator` | string | `lease` | `lease` — Kubernetes Lease leader election. `none` — single-replica / dev. `dynamodb` — DynamoDB lock (ECS/AWS). |
 | `ha.checkpoint` | string | `configmap` | `configmap` — watermarks in a Kubernetes ConfigMap (required with `coordinator=lease`). `file` — local file (dev only; unsafe with `coordinator=lease`). `dynamodb` — DynamoDB item (ECS/AWS). |
+| `ha.checkpoint_batch_interval` | duration | `750ms` | Wait from the first pending save before a shared ConfigMap write. Use `0s` for immediate writes. File and DynamoDB stores ignore this setting. See [checkpoint behaviour](high-availability.md#backends). |
 | `ha.dynamodb.table` | string | _(required when coordinator\|checkpoint is `dynamodb`)_ | DynamoDB table backing both the leader lock and the checkpoint (one table for both). |
 | `ha.dynamodb.region` | string | AWS SDK default (`AWS_REGION` env) | AWS region override. |
 | `ha.dynamodb.endpoint` | string | — | Optional endpoint override (e.g. `dynamodb-local` or a VPC endpoint). |
@@ -89,6 +90,7 @@ the explicit view remains authoritative.
 | `governance.per_metric_cardinality_budget` | int | `10000` | Max distinct label-sets per metric name active within the last hour. Over-budget series are dropped and counted as `genai_otel_bridge_guard_dropped_total`. |
 | `governance.max_dpm` | int | `1` | Hard cap on data points per minute per series (both planes). Drives the product-plane LWW coalesce and clamps the self-obs PeriodicReader interval. |
 | `governance.max_catchup_per_tick` | int | `1` | Max windows drained per cadence period when a loop is backlogged, and max pages or chunks per cadence for a logs loop mid-window (`runs`, `logs_export`). `1` = no catch-up acceleration (the default). |
+| `governance.max_concurrent_downloads` | int | `32` | Maximum simultaneous Portkey log chunks across all targets in this process, including OTLP delivery. Zero selects the default. See [sizing downloads](portkey-configuration.md#limit-work-across-tenants). |
 | `governance.max_stream_label_keys` | int | `15` | Max OTLP resource attributes a single logs loop may contribute as Loki stream labels. The Grafana Cloud Loki default ceiling is 15; the bridge fails fast at startup if a loop would exceed it. |
 | `governance.allow_label_keys` | []string | `[]` | Extra content-free attribute keys added to the label allow-list on top of each source's declared keys. Content-floor keys (message bodies, PII) are rejected at startup. |
 
@@ -177,6 +179,7 @@ The validator, `Config.Validate` in `internal/config/config.go`, is the authorit
 - `window` must be ≤ 55m and satisfy the `cadence×1.2+bucket_settle` lower bound.
 - `bootstrap_lookback` must be ≤ `max_backfill`.
 - `governance.max_dpm`, `governance.per_metric_cardinality_budget`, `governance.max_catchup_per_tick`, `governance.max_stream_label_keys` must be ≥ 0.
+- `ha.checkpoint_batch_interval` and `governance.max_concurrent_downloads` must be non-negative.
 - `log.format` must be `logfmt`, `json`, or empty (defaults to `logfmt`).
 - `log.level` must be `debug`, `info`, `warn`, `error`, or empty (defaults to `info`).
 

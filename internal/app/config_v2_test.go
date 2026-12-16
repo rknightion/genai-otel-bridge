@@ -56,6 +56,28 @@ func TestTypedConfigStartup(t *testing.T) {
 	}
 }
 
+func TestExplainSharedLimits(t *testing.T) {
+	for _, tc := range []struct{ interval, slots, wantInterval, wantSlots string }{
+		{"", "", "750ms", "32"},
+		{"125ms", "7", "125ms", "7"},
+		{"0s", "0", "0s", "32"},
+	} {
+		raw := typedSource
+		if tc.interval != "" {
+			raw = strings.Replace(raw, "checkpoint: configmap", "checkpoint: configmap, checkpoint_batch_interval: "+tc.interval, 1)
+			raw = strings.Replace(raw, "limits:", "limits:\n  max_concurrent_downloads: "+tc.slots, 1)
+		}
+		out, err := ExplainConfig([]byte(raw), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out), "checkpoint_batch_interval="+tc.wantInterval+"\n") ||
+			!strings.Contains(string(out), "max_concurrent_downloads="+tc.wantSlots+"\n") {
+			t.Fatalf("expected interval %s and limit %s, got %s", tc.wantInterval, tc.wantSlots, out)
+		}
+	}
+}
+
 func TestTypedConfigRefusesAmbiguity(t *testing.T) {
 	for _, tc := range []struct{ old, replacement, want string }{
 		{"version: 2", "version: 3", "version"},
@@ -65,6 +87,8 @@ func TestTypedConfigRefusesAmbiguity(t *testing.T) {
 		{"emit_cost: false", "enabled: false\n      max_gropus: 4", "max_gropus"},
 		{"emit_cost: false", "max_groups: \"4\"", "max_groups"},
 		{"emit_cost: false", "interval: -1m", "interval"},
+		{"checkpoint: configmap", "checkpoint: configmap, checkpoint_batch_interval: -1ms", "checkpoint_batch_interval"},
+		{"limits:", "limits:\n  max_concurrent_downloads: -1", "max_concurrent_downloads"},
 		{"[team, region]", "team,region", "metadata_keys"},
 		{"[team, region]", `["team,region"]`, "metadata_keys"},
 		{"groups:", "groups: &copy", "anchors"},
@@ -106,6 +130,8 @@ tenants:`, 1)
 	for name, body := range map[string]string{
 		"standalone": strings.Replace(validCfg, "portkey-test", "portkey-${TEST_ENV}", 1),
 		"tenant":     shared,
+		"shared limits": strings.Replace(validCfg, "  checkpoint: configmap",
+			"  checkpoint: configmap\n  checkpoint_batch_interval: 0s\ngovernance:\n  max_concurrent_downloads: 9", 1),
 		"logs": validCfg + `      logs_export:
         enabled: true
         cadence: 60s

@@ -299,6 +299,11 @@ loops:
 
 ### Throughput ceiling
 
+The [shared download limit](portkey-configuration.md#limit-work-across-tenants)
+controls how many targets can process a log chunk concurrently. Waiting for a
+slot or a [ConfigMap save](high-availability.md#backends) can reduce the per-loop
+throughput below the estimate here.
+
 The logs export loop performs one lifecycle step per tick. Each export page costs a create step, a
 start step, at least one poll step while Portkey generates the file (often 10 to 20 minutes), and
 then one download step per chunk (up to 5,000 records by default). Only a download step

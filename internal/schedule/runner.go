@@ -29,6 +29,7 @@ const checkpointFailThreshold = 5
 type queuedBatch struct {
 	batch  model.Batch
 	parent trace.SpanContext
+	slot   downloadSlots
 }
 
 // LoopRunner owns one loop's bounded queue and its single emit worker (single-flight EMIT) plus a
@@ -149,13 +150,7 @@ func (r *LoopRunner) BackfillUnstorableMinutes(wm, floor time.Time) int {
 // than trusting a stale in-memory value. Called by Scheduler.Run BEFORE starting this leadership's
 // goroutines, after the prior leadership's goroutines have exited (Scheduler.Run wg.Wait).
 func (r *LoopRunner) Reset() {
-	for drained := false; !drained; {
-		select {
-		case <-r.q:
-		default:
-			drained = true
-		}
-	}
+	r.discardQueued()
 	r.mu.Lock()
 	if r.degraded { // [#120] zero the degraded gauge on (re-)election so a new leadership starts clean
 		r.m.LoopDegraded(r.id, r.degradeReason, false)
@@ -166,6 +161,18 @@ func (r *LoopRunner) Reset() {
 	r.firstOK = false                                                      // a new leadership re-announces its first successful commit (liveness signal)
 	r.backfillCountedWm, r.backfillCountedFloor = time.Time{}, time.Time{} // [#94] re-arm span-abandonment counting for the new leadership
 	r.mu.Unlock()
+}
+
+// discardQueued runs only when the ticker and worker have both stopped.
+func (r *LoopRunner) discardQueued() {
+	for {
+		select {
+		case b := <-r.q:
+			b.slot.release()
+		default:
+			return
+		}
+	}
 }
 
 // ClearDegradedGauge zeroes the loop_degraded gauge when leadership ends. [#369] Reset zeroes it only
@@ -184,11 +191,15 @@ func (r *LoopRunner) ClearDegradedGauge() {
 // Enqueue marks the loop busy and hands the batch to the single worker (block-on-full backpressure).
 // It records no queue depth: the worker owns the gauge [#372] (a read here raced the worker's receive).
 func (r *LoopRunner) Enqueue(ctx context.Context, b model.Batch) error {
+	return r.enqueue(ctx, b, nil)
+}
+
+func (r *LoopRunner) enqueue(ctx context.Context, b model.Batch, slot downloadSlots) error {
 	r.mu.Lock()
 	r.busy = true
 	r.mu.Unlock()
 	select {
-	case r.q <- queuedBatch{batch: b, parent: trace.SpanContextFromContext(ctx)}:
+	case r.q <- queuedBatch{batch: b, parent: trace.SpanContextFromContext(ctx), slot: slot}:
 		return nil
 	case <-ctx.Done():
 		r.mu.Lock()
@@ -209,6 +220,7 @@ func (r *LoopRunner) Run(leaderCtx context.Context) {
 			// dequeued in the SAME iteration leaderCtx is already done. Re-check before processing
 			// so a stale batch is never emitted under a lost leadership.
 			if leaderCtx.Err() != nil {
+				b.slot.release()
 				return
 			}
 			// [#372] Collection is single-flight with the emit (CP-C1), so at most one batch is ever queued
@@ -218,7 +230,7 @@ func (r *LoopRunner) Run(leaderCtx context.Context) {
 			r.m.QueueDepth(r.id, 1)
 			ctx := trace.ContextWithSpanContext(leaderCtx, b.parent)
 			ctx, span := otel.Tracer(tracerName).Start(ctx, semconv.LoopEmitSpan, trace.WithAttributes(semconv.LoopKey.String(r.name)))
-			r.ProcessBatch(ctx, b.batch)
+			r.processBatch(ctx, b.batch, b.slot)
 			span.End()
 			r.m.QueueDepth(r.id, 0)
 		}
@@ -235,11 +247,16 @@ func (r *LoopRunner) Run(leaderCtx context.Context) {
 //   - [CP-C7/C8] a terminal-halt reject (bad-encoding OR unknown request-level 400) degrades the loop
 //     (no advance, alert, scheduler backs off) instead of advancing-past (silent loss) or hammering.
 func (r *LoopRunner) ProcessBatch(leaderCtx context.Context, b model.Batch) {
+	r.processBatch(leaderCtx, b, nil)
+}
+
+func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot downloadSlots) {
 	defer func() { r.mu.Lock(); r.busy = false; r.mu.Unlock() }()
 	// [CP-R3b] Never emit under a cancelled leadership — belt-and-suspenders for the Run select-race
 	// above and for any direct caller. (Emit takes leaderCtx and would fail anyway, but we must not
 	// even begin processing a stale batch.)
 	if leaderCtx.Err() != nil {
+		slot.release()
 		return
 	}
 	// [logs] Emit any log records (the logs-export loop's per-tick chunk) BEFORE the metric path. A
@@ -248,7 +265,12 @@ func (r *LoopRunner) ProcessBatch(leaderCtx context.Context, b model.Batch) {
 	// shared commit below, which persists Watermark.Time + Cursor (cursor advances even mid-window). The
 	// metric path is a no-op for a logs-only batch (no Samples ⇒ no buckets). CoalesceDPM is samples-only
 	// (logs go to Loki, not the 1DPM-capped metric plane), so it is not applied to Logs.
-	if len(b.Logs) > 0 && !r.processLogs(leaderCtx, b) {
+	proceed := len(b.Logs) == 0 || r.processLogs(leaderCtx, b)
+	// The worker stays busy until the durable save returns, but the log
+	// payload and its slot are no longer needed during that wait.
+	b.Logs = nil
+	slot.release()
+	if !proceed {
 		return
 	}
 	// [followup §0] Hard DPM cap: coalesce to ≤ maxDPM points per (series, 60s minute) BEFORE the

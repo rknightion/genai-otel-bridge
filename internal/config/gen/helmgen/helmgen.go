@@ -750,8 +750,8 @@ func RenderExampleBlock(examples []Example) ([]byte, error) {
 	}
 	var b strings.Builder
 	b.WriteString(ExampleBeginMarker + "\n")
-	b.WriteString("# Example source(s) — NOT active. Copy under `config.sources`, set the secret(s), and\n")
-	b.WriteString("# adjust per environment. Generated from each source package's ExampleSource().\n")
+	b.WriteString("# Example source(s) — NOT active. Helm replaces the entire config.sources list.\n")
+	b.WriteString("# Keep every source and loop you need. For complete Portkey values see deploy/helm/examples/.\n")
 	for _, ln := range strings.Split(strings.TrimRight(body.String(), "\n"), "\n") {
 		if ln == "" {
 			b.WriteString("#\n")

@@ -496,6 +496,12 @@ func Load(path string) (*Config, error) {
 // needed and a read-only root filesystem is fine). Identical processing to Load; secret-resolution
 // failure (unset ${ENV} / missing file:) is fatal here (F21).
 func LoadBytes(raw []byte) (*Config, error) {
+	return LoadBytesWithEnv(raw, os.Getenv)
+}
+
+// LoadBytesWithEnv lets offline validation supply placeholders for missing
+// variables without changing the environment of any other config load.
+func LoadBytesWithEnv(raw []byte, getenv func(string) string) (*Config, error) {
 	// [ext-review-9] ${VAR} can appear in ANY YAML context, including a flow mapping (`{value: ${X}}`)
 	// where the '{' '}' of an unresolved ref are flow indicators that make the raw text invalid YAML —
 	// so we cannot parse first. And substituting into raw TEXT before parsing (the old approach) let a
@@ -503,7 +509,7 @@ func LoadBytes(raw []byte) (*Config, error) {
 	// comment). So: replace each ${VAR} with a YAML-safe placeholder (valid in every context), parse
 	// the now-valid tree, then set the REAL value into scalar node VALUES as literal data — yaml never
 	// re-interprets it and Marshal re-quotes it when needed. file: refs resolve per whole scalar.
-	subst, placeholders, err := injectEnvPlaceholders(string(raw))
+	subst, placeholders, err := injectEnvPlaceholders(string(raw), getenv)
 	if err != nil {
 		return nil, err
 	}
@@ -793,13 +799,13 @@ var envRefRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 // injectEnvPlaceholders replaces each ${VAR} in the raw text with a YAML-safe alphanumeric token
 // (valid as a plain scalar in any context — block, flow, or quoted), resolving the env value now
 // (fatal if unset/empty, F21). Returns the substituted text + a token→value map for the node pass.
-func injectEnvPlaceholders(s string) (string, map[string]string, error) {
+func injectEnvPlaceholders(s string, getenv func(string) string) (string, map[string]string, error) {
 	ph := map[string]string{}
 	var firstErr error
 	i := 0
 	out := envRefRe.ReplaceAllStringFunc(s, func(m string) string {
 		key := envRefRe.FindStringSubmatch(m)[1]
-		v := os.Getenv(key)
+		v := getenv(key)
 		if v == "" {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("config: required env %q is unset", key)

@@ -39,7 +39,7 @@ resources:
 # RollingUpdate is bounded to one pod at a time so a healthy standby is always available to take the
 # Lease during an upgrade.
 revisionHistoryLimit: 3
-# With config.tenants set (see examples/tenants-values.yaml) the chart requires maxUnavailable: 0.
+# With tenants in any configuration, the chart requires maxUnavailable: 0.
 rollingUpdate:
   maxUnavailable: 1
   maxSurge: 1
@@ -139,9 +139,10 @@ tolerations: []      # e.g. [{ key: dedicated, operator: Equal, value: genai-ote
 affinity: {}         # standard pod/node affinity; the chart already spreads by host+zone (topologySpreadConstraints)
 priorityClassName: "" # e.g. system-cluster-critical for a prod o11y workload that must not be preempted
 
-# Verbatim config.yaml override (string). When empty, the chart renders the generated `config:` map
-# below. When set, this raw string is used as-is (e.g. an e2e supplies a fully-resolved config). The
-# content is still subject to the binary's own validation (internal/config).
+# By default the chart renders the generated config map below. To replace it,
+# supply a complete version 2 document under configV2 (see examples/portkey-minimal.yaml)
+# or set configOverride to the exact config.yaml string. The two are mutually exclusive.
+# The chart never merges config into configV2. Keep credentials in Secret references.
 configOverride: ""
 
 # ── generated default config ──────────────────────────────────────────────────
@@ -288,8 +289,8 @@ config:
 
 # ── source examples (generated; commented-out, not active) ─────────────────────
 # >>> BEGIN generated source examples — do not edit by hand; run `just gen` <<<
-# Example source(s) — NOT active. Copy under `config.sources`, set the secret(s), and
-# adjust per environment. Generated from each source package's ExampleSource().
+# Example source(s) — NOT active. Helm replaces the entire config.sources list.
+# Keep every source and loop you need. For complete Portkey values see deploy/helm/examples/.
 # sources:
 #   - type: portkey
 #     enabled: true
@@ -302,6 +303,21 @@ config:
 #       rps: 1
 #       burst: 3
 #     loops:
+#       analytics:
+#         enabled: true
+#         cadence: 1m
+#         window: 50m
+#         bucket_settle: 10m
+#         bootstrap_lookback: 50m
+#         max_backfill: 1h30m
+#         metric_prefix: portkey_api
+#         graphs:
+#           - requests
+#           - cost
+#           - tokens
+#           - latency
+#           - errors
+#       # Keep this block for model metrics. Only configure api_key_use_cases to restrict collection to specific application keys.
 #       groups:
 #         enabled: true
 #         cadence: 1m
@@ -372,10 +388,6 @@ config:
 #           window: 1h
 #           # logs_export: REQUIRED — Portkey workspace id
 #           workspace_id: <your-workspace-id>
-#     api_key_use_cases:
-#       - label: Data Gen
-#         api_key_ids:
-#           - <api-key-uuid>
 #   - type: langsmith
 #     enabled: true
 #     base_url: https://api.smith.langchain.com

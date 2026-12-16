@@ -8,9 +8,10 @@ description: How genai-otel-bridge collects and emits telemetry from the Portkey
 genai-otel-bridge collects operational telemetry from [Portkey](https://portkey.ai) via three
 independent loops: **`analytics`** (bucketed workspace-aggregate metrics), **`groups`** (per-dimension
 snapshot metrics), and **`logs_export`** (per-request operational log records). Each loop is
-independently enabled via its own `loops.<name>` config block, and runs only when that block sets
-`enabled: true`: an omitted `enabled` means off. `logs_export` is off in every shipped example;
-the metric loops do not need it.
+independently enabled. In [Portkey configuration v2](portkey-configuration.md) a present
+collection block defaults to enabled. Omit the block or set `enabled: false` to stop it.
+The examples below use the unversioned format, where `loops.<name>` requires explicit
+`enabled: true`. The default Helm configuration collects analytics alone.
 
 !!! info "Content-free by design"
     None of the three loops ever request or emit prompt text, completion text, or message bodies.
@@ -278,7 +279,7 @@ loops:
     enabled: false   # opt in: set true; needs workspace_id, signed_url_allow_hosts and a key allowed to export logs
     cadence: 60s
     settings:
-      workspace_id: ${PORTKEY_WORKSPACE_ID}
+      workspace_id: example-workspace-id  # Replace before enabling. References resolve even in disabled blocks.
       signed_url_allow_hosts: "your-export-host.example.com"
       window: 1h
       settle: 10m

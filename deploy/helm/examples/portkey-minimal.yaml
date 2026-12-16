@@ -1,0 +1,15 @@
+# Set ENV, the GC_* values below and PORTKEY_API_KEY in genai-otel-bridge-secrets.
+# Use a key scoped to the intended workspace. Omitted collections stay off.
+configV2:
+  version: 2
+  identity: {service_namespace: genai-otel-bridge, deployment_environment: "${ENV}"}
+  ha: {coordinator: lease, checkpoint: configmap}
+  emit:
+    telemetry:
+      otlp: {endpoint: "${GC_OTLP_ENDPOINT}", instance_id: "${GC_INSTANCE_ID}", token: "${GC_OTLP_TOKEN}"}
+  sources:
+    gateway:
+      type: portkey
+      source_instance: portkey-${ENV}
+      credentials: ${PORTKEY_API_KEY}
+      analytics: {}

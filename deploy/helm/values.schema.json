@@ -1,0 +1,1737 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "if": {
+    "required": [
+      "configV2"
+    ]
+  },
+  "properties": {
+    "config": {
+      "not": {
+        "required": [
+          "version"
+        ]
+      }
+    },
+    "configV2": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "tenants"
+                ]
+              },
+              {
+                "required": [
+                  "defaults"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "emit": {
+              "required": [
+                "telemetry"
+              ]
+            }
+          },
+          "required": [
+            "sources"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "sources"
+            ]
+          },
+          "properties": {
+            "defaults": {
+              "required": [
+                "portkey"
+              ]
+            },
+            "emit": {
+              "not": {
+                "required": [
+                  "telemetry"
+                ]
+              },
+              "required": [
+                "self"
+              ]
+            }
+          },
+          "required": [
+            "tenants",
+            "defaults",
+            "identity"
+          ]
+        }
+      ],
+      "properties": {
+        "defaults": {
+          "additionalProperties": false,
+          "properties": {
+            "portkey": {
+              "additionalProperties": false,
+              "properties": {
+                "analytics": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "api_key_ids": {
+                      "default": [],
+                      "description": "Limit traffic to these application key IDs. Leave empty for all keys. Incompatible with api_key_use_cases.",
+                      "items": {
+                        "minLength": 1,
+                        "pattern": "^[^,]+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "bootstrap_lookback": {
+                      "default": "50m",
+                      "description": "How far back to start without a checkpoint. Must fit within max_backfill.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "default": true,
+                      "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                      "type": "boolean"
+                    },
+                    "graphs": {
+                      "default": [
+                        "requests",
+                        "cost",
+                        "tokens",
+                        "latency",
+                        "errors"
+                      ],
+                      "description": "Workspace graphs to collect in one-minute buckets.",
+                      "items": {
+                        "enum": [
+                          "cost",
+                          "errors",
+                          "latency",
+                          "requests",
+                          "tokens",
+                          "users"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "interval": {
+                      "default": "1m",
+                      "description": "Time between polls, at least 10s.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "max_backfill": {
+                      "default": "1h30m",
+                      "description": "Oldest data to replay after an interruption. Match the destination's ingestion window.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "metric_prefix": {
+                      "default": "portkey_api",
+                      "description": "Prefix for metric names. Changing it starts a new checkpoint.",
+                      "type": "string"
+                    },
+                    "settle_delay": {
+                      "default": "10m",
+                      "description": "Wait this long after each bucket closes before emitting it.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "window": {
+                      "default": "50m",
+                      "description": "Time covered by each graph query, up to 55m to keep one-minute buckets.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "groups": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "api_key_ids": {
+                      "default": [],
+                      "description": "Limit traffic to these application key IDs. Leave empty for all keys. Incompatible with api_key_use_cases.",
+                      "items": {
+                        "minLength": 1,
+                        "pattern": "^[^,]+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "emit_cost": {
+                      "default": true,
+                      "description": "Emit cost in USD by model and selected metadata keys.",
+                      "type": "boolean"
+                    },
+                    "emit_prompts": {
+                      "default": true,
+                      "description": "Count requests by prompt slug. Prompt content stays excluded.",
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "default": true,
+                      "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                      "type": "boolean"
+                    },
+                    "interval": {
+                      "default": "1m",
+                      "description": "Time between polls, at least 10s.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "max_groups": {
+                      "default": 10000,
+                      "description": "Maximum rows to read per dimension in one poll.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "metadata_keys": {
+                      "default": [],
+                      "description": "Group metrics by these exact low-cardinality metadata keys, independently of log selection.",
+                      "items": {
+                        "minLength": 1,
+                        "pattern": "^[^,]+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "metric_prefix": {
+                      "default": "portkey_api",
+                      "description": "Prefix for metric names. Changing it starts a new checkpoint.",
+                      "type": "string"
+                    },
+                    "page_size": {
+                      "default": 1000,
+                      "description": "Dimension rows to fetch per page.",
+                      "maximum": 1000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "settle_delay": {
+                      "default": "10m",
+                      "description": "Exclude recent activity from the snapshot. Must be shorter than window_span.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "window_span": {
+                      "default": "1h",
+                      "description": "How far back each snapshot starts.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "logs_export": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "chunk_max_records": {
+                      "default": 5000,
+                      "description": "Maximum records to emit in each chunk.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "download": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "allowed_hosts": {
+                          "description": "Required list of exact hostnames allowed for signed export downloads.",
+                          "items": {
+                            "minLength": 1,
+                            "pattern": "^[^,]+$",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "timeout": {
+                          "default": "5m",
+                          "description": "Timeout for downloading an export page.",
+                          "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "default": true,
+                      "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                      "type": "boolean"
+                    },
+                    "extra_indexed_fields": {
+                      "default": [],
+                      "description": "Additional low-cardinality top-level fields to promote. Configure stream labels in Loki separately.",
+                      "items": {
+                        "minLength": 1,
+                        "pattern": "^[^,]+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "extra_record_fields": {
+                      "default": [
+                        "cache_status"
+                      ],
+                      "description": "Additional top-level fields to request and keep as record attributes.",
+                      "items": {
+                        "minLength": 1,
+                        "pattern": "^[^,]+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "interval": {
+                      "default": "1m",
+                      "description": "Time between polls, at least 10s.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "job_poll_timeout": {
+                      "default": "30m",
+                      "description": "How long to wait before cancelling and restarting a stalled export.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "max_backfill": {
+                      "default": "24h",
+                      "description": "Skip older logs when catching up. Keep within the destination's ingestion window.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "max_pages_per_window": {
+                      "default": 50,
+                      "description": "Stop without advancing the checkpoint if an export needs more pages.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "metadata": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "exclude": {
+                          "default": [],
+                          "description": "Exclude these keys and their normalised aliases from records, indexes and trace correlation.",
+                          "items": {
+                            "minLength": 1,
+                            "pattern": "^[^,]+$",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "index": {
+                          "default": [],
+                          "description": "Copy low-cardinality keys to portkey_meta_ resource attributes. Configure stream labels in Loki separately.",
+                          "items": {
+                            "minLength": 1,
+                            "pattern": "^[^,]+$",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "limits": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "max_fields": {
+                              "default": 64,
+                              "description": "Maximum metadata keys per record. Explicit selections take priority.",
+                              "maximum": 96,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "max_total_size": {
+                              "default": "16384B",
+                              "description": "Maximum total size of added names and values per record, including indexed copies.",
+                              "oneOf": [
+                                {
+                                  "maximum": 49152,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                {
+                                  "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "max_value_size": {
+                              "default": "512B",
+                              "description": "Omit metadata values larger than this UTF-8 size.",
+                              "oneOf": [
+                                {
+                                  "maximum": 2048,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                {
+                                  "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "mode": {
+                          "default": "all",
+                          "description": "Collect eligible scalar metadata (all), only explicit selections (named), or none (off).",
+                          "enum": [
+                            "all",
+                            "named",
+                            "off"
+                          ],
+                          "type": "string"
+                        },
+                        "record": {
+                          "default": [],
+                          "description": "Keep these exact metadata keys as record attributes under their original names.",
+                          "items": {
+                            "minLength": 1,
+                            "pattern": "^[^,]+$",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "trace_id_field": {
+                          "description": "Take the trace UUID from one metadata key. Incompatible with the top-level trace_id_field.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "page_size": {
+                      "default": 50000,
+                      "description": "Records to request per export page.",
+                      "maximum": 50000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "requested_data": {
+                      "default": [
+                        "ai_model",
+                        "ai_org",
+                        "cost",
+                        "created_at",
+                        "id",
+                        "prompt_id",
+                        "prompt_slug",
+                        "prompt_version_id",
+                        "req_units",
+                        "res_units",
+                        "response_status_code",
+                        "response_time",
+                        "total_units",
+                        "trace_id"
+                      ],
+                      "description": "Top-level fields to request. The bridge separately checks which fields it can emit.",
+                      "items": {
+                        "minLength": 1,
+                        "pattern": "^[^,]+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "settle_delay": {
+                      "default": "10m",
+                      "description": "Exclude recent activity from exports. Must be shorter than window and max_backfill.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "trace_id_field": {
+                      "description": "Take the trace UUID from one top-level field. Incompatible with metadata.trace_id_field.",
+                      "type": "string"
+                    },
+                    "window": {
+                      "default": "1h",
+                      "description": "Time covered by one export.",
+                      "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "emit": {
+          "additionalProperties": false,
+          "properties": {
+            "self": {
+              "additionalProperties": false,
+              "properties": {
+                "metric_interval": {
+                  "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "type": "string"
+                },
+                "otlp": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allow_insecure": {
+                      "type": "boolean"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "A secret reference, such as ${TOKEN} or file:/run/secrets/token.",
+                      "pattern": "^(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|file:.+|)$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "otlp"
+              ],
+              "type": "object"
+            },
+            "telemetry": {
+              "additionalProperties": false,
+              "properties": {
+                "otlp": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allow_insecure": {
+                      "type": "boolean"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "A secret reference, such as ${TOKEN} or file:/run/secrets/token.",
+                      "pattern": "^(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|file:.+|)$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "otlp"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "fields": {
+          "additionalProperties": false,
+          "properties": {
+            "allow_label_keys": {
+              "description": "Additional content-free label keys allowed by the guard.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "ha": {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint": {
+              "enum": [
+                "configmap",
+                "file",
+                "dynamodb"
+              ],
+              "type": "string"
+            },
+            "coordinator": {
+              "enum": [
+                "lease",
+                "none",
+                "dynamodb"
+              ],
+              "type": "string"
+            },
+            "dynamodb": {
+              "additionalProperties": false,
+              "properties": {
+                "endpoint": {
+                  "type": "string"
+                },
+                "key_prefix": {
+                  "type": "string"
+                },
+                "lease_duration": {
+                  "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "type": "string"
+                },
+                "lock_name": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string"
+                },
+                "renew_deadline": {
+                  "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "type": "string"
+                },
+                "retry_period": {
+                  "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "type": "string"
+                },
+                "table": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "coordinator",
+            "checkpoint"
+          ],
+          "type": "object"
+        },
+        "identity": {
+          "additionalProperties": false,
+          "properties": {
+            "deployment_environment": {
+              "type": "string"
+            },
+            "service_namespace": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "service_namespace",
+            "deployment_environment"
+          ],
+          "type": "object"
+        },
+        "limits": {
+          "additionalProperties": false,
+          "properties": {
+            "max_catchup_per_tick": {
+              "default": 1,
+              "description": "Windows or pages per tick when catching up.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_dpm": {
+              "default": 1,
+              "description": "Maximum data points per series per minute.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_series_per_metric": {
+              "default": 10000,
+              "description": "Distinct label sets allowed for each metric.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_stream_label_keys": {
+              "default": 15,
+              "description": "Identity and indexed attributes together must fit the Loki budget.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "log": {
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "enum": [
+                "logfmt",
+                "json"
+              ],
+              "type": "string"
+            },
+            "level": {
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "queue": {
+          "additionalProperties": false,
+          "properties": {
+            "emit_workers": {
+              "default": 1,
+              "maximum": 1,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_batch_bytes": {
+              "default": "1MiB",
+              "description": "Split large batches before sending.",
+              "oneOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                  "type": "string"
+                }
+              ]
+            },
+            "max_batches": {
+              "default": 256,
+              "description": "Compatibility setting. Single-flight delivery buffers at most one batch.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "selfobs": {
+          "additionalProperties": false,
+          "properties": {
+            "profiling": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "mode": {
+                  "enum": [
+                    "pull",
+                    "push"
+                  ],
+                  "type": "string"
+                },
+                "pull": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "addr": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "push": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "A secret reference, such as ${TOKEN} or file:/run/secrets/token.",
+                      "pattern": "^(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|file:.+|)$",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "tracing": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "sources": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "analytics": {
+                "additionalProperties": false,
+                "properties": {
+                  "api_key_ids": {
+                    "default": [],
+                    "description": "Limit traffic to these application key IDs. Leave empty for all keys. Incompatible with api_key_use_cases.",
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[^,]+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "bootstrap_lookback": {
+                    "default": "50m",
+                    "description": "How far back to start without a checkpoint. Must fit within max_backfill.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "default": true,
+                    "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                    "type": "boolean"
+                  },
+                  "expected_workspace": {
+                    "description": "Require the API key to read exactly this workspace slug. Omit for tenant targets.",
+                    "type": "string"
+                  },
+                  "graphs": {
+                    "default": [
+                      "requests",
+                      "cost",
+                      "tokens",
+                      "latency",
+                      "errors"
+                    ],
+                    "description": "Workspace graphs to collect in one-minute buckets.",
+                    "items": {
+                      "enum": [
+                        "cost",
+                        "errors",
+                        "latency",
+                        "requests",
+                        "tokens",
+                        "users"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "interval": {
+                    "default": "1m",
+                    "description": "Time between polls, at least 10s.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "max_backfill": {
+                    "default": "1h30m",
+                    "description": "Oldest data to replay after an interruption. Match the destination's ingestion window.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "metric_prefix": {
+                    "default": "portkey_api",
+                    "description": "Prefix for metric names. Changing it starts a new checkpoint.",
+                    "type": "string"
+                  },
+                  "settle_delay": {
+                    "default": "10m",
+                    "description": "Wait this long after each bucket closes before emitting it.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "window": {
+                    "default": "50m",
+                    "description": "Time covered by each graph query, up to 55m to keep one-minute buckets.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "api_key_use_cases": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "api_key_ids": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "api_key_ids"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "auth_header": {
+                "default": "x-portkey-api-key",
+                "type": "string"
+              },
+              "base_url": {
+                "default": "https://api.portkey.ai/v1",
+                "type": "string"
+              },
+              "credentials": {
+                "description": "A secret reference, such as ${TOKEN} or file:/run/secrets/token.",
+                "pattern": "^(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|file:.+|)$",
+                "type": "string"
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "groups": {
+                "additionalProperties": false,
+                "properties": {
+                  "api_key_ids": {
+                    "default": [],
+                    "description": "Limit traffic to these application key IDs. Leave empty for all keys. Incompatible with api_key_use_cases.",
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[^,]+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "emit_cost": {
+                    "default": true,
+                    "description": "Emit cost in USD by model and selected metadata keys.",
+                    "type": "boolean"
+                  },
+                  "emit_prompts": {
+                    "default": true,
+                    "description": "Count requests by prompt slug. Prompt content stays excluded.",
+                    "type": "boolean"
+                  },
+                  "enabled": {
+                    "default": true,
+                    "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                    "type": "boolean"
+                  },
+                  "expected_workspace": {
+                    "description": "Require the API key to read exactly this workspace slug. Omit for tenant targets.",
+                    "type": "string"
+                  },
+                  "interval": {
+                    "default": "1m",
+                    "description": "Time between polls, at least 10s.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "max_groups": {
+                    "default": 10000,
+                    "description": "Maximum rows to read per dimension in one poll.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "metadata_keys": {
+                    "default": [],
+                    "description": "Group metrics by these exact low-cardinality metadata keys, independently of log selection.",
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[^,]+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "metric_prefix": {
+                    "default": "portkey_api",
+                    "description": "Prefix for metric names. Changing it starts a new checkpoint.",
+                    "type": "string"
+                  },
+                  "page_size": {
+                    "default": 1000,
+                    "description": "Dimension rows to fetch per page.",
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "settle_delay": {
+                    "default": "10m",
+                    "description": "Exclude recent activity from the snapshot. Must be shorter than window_span.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "window_span": {
+                    "default": "1h",
+                    "description": "How far back each snapshot starts.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "http": {
+                "additionalProperties": false,
+                "properties": {
+                  "allow_hosts": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "allow_private": {
+                    "type": "boolean"
+                  },
+                  "user_agent": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "logs_export": {
+                "additionalProperties": false,
+                "properties": {
+                  "chunk_max_records": {
+                    "default": 5000,
+                    "description": "Maximum records to emit in each chunk.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "download": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "allowed_hosts": {
+                        "description": "Required list of exact hostnames allowed for signed export downloads.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "timeout": {
+                        "default": "5m",
+                        "description": "Timeout for downloading an export page.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "enabled": {
+                    "default": true,
+                    "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                    "type": "boolean"
+                  },
+                  "extra_indexed_fields": {
+                    "default": [],
+                    "description": "Additional low-cardinality top-level fields to promote. Configure stream labels in Loki separately.",
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[^,]+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "extra_record_fields": {
+                    "default": [
+                      "cache_status"
+                    ],
+                    "description": "Additional top-level fields to request and keep as record attributes.",
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[^,]+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "interval": {
+                    "default": "1m",
+                    "description": "Time between polls, at least 10s.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "job_poll_timeout": {
+                    "default": "30m",
+                    "description": "How long to wait before cancelling and restarting a stalled export.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "max_backfill": {
+                    "default": "24h",
+                    "description": "Skip older logs when catching up. Keep within the destination's ingestion window.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "max_pages_per_window": {
+                    "default": 50,
+                    "description": "Stop without advancing the checkpoint if an export needs more pages.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "metadata": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "exclude": {
+                        "default": [],
+                        "description": "Exclude these keys and their normalised aliases from records, indexes and trace correlation.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "index": {
+                        "default": [],
+                        "description": "Copy low-cardinality keys to portkey_meta_ resource attributes. Configure stream labels in Loki separately.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "limits": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max_fields": {
+                            "default": 64,
+                            "description": "Maximum metadata keys per record. Explicit selections take priority.",
+                            "maximum": 96,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "max_total_size": {
+                            "default": "16384B",
+                            "description": "Maximum total size of added names and values per record, including indexed copies.",
+                            "oneOf": [
+                              {
+                                "maximum": 49152,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              {
+                                "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "max_value_size": {
+                            "default": "512B",
+                            "description": "Omit metadata values larger than this UTF-8 size.",
+                            "oneOf": [
+                              {
+                                "maximum": 2048,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              {
+                                "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "mode": {
+                        "default": "all",
+                        "description": "Collect eligible scalar metadata (all), only explicit selections (named), or none (off).",
+                        "enum": [
+                          "all",
+                          "named",
+                          "off"
+                        ],
+                        "type": "string"
+                      },
+                      "record": {
+                        "default": [],
+                        "description": "Keep these exact metadata keys as record attributes under their original names.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "trace_id_field": {
+                        "description": "Take the trace UUID from one metadata key. Incompatible with the top-level trace_id_field.",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "page_size": {
+                    "default": 50000,
+                    "description": "Records to request per export page.",
+                    "maximum": 50000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "requested_data": {
+                    "default": [
+                      "ai_model",
+                      "ai_org",
+                      "cost",
+                      "created_at",
+                      "id",
+                      "prompt_id",
+                      "prompt_slug",
+                      "prompt_version_id",
+                      "req_units",
+                      "res_units",
+                      "response_status_code",
+                      "response_time",
+                      "total_units",
+                      "trace_id"
+                    ],
+                    "description": "Top-level fields to request. The bridge separately checks which fields it can emit.",
+                    "items": {
+                      "minLength": 1,
+                      "pattern": "^[^,]+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "settle_delay": {
+                    "default": "10m",
+                    "description": "Exclude recent activity from exports. Must be shorter than window and max_backfill.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "trace_id_field": {
+                    "description": "Take the trace UUID from one top-level field. Incompatible with metadata.trace_id_field.",
+                    "type": "string"
+                  },
+                  "window": {
+                    "default": "1h",
+                    "description": "Time covered by one export.",
+                    "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "workspace_id": {
+                    "description": "Required workspace ID for a standalone export. Tenant exports use the target's workspace ID instead.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "rate_limit": {
+                "additionalProperties": false,
+                "properties": {
+                  "burst": {
+                    "default": 3,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "rps": {
+                    "default": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "source_instance": {
+                "description": "Checkpoint namespace. Defaults to the source map key.",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "portkey"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "credentials"
+            ],
+            "type": "object"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        "tenants": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "destinations": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "token_file": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "instance_id",
+                    "token_file"
+                  ],
+                  "type": "object"
+                },
+                "minProperties": 1,
+                "propertyNames": {
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              "identity": {
+                "additionalProperties": false,
+                "properties": {
+                  "deployment_environment": {
+                    "type": "string"
+                  },
+                  "service_namespace": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "service_namespace",
+                  "deployment_environment"
+                ],
+                "type": "object"
+              },
+              "portkey": {
+                "additionalProperties": false,
+                "properties": {
+                  "analytics": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "api_key_ids": {
+                        "description": "Limit traffic to these application key IDs. Leave empty for all keys. Incompatible with api_key_use_cases.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enabled": {
+                        "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "groups": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "api_key_ids": {
+                        "description": "Limit traffic to these application key IDs. Leave empty for all keys. Incompatible with api_key_use_cases.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "emit_cost": {
+                        "description": "Emit cost in USD by model and selected metadata keys.",
+                        "type": "boolean"
+                      },
+                      "emit_prompts": {
+                        "description": "Count requests by prompt slug. Prompt content stays excluded.",
+                        "type": "boolean"
+                      },
+                      "enabled": {
+                        "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                        "type": "boolean"
+                      },
+                      "max_groups": {
+                        "description": "Maximum rows to read per dimension in one poll.",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "metadata_keys": {
+                        "description": "Group metrics by these exact low-cardinality metadata keys, independently of log selection.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "page_size": {
+                        "description": "Dimension rows to fetch per page.",
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "settle_delay": {
+                        "description": "Exclude recent activity from the snapshot. Must be shorter than window_span.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      },
+                      "window_span": {
+                        "description": "How far back each snapshot starts.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "logs_export": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "chunk_max_records": {
+                        "description": "Maximum records to emit in each chunk.",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "download": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "allowed_hosts": {
+                            "description": "Required list of exact hostnames allowed for signed export downloads.",
+                            "items": {
+                              "minLength": 1,
+                              "pattern": "^[^,]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "timeout": {
+                            "description": "Timeout for downloading an export page.",
+                            "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "enabled": {
+                        "description": "Run this collection. Omit the block or set enabled to false to stop it.",
+                        "type": "boolean"
+                      },
+                      "extra_indexed_fields": {
+                        "description": "Additional low-cardinality top-level fields to promote. Configure stream labels in Loki separately.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "extra_record_fields": {
+                        "description": "Additional top-level fields to request and keep as record attributes.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "job_poll_timeout": {
+                        "description": "How long to wait before cancelling and restarting a stalled export.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      },
+                      "max_backfill": {
+                        "description": "Skip older logs when catching up. Keep within the destination's ingestion window.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      },
+                      "max_pages_per_window": {
+                        "description": "Stop without advancing the checkpoint if an export needs more pages.",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "metadata": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "exclude": {
+                            "description": "Exclude these keys and their normalised aliases from records, indexes and trace correlation.",
+                            "items": {
+                              "minLength": 1,
+                              "pattern": "^[^,]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "index": {
+                            "description": "Copy low-cardinality keys to portkey_meta_ resource attributes. Configure stream labels in Loki separately.",
+                            "items": {
+                              "minLength": 1,
+                              "pattern": "^[^,]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "limits": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "max_fields": {
+                                "description": "Maximum metadata keys per record. Explicit selections take priority.",
+                                "maximum": 96,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "max_total_size": {
+                                "description": "Maximum total size of added names and values per record, including indexed copies.",
+                                "oneOf": [
+                                  {
+                                    "maximum": 49152,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "max_value_size": {
+                                "description": "Omit metadata values larger than this UTF-8 size.",
+                                "oneOf": [
+                                  {
+                                    "maximum": 2048,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "mode": {
+                            "description": "Collect eligible scalar metadata (all), only explicit selections (named), or none (off).",
+                            "enum": [
+                              "all",
+                              "named",
+                              "off"
+                            ],
+                            "type": "string"
+                          },
+                          "record": {
+                            "description": "Keep these exact metadata keys as record attributes under their original names.",
+                            "items": {
+                              "minLength": 1,
+                              "pattern": "^[^,]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "trace_id_field": {
+                            "description": "Take the trace UUID from one metadata key. Incompatible with the top-level trace_id_field.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "page_size": {
+                        "description": "Records to request per export page.",
+                        "maximum": 50000,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "requested_data": {
+                        "description": "Top-level fields to request. The bridge separately checks which fields it can emit.",
+                        "items": {
+                          "minLength": 1,
+                          "pattern": "^[^,]+$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "settle_delay": {
+                        "description": "Exclude recent activity from exports. Must be shorter than window and max_backfill.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      },
+                      "trace_id_field": {
+                        "description": "Take the trace UUID from one top-level field. Incompatible with metadata.trace_id_field.",
+                        "type": "string"
+                      },
+                      "window": {
+                        "description": "Time covered by one export.",
+                        "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "targets": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "auth_header": {
+                      "default": "x-portkey-api-key",
+                      "type": "string"
+                    },
+                    "base_url": {
+                      "default": "https://api.portkey.ai/v1",
+                      "type": "string"
+                    },
+                    "credentials": {
+                      "description": "Bare file name in the tenant Secret.",
+                      "type": "string"
+                    },
+                    "destination": {
+                      "type": "string"
+                    },
+                    "http": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "allow_hosts": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "allow_private": {
+                          "type": "boolean"
+                        },
+                        "user_agent": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "identity": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "deployment_environment": {
+                          "type": "string"
+                        },
+                        "service_namespace": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "service_namespace",
+                        "deployment_environment"
+                      ],
+                      "type": "object"
+                    },
+                    "rate_limit": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "burst": {
+                          "default": 3,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rps": {
+                          "default": 1,
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": {
+                      "enum": [
+                        "portkey"
+                      ],
+                      "type": "string"
+                    },
+                    "workspace": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "credentials",
+                    "workspace",
+                    "destination"
+                  ],
+                  "type": "object"
+                },
+                "minProperties": 1,
+                "propertyNames": {
+                  "minLength": 1
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "identity",
+              "destinations",
+              "targets"
+            ],
+            "type": "object"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        "version": {
+          "default": 2,
+          "description": "Typed bridge configuration.",
+          "enum": [
+            2
+          ],
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "ha",
+        "emit"
+      ],
+      "title": "Bridge configuration v2",
+      "type": "object"
+    },
+    "version": {
+      "not": {
+        "enum": [
+          2
+        ]
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "configOverride": {
+        "enum": [
+          ""
+        ]
+      }
+    }
+  },
+  "title": "Bridge Helm values",
+  "type": "object"
+}

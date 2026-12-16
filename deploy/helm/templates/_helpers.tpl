@@ -26,19 +26,11 @@ digest or use a mirror/proxy.
 {{- end -}}
 
 {{/*
-Tenant ids, as a JSON list, from whichever config the ConfigMap renders: the parsed configOverride when
-set, else config.tenants. A configOverride that does not parse fails the render here, not at pod start.
+Tenant ids as a JSON list from the parsed config that the Deployment mounts.
 An id becomes a Secret name and a mount path, so it must match the tenant id rule of the config schema.
 */}}
 {{- define "genai-otel-bridge.tenantIDs" -}}
-{{- $tenants := .Values.config.tenants -}}
-{{- if .Values.configOverride -}}
-{{- $parsed := fromYaml .Values.configOverride -}}
-{{- if hasKey $parsed "Error" -}}
-{{- fail (printf "configOverride does not parse as a YAML map: %s" $parsed.Error) -}}
-{{- end -}}
-{{- $tenants = $parsed.tenants -}}
-{{- end -}}
+{{- $tenants := .tenants -}}
 {{- if not $tenants -}}
 {{- $tenants = dict -}}
 {{- end -}}
@@ -55,7 +47,15 @@ An id becomes a Secret name and a mount path, so it must match the tenant id rul
 
 {{/* This is the exact mounted file, not the CLI plan or the ConfigMap manifest. */}}
 {{- define "genai-otel-bridge.configBytes" -}}
+{{- if hasKey .Values "configV2" -}}
 {{- if .Values.configOverride -}}
+{{- fail "configV2 and configOverride cannot be used together" -}}
+{{- end -}}
+{{- if not (and (kindIs "map" .Values.configV2) (eq (toString .Values.configV2.version) "2")) -}}
+{{- fail "configV2 requires a complete configuration with version: 2" -}}
+{{- end -}}
+{{- printf "%s\n" (toYaml .Values.configV2) -}}
+{{- else if .Values.configOverride -}}
 {{- .Values.configOverride -}}
 {{- else if .Values.config.tenants -}}
 {{- /* Tenant shape: sources and emit.telemetry belong to the legacy shape and must be absent. */ -}}

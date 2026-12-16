@@ -155,8 +155,8 @@ sources:
           - errors
 
 # >>> BEGIN generated source examples — do not edit by hand; run `just gen` <<<
-# Example source(s) — NOT active. Copy under `config.sources`, set the secret(s), and
-# adjust per environment. Generated from each source package's ExampleSource().
+# Example source(s) — NOT active. Helm replaces the entire config.sources list.
+# Keep every source and loop you need. For complete Portkey values see deploy/helm/examples/.
 # sources:
 #   - type: portkey
 #     enabled: true
@@ -169,6 +169,21 @@ sources:
 #       rps: 1
 #       burst: 3
 #     loops:
+#       analytics:
+#         enabled: true
+#         cadence: 1m
+#         window: 50m
+#         bucket_settle: 10m
+#         bootstrap_lookback: 50m
+#         max_backfill: 1h30m
+#         metric_prefix: portkey_api
+#         graphs:
+#           - requests
+#           - cost
+#           - tokens
+#           - latency
+#           - errors
+#       # Keep this block for model metrics. Only configure api_key_use_cases to restrict collection to specific application keys.
 #       groups:
 #         enabled: true
 #         cadence: 1m
@@ -239,10 +254,6 @@ sources:
 #           window: 1h
 #           # logs_export: REQUIRED — Portkey workspace id
 #           workspace_id: <your-workspace-id>
-#     api_key_use_cases:
-#       - label: Data Gen
-#         api_key_ids:
-#           - <api-key-uuid>
 #   - type: langsmith
 #     enabled: true
 #     base_url: https://api.smith.langchain.com

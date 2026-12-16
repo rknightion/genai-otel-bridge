@@ -20,11 +20,11 @@ import (
 
 func TestValidateConfigCLI(t *testing.T) {
 	// Re-exec the test binary to exercise the real flags, output streams and os.Exit in main.
-	if args := flag.Args(); len(args) > 0 && args[0] == "-validate-config" {
+	if args := flag.Args(); len(args) > 0 && (args[0] == "-validate-config" || args[0] == "config") {
 		os.Args = append(os.Args[:1], args...)
 		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 		main()
-		t.Fatal("-validate-config returned without exiting")
+		t.Fatal("config command returned without exiting")
 	}
 
 	raw, err := os.ReadFile("../../internal/config/testdata/tenants.yaml")
@@ -129,14 +129,19 @@ func invokeValidateCLI(t *testing.T, path, body string) (stdout, stderr string, 
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return invokeBridgeCLI(t, filepath.Dir(path), "-validate-config", "-config", path)
+}
+
+func invokeBridgeCLI(t *testing.T, dir string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, self, "-test.run=^TestValidateConfigCLI$", "--", "-validate-config", "-config", path)
-	cmd.Dir = filepath.Dir(path)
+	cmd := exec.CommandContext(ctx, self, append([]string{"-test.run=^TestValidateConfigCLI$", "--"}, args...)...)
+	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "TENANT_FIXTURE_SELF_TOKEN=", "HOME="+cmd.Dir, "NO_PROXY=*")
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -145,7 +150,7 @@ func invokeValidateCLI(t *testing.T, path, body string) (stdout, stderr string, 
 		if errors.As(err, &exit) && ctx.Err() == nil {
 			return out.String(), errOut.String(), exit.ExitCode()
 		}
-		t.Fatalf("run -validate-config: %v (context: %v, stderr: %s)", err, ctx.Err(), errOut.String())
+		t.Fatalf("run CLI: %v (context: %v, stderr: %s)", err, ctx.Err(), errOut.String())
 	}
 	return out.String(), errOut.String(), 0
 }

@@ -1,5 +1,9 @@
 # Multi-tenancy
 
+For Portkey, see [typed tenant overrides](portkey-configuration.md#tenant-overrides)
+for the v2 document and an example with two isolated workspaces. The following YAML
+uses the unversioned format. Both formats use the same routing and workspace checks.
+
 One install can send each team's metrics and optional Portkey logs to its own Grafana Cloud stack.
 Each team (tenant) has its own credentials and identity. If you are
 [converting a legacy install](#converting-a-legacy-install), upgrade the image before changing the config.

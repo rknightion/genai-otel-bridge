@@ -5,6 +5,22 @@ description: Complete reference for every genai-otel-bridge config key, with typ
 
 # Configuration reference
 
+For [Portkey configuration v2](portkey-configuration.md), run `genai-otel-bridge config schema`
+for the complete editor schema. Use this mapping when reading the unversioned reference below.
+
+| Unversioned path | Version 2 equivalent |
+| --- | --- |
+| `sources[].loops.<name>` | `sources.<instance>.<name>` |
+| `auth.header`, `auth.value` | `auth_header`, `credentials` on a standalone source |
+| `cadence`, `bucket_settle`, `settings.settle` | `interval`, `settle_delay` |
+| `settings.metadata_keys` | `groups.metadata_keys` as a list |
+| `settings.signed_url_allow_hosts`, `settings.download_timeout` | `logs_export.download.allowed_hosts`, `logs_export.download.timeout` |
+| `settings.metadata_mode`, `settings.metadata_indexed_fields` | `logs_export.metadata.mode`, `logs_export.metadata.index` |
+| `governance.per_metric_cardinality_budget` | `limits.max_series_per_metric` |
+| `governance.allow_label_keys` | `fields.allow_label_keys` |
+| Other `governance` limits | Same keys under `limits` |
+| `defaults.portkey.loops`, `tenants.<id>.overrides.portkey.loops` | `defaults.portkey`, `tenants.<id>.portkey` |
+
 This page lists the configuration keys outside the vendor `settings` maps, with types, defaults, and a brief description. The per-loop `settings` keys are vendor-specific: see [Portkey](./portkey.md) and [LangSmith](./langsmith.md), and the complete generated example block in `deploy/helm/values.yaml`. The generated source of truth with inline comments is [`deploy/helm/values.yaml`](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/values.yaml). The Go struct definitions and validation rules are in [`internal/config/config.go`](https://github.com/rknightion/genai-otel-bridge/blob/main/internal/config/config.go).
 
 For a narrative walk-through, see [Configuration](./configuration.md).
@@ -124,7 +140,7 @@ Each entry in the `sources` list has:
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `enabled` | bool | `false` when omitted | Enable this loop. The generated chart default sets `true` on `analytics`; Portkey `logs_export` is off in every shipped example. |
+| `enabled` | bool | `false` when omitted | Enable this loop. The generated chart default sets `true` on `analytics`; the default chart leaves Portkey `logs_export` off. |
 | `cadence` | duration | `60s` | Poll interval (±10% jitter). Must be ≥ 10s. |
 | `window` | duration | `50m` | Time range queried per collect. Must be ≤ 55m (Portkey granularity clamp). |
 | `bucket_settle` | duration | `10m` | Age at which a bucket is considered final. |

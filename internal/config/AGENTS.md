@@ -2,6 +2,13 @@
 
 Config schema (`config.go`), `${ENV}` / `file:` secret substitution, validation and generators.
 
+## Versioned configuration
+
+- Use `app.LoadConfig` or `app.LoadConfigBytes` at service entry points. They translate version 2
+  before the existing loader resolves references. Keep vendor fields in the provider catalogue.
+- Run `just gen` after catalogue edits. Both `config.schema.json` and the Helm values schema
+  come from that catalogue. Keep migration offline and compare loaded settings as well as routing.
+
 ## Generated artifacts (never hand-edit)
 
 `just gen` renders `deploy/helm/values.yaml` (`config:` + commented source examples) and

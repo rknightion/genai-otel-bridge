@@ -286,7 +286,7 @@ _gen-go:
 [group('gen')]
 [no-exit-message]
 gen-check mode='locked': (_require-locked-python mode) _gen-go check-dashboard
-    @git diff --exit-code -- deploy/helm/values.yaml deploy/ecs/terraform/config.example.yaml docs/telemetry.md || { echo "generated files are stale — run 'just gen' and commit"; exit 1; }
+    @git diff --exit-code -- config.schema.json deploy/helm/values.schema.json deploy/helm/values.yaml deploy/ecs/terraform/config.example.yaml docs/telemetry.md || { echo "generated files are stale — run 'just gen' and commit"; exit 1; }
 
 # Check the generated dashboard byte for byte without overwriting the tracked manifest.
 [group('gen')]

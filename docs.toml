@@ -28,6 +28,7 @@ Home = "index.md"
     "getting-started.md",
     { Installation = "installation.md" },
     { Configuration = "configuration.md" },
+    { "Portkey configuration v2" = "portkey-configuration.md" },
 ]
 
 [[site.nav]]

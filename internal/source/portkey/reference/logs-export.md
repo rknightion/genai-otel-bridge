@@ -15,9 +15,9 @@ Check any returned workspace slug. If present, `filters.workspace_slug` must be 
 The verified object is authoritative. A conflicting workspace marker in a row rejects
 its whole uncommitted chunk. The six-day lookback also covers persisted window bounds.
 
-The loop is opt-in (#585): it is built only when its block sets `enabled: true`, and an omitted
-`enabled` means off. Every shipped example shows it off. Beyond the two settings, the API key must be
-allowed to export logs.
+In unversioned configuration, set `enabled: true` to build the loop. In
+[Portkey v2](../../../../docs/portkey-configuration.md), a `logs_export` block enables
+the loop unless you set `enabled: false`. The API key must be allowed to export logs.
 
 Minimal block:
 
@@ -32,13 +32,14 @@ loops.logs_export:
     settle: 10m
 ```
 
-## `requested_data` is not an egress filter
+## Export columns and output fields
 
-Portkey may include unrequested fields such as `metadata` and `portkeyHeaders`.
-The bridge applies its output allow-list to every row and rejects content and personal
-data fields in `requested_data`. A successful export can also omit `metadata` entirely.
-See [missing request metadata](../../../../docs/portkey.md#request-metadata) before
-troubleshooting log selection or indexing.
+The bridge adds `metadata` to the export request in `all` and `named` modes, even with
+a custom `requested_data` list. Manually listing `metadata` in the configuration fails
+validation. The bridge applies its output allow-list to every row, including any fields
+Portkey returns unsolicited. The raw object and `portkeyHeaders` never reach OTLP.
+See [missing request metadata](../../../../docs/troubleshooting.md#missing-portkey-metadata)
+if a successful export lacks a key.
 
 ## Field settings
 
@@ -47,9 +48,9 @@ troubleshooting log selection or indexing.
 - **`extra_indexed_fields`** (csv) routes a field into the INDEXED tier, is merged into
   `requested_data`, and is auto-allow-listed in the guard so a promotion cannot be silently dropped.
   A startup WARN flags the cardinality blast radius. GS1-gated to be queryable as `{label=...}`.
-- **`metadata_mode`** defaults to `all` on every enabled export. Select `named` to
-  limit collection to explicit record, trace and indexed keys, or `off` for no request metadata.
-  The top-level column list stays closed. Never add the raw blob to `requested_data`.
+- **`metadata_mode`** defaults to `all` on every enabled export. `named` retrieves
+  the full column and keeps only explicit record, trace and indexed keys. `off` omits
+  the column from requests and ignores it if returned.
 - **`metadata_record_fields`** retains bare names. Otherwise use `portkey_meta_` plus
   the normalised key. **`metadata_indexed_fields`** copies selected names into resource
   attributes. `IndexedKeys` feeds both the stream budget and the checkpoint fingerprint.

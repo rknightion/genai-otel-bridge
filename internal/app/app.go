@@ -466,14 +466,13 @@ func grayBackstopDenyKeys() []string {
 // DEFENCE-IN-DEPTH backstop to a source's own content strip — if a strip allow-list ever regresses, the
 // guard still blocks any emitted field whose key is named here (a denied key in either attr map drops
 // the WHOLE record — okLog). It is the FLOOR (source.AbsoluteNeverDenyKeys — message bodies + the two
-// Portkey-injected PII/config fields, never subtractable) PLUS the gray backstop tier MINUS the fields
+// raw Portkey metadata and configuration fields, never subtractable) PLUS the gray backstop tier MINUS the fields
 // any enabled loop explicitly opted into its record allow-list (so the guard does not silently eat an
 // opted-in record). The floor is added unconditionally, so opting in a body never weakens it.
 //
-// [logs_export, lane-F review HIGH] `metadata` + `portkeyHeaders` (in the floor) are the two fields the
-// Portkey PoC proved are injected into the export payload REGARDLESS of requested_data (PoC §3 — customer
-// PII: owner names, RITM ticket ids, data_classification; and gateway config). The strips drop them, but
-// they MUST also be on this list so the guard is a true independent second layer for the live leak.
+// [logs_export, lane-F review HIGH] Keep the raw `metadata` and `portkeyHeaders` objects on the
+// floor whether requested or returned unsolicited. The guard must independently reject both
+// even if a source stops stripping them.
 // dedupe returns xs with duplicate entries removed, preserving first-seen order. Used to union the
 // per-vendor label-key lists (`quantile` is emitted by both vendors) plus the operator opt-in.
 func dedupe(xs []string) []string {

@@ -47,9 +47,9 @@ Declare content-free label/indexed keys in `labels.go` `AllowedLabelKeys()`.
 - **Opt-in (#585):** keep disabled by default (`ExampleSource`, `values-eks.yaml`, `docs/portkey.md`).
 - Stateful cursor in `Watermark.Cursor` (`Window == 0`, at-least-once S3 re-download, per-step
   self-APM spans). Set `useCase` on `fieldPolicy` AFTER `with*` builders (builders return fresh structs).
-- `requested_data` cannot filter injected metadata. The top-level allow-list stays closed.
-  `logs_metadata.go` defaults to bounded `all` on enabled exports. `named` and `off` narrow
-  collection. Keep `Body` empty, record discovery, explicit index promotion and upstream
+- Request the `metadata` column for `all` (default) and `named` because exports can omit it.
+  In `off`, omit it and ignore unsolicited metadata. Reject manual `metadata` in `requested_data`.
+  Never emit the raw object. Keep `Body` empty, record discovery, explicit index promotion and upstream
   grouping independent. Keep `TestLogsExportContentLeakConformanceGate` green.
 - Require the analytics gate and a verified export job for tenant logs. Test missing identity,
   conflicting rows, stale cursors and range resumes. `TestCrossTenantLogExports` decodes

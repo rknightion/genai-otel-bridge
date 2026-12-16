@@ -107,9 +107,10 @@ stream labels. See [request metadata](./portkey.md#request-metadata) for field l
 !!! warning "Review request metadata before enabling logs or upgrading"
     Enabled exports default to `metadata_mode: all`. Eligible scalar fields can reach the tenant's
     logs as soon as a producer adds them. A string can contain sensitive data under an ordinary name.
-    Review a sample of keys and restrict producers to operational values. If unsure, use
-    `metadata_mode: named` for explicit fields or `metadata_mode: "off"` to omit request metadata.
-    Neither setting disables the export itself.
+    Review a sample of keys and restrict producers to operational values.
+    `metadata_mode: named` still requests the entire column and filters it locally.
+    To skip the column for one tenant, set `metadata_mode: "off"` on its log override.
+    This leaves operational logs and group queries enabled if configured.
 
 ## Adding, changing and removing a tenant
 

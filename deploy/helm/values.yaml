@@ -368,7 +368,7 @@ config:
 #           metadata_max_total_bytes: "16384"
 #           # Maximum UTF-8 bytes per metadata value (1 to 2048). Larger values are omitted.
 #           metadata_max_value_bytes: "512"
-#           # Enabled exports select eligible scalar metadata by default, including on upgrade. Check producers before using all. Use named for explicit keys only or off to omit request metadata.
+#           # Enabled exports request the metadata column by default, including on upgrade. Keep eligible scalars with all or explicit selections with named. Use off to omit the column and ignore unsolicited metadata.
 #           metadata_mode: all
 #           # Keep these exact metadata keys (CSV, e.g. correlation_id) as bare record attributes. Other selected keys use portkey_meta_<key>.
 #           metadata_record_fields: ""
@@ -376,7 +376,7 @@ config:
 #           metadata_trace_id_field: ""
 #           # page size per fetch (groups: dimension rows; logs_export: records per export page, server ceiling 50000)
 #           page_size: "50000"
-#           # logs_export: fields requested of Portkey export (NOT an egress filter — the client-side strip governs egress)
+#           # Operational fields to request. The bridge adds the metadata column separately for all and named modes.
 #           requested_data: ai_model,ai_org,cost,created_at,id,prompt_id,prompt_slug,prompt_version_id,req_units,res_units,response_status_code,response_time,total_units,trace_id
 #           # exclude the still-mutating recent tail from the query upper bound
 #           settle: 10m

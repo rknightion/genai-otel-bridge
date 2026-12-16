@@ -31,12 +31,10 @@ which is a decision that belongs to someone other than the monitoring stack.
 
 ## Design choices specific to this bridge
 
-**Content-free by construction, enforced as a release gate.** The bridge never requests prompt
-or response bodies, and an outbound field allow/deny-list governs every emitted field. That
-is not a convention or a config default: it is a three-layer model with a gate in the release
-process, described in [Content Governance](governance.md). The consequence worth naming is
-that this cannot leak prompt text even if a source API starts returning it — which is the
-property that makes it deployable in places the alternatives are not.
+**Content checks at release.** The bridge never requests prompt or response bodies.
+The [content checks](governance.md) block known body fields and raw metadata objects
+from the output. Keep free text out of producer metadata because an allowed string
+can still carry sensitive text.
 
 **Vendor-neutral output, per-vendor sources.** LLM gateways and evaluation platforms produce
 different shapes; the emitted telemetry does not. Cost, tokens, latency and errors land as

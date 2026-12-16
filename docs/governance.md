@@ -5,9 +5,9 @@ description: How genai-otel-bridge enforces content-free telemetry — field all
 
 # Content Governance
 
-The bridge never asks for prompts, completions or raw request metadata. Product logs have
-an empty body. Keep producer-supplied metadata operational. A name and size check cannot
-detect arbitrary private text inside a string.
+The bridge never asks for prompts or completions. Product logs have an empty body.
+Enabled Portkey exports request the metadata column by default. Keep producer-supplied
+metadata operational. A name and size check cannot detect private text inside a string.
 
 ---
 
@@ -34,9 +34,9 @@ model.Batch emitted via OTLP
 ### Layer 1 — source strip (per-source, default-deny)
 
 The source allow-lists top-level fields. On enabled Portkey exports, the bridge also
-selects first-level scalars from the injected `metadata` object. The raw object and
-`portkeyHeaders` stay blocked. See [selection and limits](./portkey.md#selection-and-limits)
-for the default behaviour on upgrade and the `named` and `off` modes.
+selects eligible first-level scalars from the `metadata` object. The raw object and
+`portkeyHeaders` stay blocked from output. See [request metadata](./portkey.md#request-metadata)
+for how each mode controls retrieval and local selection.
 
 Automatic selection skips known personal fields and the free-text keys `events`,
 `extra`, `serialized`, `manifest`, `s3_urls`, `error` and `name`. An operator may still

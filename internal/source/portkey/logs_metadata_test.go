@@ -15,6 +15,39 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
+// A custom operational projection must still fetch the metadata column in
+// both enabled modes. Even when the server supplies it unasked, off ignores it.
+func TestLogsMetadataExportProjection(t *testing.T) {
+	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+	for _, mode := range []string{"all", "named", "off"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFakeExport(t, 1, func(int) string {
+				return `{"id":"r1","metadata":{"feature":"search"}}` + "\n"
+			})
+			l := mkLogsLoop(t, logsCfg(f.srv, map[string]string{
+				"requested_data": "id", "extra_record_fields": "", "metadata_mode": mode,
+			}), now)
+			rows, _ := drive(t, l, model.Watermark{Time: now.Add(-time.Hour)}, 10)
+			requested := f.checkRequestedData(t, mode != "off")
+			want := []string{"id"}
+			if mode != "off" {
+				want = append(want, "metadata")
+			}
+			slices.Sort(requested)
+			if !slices.Equal(requested, want) {
+				t.Fatalf("requested_data = %v, want %v", requested, want)
+			}
+			attrs := map[string]string{"source": "portkey", "id": "r1"}
+			if mode == "all" {
+				attrs["portkey_meta_feature"] = "search"
+			}
+			if len(rows) != 1 || !maps.Equal(rows[0].RecordAttributes, attrs) || len(rows[0].IndexedAttributes) != 0 {
+				t.Fatalf("unexpected metadata selection: %+v", rows)
+			}
+		})
+	}
+}
+
 // Exercise a full export with no metadata settings. A producer-added key must
 // appear without changing the request, the labels or the metric series.
 func TestLogsMetadataAutomaticExport(t *testing.T) {
@@ -53,11 +86,11 @@ func TestLogsMetadataAutomaticExport(t *testing.T) {
 			t.Fatalf("missing metadata changed the base record: %+v", row)
 		}
 	}
-	var requested []string
-	if err := json.Unmarshal(f.createBodies[0]["requested_data"], &requested); err != nil {
-		t.Fatal(err)
+	requested := f.checkRequestedData(t, true)
+	if slices.Contains(l.IndexedKeys(), "metadata") {
+		t.Fatal("raw metadata column appeared in stream labels")
 	}
-	for _, key := range []string{"metadata", "feature", "portkey_meta_feature", "portkeyHeaders"} {
+	for _, key := range []string{"feature", "portkey_meta_feature", "portkeyHeaders"} {
 		if slices.Contains(requested, key) || slices.Contains(l.IndexedKeys(), key) {
 			t.Fatalf("automatic selector %q appeared in export request or stream labels", key)
 		}
@@ -124,8 +157,11 @@ func TestLogsMetadataModesAndFingerprint(t *testing.T) {
 			if (l.Key() != base.Key()) != promoted || slices.Contains(l.IndexedKeys(), "portkey_meta_team") != promoted {
 				t.Fatalf("checkpoint does not match effective promotion in %s: %v", mode, l.IndexedKeys())
 			}
-			if slices.Contains(l.requestedData, "team") || slices.Contains(l.requestedData, "metadata") {
-				t.Fatalf("metadata selectors appeared in the export request: %v", l.requestedData)
+			requested := f.checkRequestedData(t, mode != "off")
+			for _, key := range []string{"team", "error", "ref-id", "portkey_meta_team"} {
+				if slices.Contains(requested, key) {
+					t.Fatalf("metadata selector %q appeared in the export request: %v", key, requested)
+				}
 			}
 		})
 	}

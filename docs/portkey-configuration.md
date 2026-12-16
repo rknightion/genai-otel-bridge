@@ -107,14 +107,15 @@ scope. Use an explicit assertion or [tenant targets](#tenant-overrides) for isol
 
 ## Choose what each key does
 
-Log discovery and indexing depend on the fields Portkey includes in each export.
-If you see grouped metrics but no matching log fields, check
-[the exported metadata](portkey.md#request-metadata) first.
+Both `all` and `named` request the full [metadata column](portkey.md#request-metadata).
+The bridge filters the returned fields locally. Leave `metadata` out of
+`logs_export.requested_data` even if you customise the list of operational columns.
 
 | Goal | Setting inside a source or shared Portkey block | Effect |
 | --- | --- | --- |
 | Browse logs | `logs_export.metadata.mode: all` (default on an enabled export) | Eligible scalar keys become searchable structured metadata. Filter with LogQL after the stream selector. |
-| Limit capture | `logs_export.metadata.mode: named` and `metadata.record: [feature]` under the export | Keep only specified record, index and trace selections. Use `"off"` to skip the metadata object. |
+| Limit log output | `logs_export.metadata.mode: named` and `metadata.record: [feature]` under the export | Keep only specified record, index and trace selections. |
+| Skip request metadata | `logs_export.metadata.mode: "off"` | Omit the column from export requests and ignore it if returned. Operational logs continue. |
 | Index a field | `logs_export.metadata.index: [team]` | Also send `portkey_meta_team` on the resource. Configure [Loki promotion](portkey.md#grafana-staff-prerequisites) separately. |
 | Generate grouped metrics | `groups.metadata_keys: [feature]` | Ask Portkey for aggregates by feature. This works independently of log selection and indexing. |
 

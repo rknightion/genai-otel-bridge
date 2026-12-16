@@ -43,7 +43,8 @@ emitter; on-disk durable queue; data-sensitivity governance beyond data-minimisa
 - **FR8** Bounded queue; block (backpressure) on full; never drop.
 - **FR9** Emit self-metrics + self-logs via OTLP (optionally to a separate endpoint); expose
   `/healthz`+`/readyz`.
-- **FR10** Never request content fields from any source API.
+- **FR10** Never request content fields from any source API. Portkey log exports may
+  request the metadata column for local selection. Never emit the raw object or headers.
 
 ---
 
@@ -601,16 +602,16 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   `response_status_code` as new stream labels; keep `trace_id` as structured metadata (high-card);
   never promote `id`, `created_at`, cost/token values; drop raw `metadata`, `portkeyHeaders` and content fields. GS1 is a SHIP prerequisite (stream labels) for the logs loop, not a code-build
   blocker — the loop emits OTLP logs today; GS1 makes the indexed attrs queryable as Loki stream labels.
-  **Current metadata and tenancy contract.** The raw blobs stay blocked. The bridge
-  selects eligible scalar members of the injected `metadata` object, applies explicit
-  exclusions and byte budgets, and checks normalised names again in the guard.
+  **Current metadata and tenancy contract.** The bridge requests the `metadata` column
+  in `all` and `named` modes. In `off` mode it omits the column and ignores any object
+  returned. The bridge selects eligible scalars locally, applies exclusions and byte
+  budgets, and checks normalised names again in the guard. Raw objects stay out of OTLP.
   [Portkey settings](./portkey.md#request-metadata) distinguish searchable fields, optional
   indexed resources and separate upstream groups. The [tenant plan](./multi-tenancy.md)
   applies settings and enablement overrides to cloned defaults. Each log loop requires
   the target scope and job identity check before start, cancellation, empty completion and
   each new signed download. Tests cover resumed jobs and decoded records at separate receivers.
-  The earlier live probe established injection and lifecycle behaviour only. Verify the
-  job identity contract on the target edition before enabling tenant logs.
+  Verify the job identity contract on the target edition before enabling tenant logs.
 
 - **RP3 — Portkey `api_key_use_cases`: per-key use-case label (BUILT 2026-06-24).** Operators configure
   a source-level `api_key_use_cases` list mapping each use-case name to one or more Portkey api-key UUIDs.

@@ -7,10 +7,11 @@ description: Security model for genai-otel-bridge — SSRF guard, secret handlin
 
 ## Content-free design
 
-The bridge does not request prompts, completions, message bodies or the raw Portkey
-metadata object. An export may contain extra fields. A producer can put free text in
-any string, so review the metadata it supplies before rollout. Use
-[explicit selection or opt out](./portkey.md#selection-and-limits) where needed.
+The bridge does not request prompts, completions or message bodies. Portkey log
+exports request the entire metadata column in both `all` and `named` modes. Use
+[`"off"`](./portkey.md#request-metadata) to omit the column from requests and ignore
+unsolicited metadata. Review producer values before rollout. An allowed string can
+contain free text.
 
 1. **Source strip** filters top-level fields. For enabled Portkey exports, eligible
    scalar request metadata passes a separate set of name, type and byte checks.

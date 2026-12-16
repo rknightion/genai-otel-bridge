@@ -158,8 +158,34 @@ func jobIDFromPath(path, suffix string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(path, "/logs/exports/"), suffix)
 }
 
-// exportLine builds one valid content-free JSONL export record (with PII/config blobs injected, as the
-// live API does, so the strip is exercised end-to-end).
+// Check the most recent create request at the HTTP boundary. The metadata column
+// is controlled by the mode. Its members are selected locally.
+func (f *fakeExport) checkRequestedData(t *testing.T, wantMetadata bool) []string {
+	t.Helper()
+	if len(f.createBodies) == 0 {
+		t.Fatal("no create request captured")
+	}
+	var fields []string
+	if err := json.Unmarshal(f.createBodies[len(f.createBodies)-1]["requested_data"], &fields); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, field := range fields {
+		switch field {
+		case "metadata":
+			count++
+		case "prompt", "completion", "request", "response", "messages", "inputs", "outputs", "portkeyHeaders":
+			t.Fatalf("create requested_data named content field %q: %v", field, fields)
+		}
+	}
+	if count > 1 || (count == 1) != wantMetadata {
+		t.Fatalf("want metadata column present once = %t, got requested_data %v", wantMetadata, fields)
+	}
+	return fields
+}
+
+// exportLine builds a record with personal data and extra gateway fields to
+// exercise the output allow-list even if the server returns unrequested fields.
 func exportLine(i int, model string) string {
 	rec := map[string]any{
 		"id": "r" + strconv.Itoa(i), "trace_id": "t" + strconv.Itoa(i),
@@ -295,16 +321,7 @@ func TestLogsCollectHappyPathSinglePage(t *testing.T) {
 	if wm.Cursor != "" {
 		t.Fatalf("cursor must clear on window completion, got %q", wm.Cursor)
 	}
-	// Create request must never name a content field.
-	if len(f.createBodies) == 0 {
-		t.Fatal("no create request captured")
-	}
-	rd, _ := json.Marshal(f.createBodies[0]["requested_data"])
-	for _, banned := range []string{"prompt", "request", "response", "metadata", "portkeyHeaders"} {
-		if strings.Contains(string(rd), `"`+banned+`"`) {
-			t.Fatalf("create requested_data named content field %q: %s", banned, rd)
-		}
-	}
+	f.checkRequestedData(t, true)
 }
 
 // TestLogsCollectMultiPage: total exceeds one page → multiple sequential export jobs, all emitted, then

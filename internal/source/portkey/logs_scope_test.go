@@ -159,7 +159,29 @@ func TestScopedExportBindingAndFingerprint(t *testing.T) {
 	refuseStep(t, static, model.Watermark{})
 }
 
+func TestScopedExportWorkspaceSlugArray(t *testing.T) {
+	const draft = `{"id":"job-a","workspace_id":"id-a","filters":{"workspace_slug":["slug-a"]},"status":"draft"}`
+	const ready = `{"id":"job-a","workspace_id":"id-a","filters":{"workspace_slug":["slug-a"]},"status":"success"}`
+	cfg := scopedLogsConfig(t,
+		exportExchange{createJob, newJob}, exportExchange{jobDetail, draft}, exportExchange{startJob, "{}"},
+		exportExchange{jobDetail, ready}, exportExchange{jobDetail, ready},
+		exportExchange{mintURL, `{"signed_url":"http://signed.example/object/a"}`},
+		exportExchange{"GET /object/a", `{"id":"first"}` + "\n" + `{"id":"last"}`})
+	now := time.Unix(1800000000, 0).UTC()
+	l := mkLogsLoop(t, cfg, now)
+	wm := model.Watermark{Time: now.Add(-time.Hour)}
+	for range 3 {
+		wm = exportStep(t, l, wm).Watermark
+	}
+	done := exportStep(t, l, wm)
+	if len(done.Logs) != 2 || done.Logs[0].RecordAttributes["id"] != "first" || done.Logs[1].RecordAttributes["id"] != "last" ||
+		!done.Watermark.Time.Equal(now.Add(-10*time.Minute)) || done.Watermark.Cursor != "" {
+		t.Fatalf("expected both rows and a completed window, got %+v", done)
+	}
+}
+
 func TestScopedExportDraftVerification(t *testing.T) {
+	const filter = `{"id":"job-a","workspace_id":"id-a","filters":{"workspace_slug":`
 	for name, detail := range map[string]string{
 		"missing_job":         `{"workspace_id":"id-a"}`,
 		"wrong_job":           `{"id":"foreign","workspace_id":"id-a"}`,
@@ -169,6 +191,21 @@ func TestScopedExportDraftVerification(t *testing.T) {
 		"wrong_slug":          `{"id":"job-a","workspace_id":"id-a","workspace_slug":"foreign"}`,
 		"wrong_filter_slug":   `{"id":"job-a","workspace_id":"id-a","workspace_slug":"slug-a","filters":{"workspace_slug":"foreign"}}`,
 		"null_slug":           `{"id":"job-a","workspace_id":"id-a","workspace_slug":null}`,
+		"array_job":           `{"id":["job-a"],"workspace_id":"id-a"}`,
+		"array_workspace":     `{"id":"job-a","workspace_id":["id-a"]}`,
+		"array_slug":          `{"id":"job-a","workspace_id":"id-a","workspace_slug":["slug-a"]}`,
+		"array_filter_id":     `{"id":"job-a","workspace_id":"id-a","filters":{"workspace_id":["id-a"]}}`,
+		"wrong_filter_id":     filter + `["slug-a"],"workspace_id":"foreign"}}`,
+		"empty_filter":        filter + `[]}}`,
+		"empty_filter_slug":   filter + `[""]}}`,
+		"foreign_filter":      filter + `["foreign"]}}`,
+		"mixed_filter":        filter + `["slug-a","foreign"]}}`,
+		"repeated_slug":       filter + `["slug-a","slug-a"]}}`,
+		"numeric_filter":      filter + `[42]}}`,
+		"nested_filter":       filter + `[["slug-a"]]}}`,
+		"null_filter":         filter + `null}}`,
+		"null_filter_slug":    filter + `[null]}}`,
+		"duplicate_filter":    filter + `"slug-a","workspace_slug":["slug-a"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := scopedLogsConfig(t, exportExchange{createJob, newJob}, exportExchange{jobDetail, detail}, exportExchange{jobDetail, detail})
@@ -285,10 +322,12 @@ func TestScopedExportResumeRechecksJobAndRefreshesURL(t *testing.T) {
 
 func TestScopedExportConflictRejectsWholeLateChunk(t *testing.T) {
 	for name, conflict := range map[string]string{
-		"id":        `{"workspace_id":"foreign","metadata":{"workspace_id":"id-a"}}`,
-		"slug":      `{"workspace_slug":"foreign"}`,
-		"null":      `{"workspace_id":null}`,
-		"duplicate": `{"workspace_id":"foreign","workspace_id":"id-a"}`,
+		"id":         `{"workspace_id":"foreign","metadata":{"workspace_id":"id-a"}}`,
+		"slug":       `{"workspace_slug":"foreign"}`,
+		"array_id":   `{"workspace_id":["id-a"]}`,
+		"array_slug": `{"workspace_slug":["slug-a"]}`,
+		"null":       `{"workspace_id":null}`,
+		"duplicate":  `{"workspace_id":"foreign","workspace_id":"id-a"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			first := `{"id":"one"}` + "\n" + `{"id":"two"}` + "\n"

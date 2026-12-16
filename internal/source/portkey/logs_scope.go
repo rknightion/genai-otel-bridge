@@ -74,6 +74,21 @@ func (f *identityField) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Only filters.workspace_slug can be a list. Unwrap exactly one value and
+// keep the same non-empty string and duplicate checks as other identities.
+type filterSlug struct{ identityField }
+
+func (s *filterSlug) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '[' {
+		var values []json.RawMessage
+		if json.Unmarshal(b, &values) != nil || len(values) != 1 {
+			return fmt.Errorf("portkey logs_export: expected a single workspace slug in filter")
+		}
+		b = values[0]
+	}
+	return s.identityField.UnmarshalJSON(b)
+}
+
 type exportWorkspace struct {
 	ID   identityField `json:"workspace_id"`
 	Slug identityField `json:"workspace_slug"`
@@ -88,14 +103,18 @@ func (w exportWorkspace) matches(scope config.ScopeConfig) bool {
 func (l *logsExportLoop) pollScopedExport(ctx context.Context, path, jobID string) (string, error) {
 	var detail struct {
 		exportWorkspace
-		JobID   identityField   `json:"id"`
-		Status  string          `json:"status"`
-		Filters exportWorkspace `json:"filters"`
+		JobID   identityField `json:"id"`
+		Status  string        `json:"status"`
+		Filters struct {
+			ID   identityField `json:"workspace_id"`
+			Slug filterSlug    `json:"workspace_slug"`
+		} `json:"filters"`
 	}
 	if err := l.lifecycle(ctx, http.MethodGet, path, nil, &detail); err != nil {
 		return "", err
 	}
-	if jobID == "" || string(detail.JobID) != jobID || detail.ID == "" || !detail.matches(l.scope) || !detail.Filters.matches(l.scope) {
+	filters := exportWorkspace{ID: detail.Filters.ID, Slug: detail.Filters.Slug.identityField}
+	if jobID == "" || string(detail.JobID) != jobID || detail.ID == "" || !detail.matches(l.scope) || !filters.matches(l.scope) {
 		return "", fmt.Errorf("portkey logs_export: missing or conflicting job or workspace identity")
 	}
 	return detail.Status, nil

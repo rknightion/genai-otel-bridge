@@ -196,7 +196,9 @@ Rules the loader and the config check enforce:
 - Use `https://` for destinations. Only loopback development endpoints may use plain text.
 - No two tenants share a stack, scope name or scope ID. The ownership check ignores case.
   Preserve the exact workspace values for requests and job checks. Control characters and
-  surrounding whitespace are invalid.
+  surrounding whitespace are invalid. Before upgrading, remove surrounding whitespace and
+  resolve scope names or IDs shared across tenants with different capitalisation. The config
+  check rejects them, so the new version cannot start until they are corrected.
 - Two targets of one tenant that share a stack must differ in identity.
 - Omit `settings.expected_workspace` from every Portkey loop and `settings.workspace_id` from
   `logs_export`. The target supplies both. Tenant log loops must bind exports to the target's scope.

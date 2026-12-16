@@ -124,6 +124,11 @@ not prompt text. It is content-free.
     `governance.per_metric_cardinality_budget` is the primary guard. Leave `metadata_keys`
     empty (the default) unless you have low-cardinality metadata keys to segment on.
 
+Before upgrading, check `metadata_keys` for duplicate, wildcard or hard-denied names.
+Remove them or use distinct, exact permitted names. The groups loop rejects the
+configuration otherwise. Unknown `metadata_*` settings are also rejected by the
+groups and logs export loops; correct or remove them before upgrading.
+
 ### Workspace scope guardrail
 
 Set `settings.expected_workspace` to your workspace slug to prevent a too-broad API key
@@ -161,6 +166,7 @@ Existing installations that only poll analytics or groups continue to do so.
     `settings.metadata_mode: "named"` before upgrading. Use `"off"` to disable all request
     metadata including metadata trace mapping and promotion. Remove wildcard selectors,
     duplicate names and output name collisions before validating the new configuration.
+    The new configuration is rejected if these remain.
     Keep arbitrary text, personal data and credentials out of producer metadata.
 
 ### What each log record contains

@@ -17,7 +17,7 @@ k3s_image := env('K3S_IMAGE', 'rancher/k3s:v1.37.4-k3s1')
 # renovate: datasource=github-releases depName=google/go-licenses versioning=semver
 go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 # renovate: datasource=github-releases depName=anchore/syft versioning=semver
-syft_version := env('SYFT_VERSION', 'v1.57.2')
+syft_version := env('SYFT_VERSION', 'v1.58.0')
 # renovate: datasource=github-releases depName=betterleaks/betterleaks versioning=semver extractVersion=^v(?<version>.*)$
 betterleaks_version := env('BETTERLEAKS_VERSION', '2.0.3')
 

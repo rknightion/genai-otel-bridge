@@ -48,8 +48,9 @@ a pre-dial hostname resolution check (`checkDest`) that resolves every IP before
 transport. The guard fails closed on DNS resolution failure.
 
 The Portkey `logs_export` loop adds a second layer for signed-URL downloads: the download
-URL is validated against `settings.signed_url_allow_hosts` with an exact host match before
-any fetch, independent of the dialer guard.
+URL is validated against `logs_export.download.allowed_hosts` in [Portkey v2](portkey-configuration.md)
+or `settings.signed_url_allow_hosts` in unversioned configuration, with an exact host match
+before any fetch, independent of the dialer guard.
 
 ### Accepted residual when using an HTTP proxy
 
@@ -130,8 +131,7 @@ The Helm chart deploys a default-deny NetworkPolicy. Egress is whitelisted for:
 - Source APIs (port 443, configurable CIDR)
 
 Source egress must also cover signed-URL object downloads. In particular, Portkey
-`logs_export` downloads from an S3 hostname distinct from its control-plane API, validated
-against `sources[].settings.signed_url_allow_hosts`. When tightening
+`logs_export` downloads from an S3 hostname distinct from its control-plane API. When tightening
 `networkPolicy.sourceEgressCIDR`, configure `networkPolicy.exportEgressCIDR` for the export
 destination as well, or provide equivalent destination-aware egress rules covering both
 hosts. Leaving `exportEgressCIDR` empty makes downloads depend on the source egress rule;

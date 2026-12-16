@@ -88,7 +88,7 @@ These fields **cannot** be released by `extra_record_fields` opt-ins. Attempting
 opt in a floor field is rejected at config load time with an error.
 
 Beyond the floor, a configurable gray tier is on the denylist by default but can be
-released per deployment via `settings.extra_record_fields` for specific loops.
+released per deployment via `extra_record_fields` for specific loops. See [Opt-in fields](#opt-in-fields).
 
 ### Layer 3 — content-leak conformance gate
 
@@ -132,8 +132,9 @@ new label-value combinations are being created at a sustained rate — see
 ## Opt-in fields
 
 Some operational fields are not emitted by default but are safe to opt in. Use
-`settings.extra_record_fields` on the relevant loop to add them to the strip's record
-allow-list.
+`logs_export.extra_record_fields` in [Portkey v2](portkey-configuration.md), or
+`settings.extra_record_fields` on the relevant loop in unversioned configuration, to add
+them to the strip's record allow-list.
 
 **Portkey examples (safe to opt in):** `request_id`, `trace_id` (top-level field),
 `response_latency`.

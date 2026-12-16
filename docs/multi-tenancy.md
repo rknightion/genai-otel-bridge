@@ -341,10 +341,12 @@ Converting a running legacy install to the tenant shape is a migration, not an u
 two steps:
 
 1. Review enabled exports before upgrading. To keep only explicitly selected request metadata, set
-   `metadata_mode: named` on the log loop in the config for the new image. Upgrade the image
-   while keeping the legacy shape.
-2. Change the config to the tenant shape. Remove `settings.expected_workspace` and
-   `settings.workspace_id` and set each target's `scope`. Roll again.
+   `logs_export.metadata.mode: named` in v2 or `metadata_mode: named` on the unversioned log loop
+   in the config for the new image. Upgrade the image while keeping the standalone shape.
+2. Change the config to the tenant shape. For unversioned configuration, remove
+   `settings.expected_workspace` and `settings.workspace_id` and set each target's `scope`.
+   For v2, omit `expected_workspace` and `logs_export.workspace_id` and set each target's
+   `workspace`. Roll again.
 
 Do not skip step one: verify the new binary on the current shape before changing the config and
 checkpoint keys. The second step starts new checkpoints as for [renames](#renames). Analytics

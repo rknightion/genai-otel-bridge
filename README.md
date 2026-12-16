@@ -17,9 +17,14 @@ log records, and pushes them via OTLP/HTTP. It is designed to sit on the critica
 observability path for production workloads: it is highly-available (leader-elected,
 single-emit), self-observing, and resilient to downstream slowness.
 
-**Content-free by design:** `genai-otel-bridge` never requests prompt/response bodies. An outbound field
-allow/deny-list governs every emitted field, enforced as a release gate — operational telemetry
-(latency/tokens/cost/errors) only, never inference content.
+The bridge never requests prompt or response bodies. It filters top-level fields and checks
+derived metadata names again before emission. Producers must keep request metadata operational.
+
+**Portkey upgrade.** Enabled log exports now include eligible scalar request metadata by
+default. Use `metadata_mode: "named"` to retain explicit selection or `"off"` to opt out.
+[Log searches, indexed labels and group metrics](./docs/portkey.md#request-metadata) are
+independent. Each [tenant](./docs/multi-tenancy.md) can override shared settings. Tenant log
+exports verify the workspace on the export job before downloading it.
 
 ## Quickstart
 

@@ -20,8 +20,7 @@ decision ledger — see the repo docs:
 
 genai-otel-bridge is a **generic, vendor-neutral** service that polls AI-platform APIs
 (LLM gateways, eval platforms) and emits **operational telemetry** — metrics and logs — to
-any OTLP endpoint. It is content-free by design: it never requests or emits prompt/response
-bodies.
+any OTLP endpoint. It never requests prompt or response bodies.
 
 It exists because operationally important signals for LLM applications — gateway cost,
 tokens, latency, errors, and eval scores — live inside managed products (Portkey, LangSmith)
@@ -120,10 +119,10 @@ failover is a Mimir no-op (same `(series, timestamp, value)`) and a Loki dedup (
 log line). This is engineered: it depends on settle margins, deterministic encoding, and
 monotonic checkpointing working together.
 
-**Data minimisation is the first control, not the whole boundary.** The tool never requests
-content, so content cannot leak via the request path. But the outbound field allow/deny-list
-and the conformance gate tests are the actual content boundary — see
-[Content Governance](./governance.md).
+The bridge minimises requests and checks output fields independently. An enabled
+Portkey export can also carry [scalar request metadata](./portkey.md#request-metadata).
+Producers control its contents. The guard checks normalised keys again and restricts
+indexed metadata to the declaring loop. See [Content Governance](./governance.md).
 
 ---
 

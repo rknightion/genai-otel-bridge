@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/rknightion/genai-otel-bridge/internal/config"
 	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
@@ -36,6 +37,7 @@ const (
 // not-yet-complete window's progress and only clears back to idle when the whole window is emitted.
 type exportCursor struct {
 	Phase          string `json:"phase"`
+	Binding        string `json:"binding,omitempty"` // scoped checkpoint fingerprint, checked again on resume
 	JobID          string `json:"job_id,omitempty"`
 	WinMin         string `json:"win_min,omitempty"`          // RFC3339 — the window THIS job set covers
 	WinMax         string `json:"win_max,omitempty"`          // RFC3339
@@ -90,6 +92,8 @@ type logsExportLoop struct {
 	dlClient                  *httpx.Client // signed-URL object download (AllowHosts = signedURLAllowHosts)
 	sourceInstance            string
 	workspaceID               string
+	scope                     config.ScopeConfig
+	workspaceFromScope        bool
 	cadence                   time.Duration
 	window, settle            time.Duration
 	maxBackfill               time.Duration
@@ -111,6 +115,7 @@ type logsExportLoop struct {
 	// flapping export is visible in metrics, not just logs — distinct from window_lag (the "stuck" symptom).
 	// nil ⇒ log only.
 	onDataIncomplete func(loop, instance string, reason source.IncompleteReason)
+	onMetadata       func(loop, source string, stats source.MetadataStats)
 	onAuthError      func(loop, source string) // followup §9: 401/403 on a lifecycle call → own alertable signal
 	// onCapability, if set, receives the schema-changed state when the create response loses id/total.
 	onCapability func(loop, instance, graph string, state source.CapabilityState)
@@ -177,7 +182,7 @@ func (l *logsExportLoop) SeriesNames() []string { return nil }
 
 // IndexedKeys returns the full set of record fields this loop promotes to LogRecord.IndexedAttributes
 // (OTLP resource attrs → Loki stream labels via GS1): the base content-free allow-list ∪
-// settings.extra_indexed_fields (already merged into l.policy.indexed at construction). Sorted, for a
+// settings.extra_indexed_fields and explicitly promoted metadata keys. Sorted, for a
 // deterministic Loki-budget error message and Key fingerprint. Satisfies source.IndexedKeyDeclarer — the
 // composition root budgets these against the Loki max_label_names_per_series limit.
 func (l *logsExportLoop) IndexedKeys() []string {
@@ -185,6 +190,7 @@ func (l *logsExportLoop) IndexedKeys() []string {
 	for k := range l.policy.indexed {
 		idx = append(idx, k)
 	}
+	idx = append(idx, l.policy.promotedKeys()...)
 	sort.Strings(idx)
 	return idx
 }
@@ -197,10 +203,16 @@ func (l *logsExportLoop) IndexedKeys() []string {
 // distinct per-cursor watermark — ownership-safe because the loop declares an EMPTY series set (no
 // duplicate-series risk). The legacy unlabelled path (useCase=="") leaves naming=="logs_export" (unchanged key).
 func (l *logsExportLoop) Key() model.CheckpointKey {
+	naming := l.naming()
+	if l.workspaceFromScope {
+		// Keep the legacy key and self-metric labels stable. Scope and endpoint
+		// changes must never resume the previous target's in-flight export.
+		naming += fmt.Sprintf(",endpoint=%q,workspace=%q,id=%q", l.baseURL, l.scope.Name, l.scope.ID)
+	}
 	return model.CheckpointKey{
 		SourceInstance:    l.sourceInstance,
 		Loop:              "logs_export",
-		OutputFingerprint: model.Fingerprint(l.IndexedKeys(), l.naming()),
+		OutputFingerprint: model.Fingerprint(l.IndexedKeys(), naming),
 	}
 }
 
@@ -226,6 +238,20 @@ func (l *logsExportLoop) MetricsLoopName() string { return l.naming() }
 func (l *logsExportLoop) Collect(ctx context.Context, since model.Watermark) (model.Batch, error) {
 	now := l.now()
 	cur := decodeCursor(since.Cursor)
+	if l.scope != (config.ScopeConfig{}) {
+		expired, err := l.scopedResume(cur, now)
+		if err != nil {
+			return model.Batch{}, err
+		}
+		if expired {
+			// The next idle step counts the skipped span at the backfill floor.
+			// A first window has no committed frontier to trigger that check.
+			if since.Time.IsZero() {
+				l.backfillSkipped()
+			}
+			return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
+		}
+	}
 	ctx, span := l.startLifecycleStep(ctx, cur)
 	var batch model.Batch
 	var err error
@@ -315,7 +341,7 @@ func (c exportCursor) lifecycleSpanContext() (trace.SpanContext, bool) {
 // stepIdle starts a new window. It computes [winMin, winMax] (winMax clamped to the settled cutoff
 // now-settle), and if nothing has settled yet returns an empty batch with no advance. Otherwise it
 // CREATES the page-0 export (learning total_records ⇒ pages) and moves to `created`. An empty window
-// (total 0) advances the frontier cleanly to winMax. A window whose page count exceeds
+// (total 0) advances to winMax after identity verification for a scoped job. A window whose page count exceeds
 // max_pages_per_window is a mis-sized window: error loudly (no silent tail-drop) so the operator shrinks
 // `window`. Time is unchanged on the created transition (the window isn't done yet).
 func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, now time.Time) (model.Batch, error) {
@@ -326,7 +352,7 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 	// otherwise count it.
 	skippedBackfill := false
 	if raw := since.Time; !raw.IsZero() {
-		if floor := now.Add(-l.maxBackfill); raw.Before(floor) {
+		if floor := l.backfillFloor(now); raw.Before(floor) {
 			skippedBackfill = true
 			slog.Warn("portkey logs_export: watermark older than max_backfill — skipping the unstorable span",
 				"from", raw.UTC().Format(time.RFC3339), "floor", floor.UTC().Format(time.RFC3339), "source", l.sourceInstance)
@@ -346,8 +372,11 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 	if err != nil {
 		return model.Batch{}, err
 	}
-	pages := (total + l.pageSize - 1) / l.pageSize
-	if total <= 0 || pages == 0 {
+	pages := total / l.pageSize
+	if total%l.pageSize != 0 {
+		pages++
+	}
+	if total == 0 && !l.workspaceFromScope {
 		// Empty settled window: nothing to emit — advance the frontier to winMax, back to idle.
 		return model.Batch{Key: l.Key(), Watermark: model.Watermark{Time: winMax}}, nil
 	}
@@ -389,7 +418,7 @@ func (l *logsExportLoop) windowBoundsFor(sinceTime, now time.Time) (winMin, winM
 	if winMin.IsZero() {
 		winMin = now.Add(-l.window)
 	}
-	if floor := now.Add(-l.maxBackfill); winMin.Before(floor) {
+	if floor := l.backfillFloor(now); winMin.Before(floor) {
 		winMin = floor
 	}
 	winMax = winMin.Add(l.window)
@@ -431,6 +460,20 @@ func (l *logsExportLoop) stepCreated(ctx context.Context, since model.Watermark,
 		cur.JobID = jobID
 		return model.Batch{Key: l.Key(), Watermark: l.advanceCursor(since.Time, cur)}, nil
 	}
+	if l.workspaceFromScope {
+		// The preceding tick saved the candidate even for a zero total. On
+		// missing proof, retry this same draft without starting or replacing it.
+		if _, err := l.pollExport(ctx, cur.JobID); err != nil {
+			if isLostJob(err) {
+				return l.restartLostJob(since, cur), nil
+			}
+			return model.Batch{}, err
+		}
+		if cur.TotalRecords == 0 && cur.Pages == 0 {
+			_, end, _ := cur.windowBounds() // validated by scopedResume
+			return model.Batch{Key: l.Key(), Watermark: model.Watermark{Time: end}}, nil
+		}
+	}
 	if err := l.startExport(ctx, cur.JobID); err != nil {
 		// A /start error may be a LOST ACK rather than a no-op: Portkey can queue the job server-side while
 		// the response fails (timeout / transient 5xx). Blindly re-issuing /start then hits 400 AB01 forever
@@ -461,7 +504,12 @@ func (l *logsExportLoop) stepPolling(ctx context.Context, since model.Watermark,
 		if isLostJob(err) {
 			return l.restartLostJob(since, cur), nil
 		}
-		// A poll that keeps failing must still be bounded by job_poll_timeout, or a persistent 5xx would
+		// A scoped cancellation needs fresh proof too. Preserve the candidate
+		// on an unverifiable poll, even after timeout, until it can be checked.
+		if l.workspaceFromScope {
+			return model.Batch{}, err
+		}
+		// A legacy poll that keeps failing must still be bounded by job_poll_timeout, or a persistent 5xx would
 		// retry for ever with no export_stuck count. Before the deadline the error is returned as before.
 		if deadline, ok := parseCursorTime(cur.PollDeadline); ok && now.After(deadline) {
 			return l.abandonStuckJob(ctx, since, cur), nil
@@ -561,6 +609,9 @@ func (l *logsExportLoop) abandonStuckJob(ctx context.Context, since model.Waterm
 // advanceCursor builds a watermark that keeps Time fixed (the window isn't done) and carries the new
 // cursor. The same-Time/cursor-change relaxation in checkpoint.CheckMonotonic makes it persist.
 func (l *logsExportLoop) advanceCursor(t time.Time, c exportCursor) model.Watermark {
+	if l.workspaceFromScope {
+		c.Binding = l.Key().OutputFingerprint
+	}
 	return model.Watermark{Time: t, Cursor: c.encode()}
 }
 

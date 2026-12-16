@@ -67,6 +67,37 @@ type IndexedKeyDeclarer interface {
 	IndexedKeys() []string
 }
 
+// ScopedLogLoop binds the export job to the configured scope independently of
+// the source's analytics check. A tenant pipeline refuses other log loops.
+type ScopedLogLoop interface {
+	BindsLogScope(scope config.ScopeConfig) bool
+}
+
+// MetadataDeclarer reserves a namespace for derived record and resource keys.
+// Only explicitly declared indexed keys in this namespace may label streams.
+type MetadataDeclarer interface {
+	IndexedKeyDeclarer
+	MetadataPrefix() string
+}
+
+// MetadataStats describes one selection pass. Omission reasons are fixed by the
+// source. Keys and values from the input must never be used as reasons.
+type MetadataStats struct {
+	SelectedBytes int
+	Omitted       map[string]int
+}
+
+// Omit counts one field, allocating only for chunks with omissions.
+func (s *MetadataStats) Omit(reason string) {
+	if s == nil {
+		return
+	}
+	if s.Omitted == nil {
+		s.Omitted = make(map[string]int)
+	}
+	s.Omitted[reason]++
+}
+
 // MetricsLoopNamer is an OPTIONAL capability (not part of the frozen Loop): a loop whose instances share
 // one Key().Loop (a fan-out, such as one logs_export instance per api_key_use_case) returns a distinct,
 // configuration-derived name for the self-metrics `loop` label, so each instance keeps its own series.
@@ -79,6 +110,8 @@ type MetricsLoopNamer interface {
 // Deps carries composition-root dependencies that are NOT config data — cross-cutting hooks a source
 // needs but can't get from YAML. The zero value is a no-op (nil hooks), so tests can pass Deps{}.
 type Deps struct {
+	// OnMetadata counts work done before delivery. Replayed chunks count again.
+	OnMetadata func(loop, source string, stats MetadataStats)
 	// UpstreamObserver, if set, is wired into the source's httpx client to record the self-obs
 	// upstream-request histogram. nil ⇒ no instrumentation.
 	UpstreamObserver httpx.Observer

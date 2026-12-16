@@ -483,6 +483,8 @@ func TestPartialRejectCounterExistsAtZeroForBothPlanes(t *testing.T) {
 var legacyLabelKeys = map[string][]string{
 	"genai_otel_bridge_emitted_total":                           {"loop", "source"},
 	"genai_otel_bridge_emitted_logs_total":                      {"loop", "source"},
+	"genai_otel_bridge_metadata_selected_bytes_total":           {"loop", "source"},
+	"genai_otel_bridge_metadata_fields_omitted_total":           {"loop", "reason", "source"},
 	"genai_otel_bridge_samples_skipped_total":                   {"loop", "reason", "source"},
 	"genai_otel_bridge_emit_errors_total":                       {"kind", "loop", "source"},
 	"genai_otel_bridge_guard_dropped_total":                     {"loop", "source"},
@@ -539,6 +541,8 @@ func driveAll(m *Metrics) {
 	m.SamplesCapped(id, 1)
 	m.SourceCapability(id.Loop, id.Source, "graph-a", "no-data")
 	m.SourceDataIncomplete(id.Loop, id.Source, "window_truncated")
+	m.MetadataSelectedBytes(id.Loop, id.Source, 42)
+	m.MetadataFieldsOmitted(id.Loop, id.Source, "excluded", 2)
 	m.AuthError("analytics", "src-a")
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1700, 0))
@@ -762,6 +766,33 @@ func scopePoints(t *testing.T, r metric.Reader, name string) map[string]float64 
 		}
 	}
 	return out
+}
+
+func TestMetadataCountersByPipeline(t *testing.T) {
+	m, r := newTestMetrics(t)
+	a, b := m.With("a", "a.prod"), m.With("b", "b.prod")
+	a.MetadataSelectedBytes("logs", "s", 12)
+	a.MetadataSelectedBytes("logs", "s", 16)
+	b.MetadataSelectedBytes("logs", "s", 32)
+	wantBytes := map[string]float64{
+		"loop=logs,pipeline=a.prod,source=s,tenant=a": 28,
+		"loop=logs,pipeline=b.prod,source=s,tenant=b": 32,
+	}
+	if got := scopePoints(t, r, "genai_otel_bridge_metadata_selected_bytes_total"); !maps.Equal(got, wantBytes) {
+		t.Errorf("selected bytes = %v, want %v", got, wantBytes)
+	}
+
+	wantOmitted := map[string]float64{"loop=logs,pipeline=b.prod,reason=excluded,source=s,tenant=b": 7}
+	b.MetadataFieldsOmitted("logs", "s", "excluded", 7)
+	for _, reason := range []string{"denied", "excluded", "non_scalar", "collision", "invalid", "value_bytes", "field_limit", "total_bytes"} {
+		a.MetadataFieldsOmitted("logs", "s", reason, 3)
+		wantOmitted["loop=logs,pipeline=a.prod,reason="+reason+",source=s,tenant=a"] = 3
+	}
+	a.MetadataFieldsOmitted("logs", "s", "arbitrary-request-key", 2)
+	wantOmitted["loop=logs,pipeline=a.prod,reason=invalid,source=s,tenant=a"] = 5
+	if got := scopePoints(t, r, "genai_otel_bridge_metadata_fields_omitted_total"); !maps.Equal(got, wantOmitted) {
+		t.Errorf("omitted fields = %v, want %v", got, wantOmitted)
+	}
 }
 
 // TestScopeStateGauge: through a With copy, scope_state carries exactly tenant, pipeline and state; the

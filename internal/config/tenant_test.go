@@ -109,6 +109,10 @@ func TestTenantLoadRules(t *testing.T) {
 			want: "tenants.team-a.targets.prod.scope.id must not contain a control character"},
 		{name: "scope name in two tenants", edits: []tenantEdit{{"          name: example-scope-b1\n", "          name: example-scope-a1\n"}},
 			want: `scope name "example-scope-a1" is used by tenants team-a and team-b`},
+		{name: "case variant of a workspace ID", edits: []tenantEdit{{"          id: example-scope-id-b1\n", "          id: EXAMPLE-SCOPE-ID-A1\n"}},
+			want: `scope id "EXAMPLE-SCOPE-ID-A1" is used by tenants team-a and team-b`},
+		{name: "workspace ID has padding", edits: []tenantEdit{{"          id: example-scope-id-b1\n", "          id: ' example-scope-id-b1'\n"}},
+			want: "scope.id must not have surrounding whitespace"},
 		{name: "scope id in two tenants", edits: []tenantEdit{{"          id: example-scope-id-b1\n", "          id: example-scope-id-a2\n"}},
 			want: `scope id "example-scope-id-a2" is used by tenants team-a and team-b`},
 
@@ -387,7 +391,8 @@ func TestTenantDefaultsApplied(t *testing.T) {
 
 // tenantMapKeyNames names the map keys in a tenant config key path, as the design writes them.
 var tenantMapKeyNames = map[string]string{
-	"tenants": "<id>", "defaults": "<type>", "destinations": "<name>", "targets": "<name>", "loops": "<loop>", "settings": "<key>",
+	"overrides": "<type>",
+	"tenants":   "<id>", "defaults": "<type>", "destinations": "<name>", "targets": "<name>", "loops": "<loop>", "settings": "<key>",
 }
 
 // tenantConfigKeyPaths reflects the tenant config schema: every leaf key path under the Config fields
@@ -501,6 +506,8 @@ func TestTenantConfigKeyPathsGolden(t *testing.T) {
 		"tenants.<id>.destinations.<name>.otlp.token_file",
 		"tenants.<id>.identity.deployment_environment",
 		"tenants.<id>.identity.service_namespace",
+		"tenants.<id>.overrides.<type>.loops.<loop>.enabled",
+		"tenants.<id>.overrides.<type>.loops.<loop>.settings.<key>",
 		"tenants.<id>.targets.<name>.destination",
 		"tenants.<id>.targets.<name>.identity.deployment_environment",
 		"tenants.<id>.targets.<name>.identity.service_namespace",
@@ -682,5 +689,28 @@ func TestConfigKeyFormsChecked(t *testing.T) {
 		"governance:\n  <<: {max_dpm: 1}\n"
 	if _, err := LoadBytes([]byte(merged)); err != nil {
 		t.Fatalf("a legacy config with an anchor and a merge key must load: %v", err)
+	}
+}
+
+func TestTenantOverrideValidation(t *testing.T) {
+	t.Setenv("TEST_REF", "test-value")
+	original := tenantFixture(t)
+	for _, tc := range []struct{ name, block, want string }{
+		{"inherit", "portkey: {loops: {groups: {settings: {metadata_keys: team}}}}", ""},
+		{"disabled settings", "portkey: {loops: {groups: {enabled: false, settings: {metadata_keys: ''}}}}", ""},
+		{"undeclared type", "other: {loops: {}}", "overrides.other must name a source type"},
+		{"undeclared loop", "portkey: {loops: {absent: {enabled: false}}}", "overrides.portkey.loops.absent must name a loop"},
+		{"no cadence override", "portkey: {loops: {groups: {cadence: 1s}}}", "field cadence not found"},
+		{"enabling needs valid defaults", "portkey: {loops: {inactive: {enabled: true}}}", "overrides.portkey.loops.inactive: cadence"},
+		{"no secret refs", "portkey: {loops: {groups: {settings: {a: '${TEST_REF}'}}}}", "tenants"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := tenantVariant(t, original, "      groups:\n", "      inactive: {enabled: false}\n      groups:\n")
+			body = tenantVariant(t, body, "  team-a:\n", "  team-a:\n    overrides:\n      "+tc.block+"\n")
+			err := loadAndValidate(t, body)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
 	}
 }

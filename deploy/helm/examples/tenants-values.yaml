@@ -32,11 +32,38 @@ config:
         groups:
           enabled: true
           cadence: 60s
+          settings:
+            metadata_keys: "" # No metadata dimensions unless a tenant opts in.
+        logs_export:
+          enabled: false
+          cadence: 60s
+          # Each target supplies its own scope.id. Omit workspace_id here and in overrides.
+          # Set shared limits or exclusions here if needed. Enabled exports default to all
+          # eligible scalar metadata. Check the producer's fields before enabling an export.
+          # settings:
+          #   metadata_max_fields: "32"
+          #   metadata_exclude_fields: "session"
   tenants:
     team-a:
       identity:
         service_namespace: team-a-llm
         deployment_environment: prod
+      # Applies to every Portkey target in team-a. Only the listed settings change.
+      overrides:
+        portkey:
+          loops:
+            groups:
+              settings:
+                metadata_keys: "team" # Opt in to request and cost gauges for a bounded key.
+            # To export logs, check the workspace key's export permission and the destination's
+            # log write permission, then uncomment this block and replace the download host.
+            # logs_export:
+            #   enabled: true
+            #   settings:
+            #     signed_url_allow_hosts: "downloads.example.com"
+            #     metadata_mode: "named"
+            #     metadata_record_fields: "feature"
+            #     metadata_indexed_fields: "" # Clear any inherited list of metadata labels.
       destinations:
         main:
           otlp:
@@ -55,6 +82,8 @@ config:
             id: team-a-workspace-id
           destination: main
     team-b:
+      # Inherit the shared loops. An explicit enabled: false in a loop override keeps it
+      # disabled even if you enable it in defaults.
       identity:
         service_namespace: team-b-llm
         deployment_environment: prod

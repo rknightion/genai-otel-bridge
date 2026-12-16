@@ -11,27 +11,22 @@ import (
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/model"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // fieldPolicy is the content-free ALLOW-LIST applied to every downloaded export record before a
 // model.LogRecord is built. This is the mandatory client-side strip the logs-export PoC (§3) proved is
 // required: `requested_data` is NOT an egress filter — Portkey injects `metadata` (customer PII: owner
 // names, ticket ids, data_classification) and `portkeyHeaders` (gateway config) into the payload
-// regardless of what was requested. Default-deny: any key not in indexed∪record is DROPPED, so
-// metadata/portkeyHeaders/prompt/request/response and any unrecognised future field never reach a
-// LogRecord. Pairs with source.Guard.SanitizeLogs (defence-in-depth chokepoint) + the content-leak
-// conformance release gate (Cdx-C7).
+// regardless of what was requested. The top-level allow-list and the separate selection of scalar
+// metadata are independent. Neither the blob nor an unknown top-level column can become an attribute.
 type fieldPolicy struct {
 	indexed map[string]bool // → LogRecord.IndexedAttributes (OTLP resource attrs → Loki stream labels via GS1)
 	record  map[string]bool // → LogRecord.RecordAttributes (OTLP log attrs → Loki structured metadata)
-	// useCase is the resolved api_key_use_case slug for the fan-out instance that owns this policy. Set
-	// AFTER the withExtra*/withMetadataFields chain completes (those builders return fresh literals that
-	// do not copy this field). Zero value ⇒ stampUseCaseRecord is a no-op (legacy/unlabelled path).
-	useCase string
-	// metadataRecord names sub-keys to LIFT OUT of the otherwise hard-denied `metadata` object into RECORD
-	// attributes (bare name). This is the ONLY sanctioned path into `metadata`: only operator-named,
-	// content-free sub-keys (e.g. a correlation_id) are extracted; every other sub-key (owner names,
-	// ticket numbers, data classification) stays dropped. Empty ⇒ metadata is dropped wholesale as before.
+	// useCase is the resolved api_key_use_case slug for the fan-out instance that owns this policy.
+	useCase  string
+	metadata metadataPolicy
+	// metadataRecord names the explicit metadata sub-keys that retain their bare record names.
 	metadataRecord map[string]bool
 	// metadataTraceID, if set, names the ONE metadata sub-key whose value is also parsed as a UUID and
 	// placed on LogRecord.TraceID (OTLP trace_id) for logs↔traces correlation. It is auto-lifted into the
@@ -100,7 +95,8 @@ func (p fieldPolicy) withExtraRecordFields(extra []string) fieldPolicy {
 	for _, k := range extra {
 		rec[k] = true
 	}
-	return fieldPolicy{indexed: p.indexed, record: rec}
+	p.record = rec
+	return p
 }
 
 // withExtraIndexedFields returns a copy with operator-opted-in fields added to the INDEXED (Loki
@@ -120,7 +116,8 @@ func (p fieldPolicy) withExtraIndexedFields(extra []string) fieldPolicy {
 	for _, k := range extra {
 		idx[k] = true
 	}
-	return fieldPolicy{indexed: idx, record: p.record}
+	p.indexed = idx
+	return p
 }
 
 // withMetadataFields returns a copy of the policy that lifts named sub-keys out of the `metadata` object
@@ -140,7 +137,11 @@ func (p fieldPolicy) withMetadataFields(record []string, traceID string) fieldPo
 	if traceID != "" {
 		mr[traceID] = true // always emit the trace-id value as a record attr too
 	}
-	return fieldPolicy{indexed: p.indexed, record: p.record, metadataRecord: mr, metadataTraceID: traceID}
+	p.metadataRecord = mr
+	p.metadataTraceID = traceID
+	p.metadata.mode = "named"
+	p.metadata.limits = defaultMetadataLimits()
+	return p
 }
 
 // withTraceIDField returns a copy that maps a named TOP-LEVEL export field's UUID value to
@@ -158,7 +159,9 @@ func (p fieldPolicy) withTraceIDField(field string) fieldPolicy {
 		rec[k] = true
 	}
 	rec[field] = true
-	return fieldPolicy{indexed: p.indexed, record: rec, metadataRecord: p.metadataRecord, metadataTraceID: p.metadataTraceID, traceIDField: field}
+	p.record = rec
+	p.traceIDField = field
+	return p
 }
 
 // traceIDAttrKey returns the record-attr key whose raw value feeds OTLP trace_id — the metadata sub-key
@@ -175,6 +178,10 @@ func (p fieldPolicy) traceIDAttrKey() string {
 // strip maps a raw export record to a content-free LogRecord. Body is never set (FR10). The Timestamp
 // is parsed from created_at when possible, else the supplied fallback (a valid timestamp is always set).
 func (p fieldPolicy) strip(raw map[string]json.RawMessage, fallbackTS time.Time) model.LogRecord {
+	return p.stripWithStats(raw, fallbackTS, nil)
+}
+
+func (p fieldPolicy) stripWithStats(raw map[string]json.RawMessage, fallbackTS time.Time, stats *source.MetadataStats) model.LogRecord {
 	lr := model.LogRecord{Timestamp: fallbackTS}
 	for k, v := range raw {
 		var dst *map[string]string
@@ -200,7 +207,6 @@ func (p fieldPolicy) strip(raw map[string]json.RawMessage, fallbackTS time.Time)
 			}
 		}
 	}
-	p.liftMetadata(raw["metadata"], &lr)
 	if v, ok := raw["created_at"]; ok {
 		if ts, ok := parseExportTime(v); ok {
 			lr.Timestamp = ts
@@ -208,42 +214,8 @@ func (p fieldPolicy) strip(raw map[string]json.RawMessage, fallbackTS time.Time)
 	}
 	stampSource(&lr)
 	stampUseCaseRecord(&lr, p.useCase)
+	p.liftMetadata(raw["metadata"], &lr, stats)
 	return lr
-}
-
-// liftMetadata extracts the operator-named sub-keys from the (otherwise dropped) `metadata` object into
-// record attributes, and parses the designated trace-id sub-key into lr.TraceID. Only scalar, non-hard-
-// denied sub-keys are lifted; a non-object/absent metadata value is a no-op. A top-level attr of the
-// same name is never clobbered. A non-parseable trace-id value leaves TraceID unset but the raw value
-// still ships as a record attr (best-effort enrichment — the data is never lost).
-func (p fieldPolicy) liftMetadata(metaRaw json.RawMessage, lr *model.LogRecord) {
-	if len(p.metadataRecord) == 0 || len(metaRaw) == 0 {
-		return
-	}
-	var meta map[string]json.RawMessage
-	if json.Unmarshal(metaRaw, &meta) != nil {
-		return // metadata absent / null / not an object — nothing to lift
-	}
-	for k := range p.metadataRecord {
-		if isHardDeniedLogField(k) {
-			continue // never lift a hard-denied content sub-key (defence beyond the config-time reject)
-		}
-		s, ok := scalarToString(meta[k])
-		if !ok {
-			continue // absent / non-scalar — skip, never flatten nested content
-		}
-		if lr.RecordAttributes == nil {
-			lr.RecordAttributes = map[string]string{}
-		}
-		if _, exists := lr.RecordAttributes[k]; !exists { // don't clobber a top-level field of the same name
-			lr.RecordAttributes[k] = s
-		}
-		if k == p.metadataTraceID {
-			if tid, ok := parseTraceID(s); ok {
-				lr.TraceID = tid
-			}
-		}
-	}
 }
 
 // parseTraceID converts a 36-char hyphenated UUID (or a bare 32-hex string) into a 16-byte OTLP trace

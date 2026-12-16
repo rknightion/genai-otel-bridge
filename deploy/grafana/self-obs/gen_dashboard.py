@@ -22,7 +22,7 @@ PYRO = "${pyroscope}"
 # logs_export instance ("logs_export,api_key_use_case=<slug>" on the runner-fed metrics) is offered
 # as "logs_export". Runner-fed metrics match the base name plus an optional ",..." suffix (LOOP);
 # hook-fed instruments (bucket_revised_after_settle*, source_capability, source_data_incomplete,
-# auth_errors) keep the bare Key().Loop and match it exactly (HOOK_LOOP). Selecting a loop therefore
+# metadata_*, auth_errors) keep the bare Key().Loop and match it exactly (HOOK_LOOP). Selecting a loop therefore
 # shows both kinds. TestDashboardLoopFilterMatchesEveryInstrument (internal/selfobs) checks every
 # selector against the label each metric really carries.
 LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}'
@@ -792,12 +792,12 @@ add(
     ts(
         145,
         "Source data incompleteness /s",
-        "rate(genai_otel_bridge_source_data_incomplete_total) by loop and reason, summed across sources within each pipeline. window_truncated is a counted gap; export_failed/export_stuck mean the export pipeline cannot produce data; window_oversize is a parked Portkey logs_export window (nothing dropped, shrink settings.window). GenaiOtelBridgeWindowTruncatedDroppingRecords and GenaiOtelBridgeExportPipelineDataIncomplete alert on those reasons.",
+        "Incomplete data by pipeline, source, loop and reason. window_truncated is a counted gap. export_failed and export_stuck mean the export pipeline cannot produce data. window_oversize parks a Portkey logs_export window until you shrink settings.window. GenaiOtelBridgeWindowTruncatedDroppingRecords and GenaiOtelBridgeExportPipelineDataIncomplete alert on those reasons.",
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop, reason) (rate(genai_otel_bridge_source_data_incomplete_total{HOOK_LOOP}[{RI}]))",
-                "{{loop}} / {{reason}}",
+                f"sum by (tenant, pipeline, source, loop, reason) (rate(genai_otel_bridge_source_data_incomplete_total{HOOK_LOOP}[{RI}]))",
+                "{{tenant}} / {{pipeline}} / {{source}} / {{loop}} / {{reason}}",
             )
         ],
     )
@@ -843,6 +843,35 @@ add(
             (
                 f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_samples_capped_total{LOOP}[{RI}]))",
                 "{{loop}}",
+            )
+        ],
+    )
+)
+
+add(
+    ts(
+        153,
+        "Selected metadata bytes",
+        "UTF-8 bytes selected before delivery across current replicas since each started. Includes names, values, resource copies and reprocessed chunks. Use this to spot growth. Billing depends on what the destination ingests.",
+        "bytes",
+        [
+            (
+                f"sum by (tenant, pipeline, source, loop) (genai_otel_bridge_metadata_selected_bytes_total{HOOK_LOOP})",
+                "{{tenant}} / {{pipeline}} / {{source}} / {{loop}}",
+            )
+        ],
+    )
+)
+add(
+    ts(
+        154,
+        "Omitted metadata fields by reason",
+        "Fields left out of processed log chunks across current replicas since each started. Replayed chunks count again. Exclusions and denials can be intentional. Check field_limit, value_bytes and total_bytes against the configured limits.",
+        "short",
+        [
+            (
+                f"sum by (tenant, pipeline, source, loop, reason) (genai_otel_bridge_metadata_fields_omitted_total{HOOK_LOOP})",
+                "{{tenant}} / {{pipeline}} / {{source}} / {{loop}} / {{reason}}",
             )
         ],
     )
@@ -1030,6 +1059,8 @@ tabs = [
             [
                 gi("panel-150"),
                 gi("panel-151"),
+                gi("panel-153"),
+                gi("panel-154"),
                 gi("panel-152"),
             ],
             cols=2,

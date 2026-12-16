@@ -49,7 +49,7 @@ threshold alerts/panels rely on the recording rules being present). Re-pull to r
 | Liveness & leadership | window lag, last-success age vs each loop's own baseline, replicas over time, per-loop freshness gauge (repeats per `$loop`) |
 | Emit pipeline | emitted samples/logs, emit errors by kind, queue depth, samples skipped/capped, guard dropped, buckets revised after settle |
 | Upstream source health | request rate/latency/error-ratio per target, auth errors, capability outcomes, and data incompleteness |
-| Cardinality & governance | new-label-value growth, guard drops, DPM capping |
+| Cardinality & governance | new-label-value growth, guard drops, DPM capping, metadata bytes selected and fields omitted by reason since each current replica started |
 | Logs | the poller's OWN stdout (`{namespace="$namespace", service_name="genai-otel-bridge"}`, via the dashboard's namespace variable) — log rate by level + a warn/error stream. NOT the high-volume republished product logs (`service_namespace=genai-otel-bridge`) |
 | Profiling | the poller's OWN Pyroscope profiles (`service_name=genai-otel-bridge`): CPU, heap in-use, goroutines, CPU flame graph |
 
@@ -103,11 +103,11 @@ The `self-obs/` dir ships **twenty** alerts (push the whole dir with `gcx resour
 
 ### Tenant and pipeline grouping
 
-In the tenant shape every per-pipeline self-metric carries `tenant` and `pipeline` beside `source` and `loop`. So the per-pipeline rules (auth errors, bucket revised after settle, data loss, emit failing, loop degraded, poller stale, queue backpressure, window truncated, cardinality spike, partial reject) and the recording rules freshness ratio, last-success age, its 6h baseline, scrape healthy and window-truncated rate group by `tenant, pipeline` as well, so two pipelines never merge into one alert. A series with no `tenant` label (a legacy install) is grouped, and so judged, exactly as before. The window-truncated rules are per pipeline because the Portkey `groups` loop, which the tenant shape keeps, fires `window_truncated`.
+In the tenant shape every per-pipeline self-metric carries `tenant` and `pipeline` beside `source` and `loop`. So the per-pipeline rules (auth errors, bucket revised after settle, data loss, emit failing, loop degraded, poller stale, queue backpressure, window truncated, cardinality spike, partial reject, incomplete export) and the recording rules freshness ratio, last-success age, its 6h baseline, scrape healthy and window-truncated rate group by `tenant, pipeline` as well, so two pipelines never merge into one alert. A series with no `tenant` label (a legacy install) is grouped, and so judged, exactly as before. The window-truncated rules are per pipeline because the Portkey `groups` loop, which the tenant shape keeps, fires `window_truncated`.
 
 `GenaiOtelBridgePollerStale` and the baseline recording rule judge a tenant-shape pipeline only while `genai_otel_bridge_scope_state{state="matched"}` is 1 for it (an `and on (tenant, pipeline)` join), because an unverified or mismatched pipeline is held back on purpose and its age grows by design. A second branch, `tenant=""`, keeps a series with no tenant label judged as today. `self-obs/sim_poller_stale.py` proves the gate's arithmetic; `TestBundledRuleGroupings` pins the join.
 
-Left as they were, with the reason: `GenaiOtelBridgeLeaderAbsent` (no replica emitting is a process-wide fact; a new install whose tenants have never matched records no success and fires it, so say so in the onboarding), `GenaiOtelBridgeMemoryNearLimit` and `GenaiOtelBridgeNoStandby` (per replica), `GenaiOtelBridgeUpstreamErrorBudget` and its recording rule (grouped by host `target`), the scrape-present recording rule, `GenaiOtelBridgeExportPipelineDataIncomplete` (logs export, which the tenant shape refuses) and `GenaiOtelBridgeWorkspaceScopePermissionDenied` (the legacy `expected_workspace` check, which a scoped row refuses).
+Left as they were, with the reason: `GenaiOtelBridgeLeaderAbsent` (no replica emitting is a process-wide fact; a new install whose tenants have never matched records no success and fires it, so say so in the onboarding), `GenaiOtelBridgeMemoryNearLimit` and `GenaiOtelBridgeNoStandby` (per replica), `GenaiOtelBridgeUpstreamErrorBudget` and its recording rule (grouped by host `target`), the scrape-present recording rule and `GenaiOtelBridgeWorkspaceScopePermissionDenied` (the legacy `expected_workspace` check, which a scoped row refuses).
 
 The four scope alerts take the max across replicas (a replica that is not leading reports `scope_state` all 0) and treat no data as healthy.
 
@@ -147,7 +147,7 @@ lifecycle cannot produce the target's data; check the export-job status and retr
 `settings.max_pages_per_window`: the loop fires the counter once, parks the window and stops advancing.
 Nothing was dropped. Shrink `settings.window`; the block clears when the window changes.
 
-Query: `sum by (loop, reason) (increase(genai_otel_bridge_source_data_incomplete_total{reason=~"export_failed|export_stuck|window_oversize"}[15m])) > 0`.
+Query: `sum by (tenant, pipeline, source, loop, reason) (increase(genai_otel_bridge_source_data_incomplete_total{reason=~"export_failed|export_stuck|window_oversize"}[15m])) > 0`.
 
 ## Workspace-scope permission alert
 

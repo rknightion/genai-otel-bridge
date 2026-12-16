@@ -10,6 +10,35 @@ taxonomy (F1–F47), see [`docs/DESIGN.md §6`](https://github.com/rknightion/ge
 
 ---
 
+## Missing Portkey metadata
+
+Check that Portkey supplied the field on an exported JSONL row and that you are looking at a
+new log. A newly discovered `feature` is `portkey_meta_feature`. A field declared in
+`metadata_record_fields` keeps its bare name. Check the effective tenant configuration
+for `metadata_mode`, exclusions and limits. See [request metadata](./portkey.md#request-metadata).
+
+Two counters in **Cardinality & governance** give cumulative totals on current replicas.
+To inspect recent omissions use the following query.
+
+```promql
+sum by (tenant, pipeline, source, loop, reason) (
+  increase(genai_otel_bridge_metadata_fields_omitted_total[15m])
+)
+```
+
+- `excluded` and `denied` identify policy decisions. Check the key against the exclusion
+  list and content rules. `non_scalar`, `invalid` and `collision` point to input shape
+  or names. Resolve aliases with the producer.
+- `value_bytes`, `field_limit` and `total_bytes` identify the budget that ran out.
+  Review the whole event and destination limits before increasing that budget.
+- `genai_otel_bridge_metadata_selected_bytes_total` counts the UTF-8 bytes of selected
+  names and values, including promoted copies. It measures selection work before delivery.
+  Retries can count again. Use the destination for ingestion and billing figures.
+
+If tenant logs stop entirely, check the target scope and the job detail returned by
+Portkey. Missing or conflicting identity holds that export back. Fix the workspace,
+credential or API compatibility before retrying. Do not add a static workspace ID.
+
 ## Auth errors (401/403)
 
 **Symptom:** `GenaiOtelBridgeAuthErrors` fires. `genai_otel_bridge_auth_errors_total{source="portkey"}` or

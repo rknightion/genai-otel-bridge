@@ -2017,7 +2017,7 @@ spec:
       spec:
         id: 145
         title: Source data incompleteness /s
-        description: rate(genai_otel_bridge_source_data_incomplete_total) by loop and reason, summed across sources within each pipeline. window_truncated is a counted gap; export_failed/export_stuck mean the export pipeline cannot produce data; window_oversize is a parked Portkey logs_export window (nothing dropped, shrink settings.window). GenaiOtelBridgeWindowTruncatedDroppingRecords and GenaiOtelBridgeExportPipelineDataIncomplete alert on those reasons.
+        description: Incomplete data by pipeline, source, loop and reason. window_truncated is a counted gap. export_failed and export_stuck mean the export pipeline cannot produce data. window_oversize parks a Portkey logs_export window until you shrink settings.window. GenaiOtelBridgeWindowTruncatedDroppingRecords and GenaiOtelBridgeExportPipelineDataIncomplete alert on those reasons.
         links: []
         data:
           kind: QueryGroup
@@ -2035,8 +2035,8 @@ spec:
                     name: ${datasource}
                   spec:
                     editorMode: code
-                    expr: sum by (tenant, pipeline, loop, reason) (rate(genai_otel_bridge_source_data_incomplete_total{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop"}[$__rate_interval]))
-                    legendFormat: '{{loop}} / {{reason}}'
+                    expr: sum by (tenant, pipeline, source, loop, reason) (rate(genai_otel_bridge_source_data_incomplete_total{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop"}[$__rate_interval]))
+                    legendFormat: '{{tenant}} / {{pipeline}} / {{source}} / {{loop}} / {{reason}}'
                     range: true
                     instant: false
                     exemplar: false
@@ -2235,6 +2235,122 @@ spec:
             fieldConfig:
               defaults:
                 unit: cps
+                custom:
+                  drawStyle: line
+                  lineInterpolation: linear
+                  lineWidth: 1
+                  fillOpacity: 10
+                  showPoints: never
+                  spanNulls: false
+                  axisPlacement: auto
+              overrides: []
+    panel-153:
+      kind: Panel
+      spec:
+        id: 153
+        title: Selected metadata bytes
+        description: UTF-8 bytes selected before delivery across current replicas since each started. Includes names, values, resource copies and reprocessed chunks. Use this to spot growth. Billing depends on what the destination ingests.
+        links: []
+        data:
+          kind: QueryGroup
+          spec:
+            queries:
+            - kind: PanelQuery
+              spec:
+                hidden: false
+                refId: A
+                query:
+                  kind: DataQuery
+                  group: prometheus
+                  version: v0
+                  datasource:
+                    name: ${datasource}
+                  spec:
+                    editorMode: code
+                    expr: sum by (tenant, pipeline, source, loop) (genai_otel_bridge_metadata_selected_bytes_total{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop"})
+                    legendFormat: '{{tenant}} / {{pipeline}} / {{source}} / {{loop}}'
+                    range: true
+                    instant: false
+                    exemplar: false
+                    format: time_series
+            queryOptions: {}
+            transformations: []
+        vizConfig:
+          kind: VizConfig
+          group: timeseries
+          spec:
+            options:
+              legend:
+                displayMode: table
+                placement: bottom
+                showLegend: true
+                calcs:
+                - lastNotNull
+                - max
+              tooltip:
+                mode: multi
+                sort: desc
+            fieldConfig:
+              defaults:
+                unit: bytes
+                custom:
+                  drawStyle: line
+                  lineInterpolation: linear
+                  lineWidth: 1
+                  fillOpacity: 10
+                  showPoints: never
+                  spanNulls: false
+                  axisPlacement: auto
+              overrides: []
+    panel-154:
+      kind: Panel
+      spec:
+        id: 154
+        title: Omitted metadata fields by reason
+        description: Fields left out of processed log chunks across current replicas since each started. Replayed chunks count again. Exclusions and denials can be intentional. Check field_limit, value_bytes and total_bytes against the configured limits.
+        links: []
+        data:
+          kind: QueryGroup
+          spec:
+            queries:
+            - kind: PanelQuery
+              spec:
+                hidden: false
+                refId: A
+                query:
+                  kind: DataQuery
+                  group: prometheus
+                  version: v0
+                  datasource:
+                    name: ${datasource}
+                  spec:
+                    editorMode: code
+                    expr: sum by (tenant, pipeline, source, loop, reason) (genai_otel_bridge_metadata_fields_omitted_total{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop"})
+                    legendFormat: '{{tenant}} / {{pipeline}} / {{source}} / {{loop}} / {{reason}}'
+                    range: true
+                    instant: false
+                    exemplar: false
+                    format: time_series
+            queryOptions: {}
+            transformations: []
+        vizConfig:
+          kind: VizConfig
+          group: timeseries
+          spec:
+            options:
+              legend:
+                displayMode: table
+                placement: bottom
+                showLegend: true
+                calcs:
+                - lastNotNull
+                - max
+              tooltip:
+                mode: multi
+                sort: desc
+            fieldConfig:
+              defaults:
+                unit: short
                 custom:
                   drawStyle: line
                   lineInterpolation: linear
@@ -2959,6 +3075,16 @@ spec:
                   element:
                     kind: ElementReference
                     name: panel-151
+              - kind: AutoGridLayoutItem
+                spec:
+                  element:
+                    kind: ElementReference
+                    name: panel-153
+              - kind: AutoGridLayoutItem
+                spec:
+                  element:
+                    kind: ElementReference
+                    name: panel-154
               - kind: AutoGridLayoutItem
                 spec:
                   element:

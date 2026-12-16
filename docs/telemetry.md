@@ -58,12 +58,12 @@ histogram is unchanged.
 | Name | Prometheus name | Kind | Unit | Labels / attributes | Depends on | Description |
 |------|-----------------|------|------|---------------------|-----------|-------------|
 | `{loops.analytics.metric_prefix}_cost_usd` | `{loops.analytics.metric_prefix}_cost_usd` | gauge | USD | — | loops.analytics.graphs includes 'cost' | request cost per bucket (US dollars) |
-| `{loops.analytics.metric_prefix}_cost_usd_by_metadata` | `{loops.analytics.metric_prefix}_cost_usd_by_metadata` | gauge | USD | metadata_key, metadata_value | loops.groups settings.emit_cost=true with a metadata dimension | cost per metadata-dimension value (÷100 from Portkey cents) |
+| `{loops.analytics.metric_prefix}_cost_usd_by_metadata` | `{loops.analytics.metric_prefix}_cost_usd_by_metadata` | gauge | USD | metadata_key, metadata_value | loops.groups enabled with settings.metadata_keys and settings.emit_cost=true | cost per explicitly configured metadata value (US dollars) |
 | `{loops.analytics.metric_prefix}_cost_usd_by_model` | `{loops.analytics.metric_prefix}_cost_usd_by_model` | gauge | USD | ai_model | loops.groups settings.emit_cost=true | cost per AI model (÷100 from Portkey cents) |
 | `{loops.analytics.metric_prefix}_errors` | `{loops.analytics.metric_prefix}_errors` | gauge | 1 | — | loops.analytics.graphs includes 'errors' | error count per bucket |
 | `{loops.analytics.metric_prefix}_latency_seconds` | `{loops.analytics.metric_prefix}_latency_seconds` | gauge | s | quantile | loops.analytics.graphs includes 'latency' | request latency statistic per bucket; one series per quantile (avg/p50/p90/p99) |
 | `{loops.analytics.metric_prefix}_requests` | `{loops.analytics.metric_prefix}_requests` | gauge | 1 | — | loops.analytics.graphs includes 'requests' | request count per bucket |
-| `{loops.analytics.metric_prefix}_requests_by_metadata` | `{loops.analytics.metric_prefix}_requests_by_metadata` | gauge | 1 | metadata_key, metadata_value | loops.groups enabled with a metadata dimension | request count per metadata-dimension value |
+| `{loops.analytics.metric_prefix}_requests_by_metadata` | `{loops.analytics.metric_prefix}_requests_by_metadata` | gauge | 1 | metadata_key, metadata_value | loops.groups enabled with settings.metadata_keys | request count per explicitly configured metadata value |
 | `{loops.analytics.metric_prefix}_requests_by_model` | `{loops.analytics.metric_prefix}_requests_by_model` | gauge | 1 | ai_model | loops.groups.enabled=true | request count per AI model (groups ai-models dimension) |
 | `{loops.analytics.metric_prefix}_requests_by_prompt` | `{loops.analytics.metric_prefix}_requests_by_prompt` | gauge | 1 | prompt | loops.groups settings.emit_prompts=true | request count per saved-prompt id (content-free — the label is a prompt ID, not text) |
 | `{loops.analytics.metric_prefix}_tokens` | `{loops.analytics.metric_prefix}_tokens` | gauge | 1 | token_type | loops.analytics.graphs includes 'tokens' | token units per bucket; split by token_type (total/input/output) — do NOT bare-sum across token_type |
@@ -89,7 +89,7 @@ histogram is unchanged.
 | Name | Prometheus name | Kind | Unit | Labels / attributes | Depends on | Description |
 |------|-----------------|------|------|---------------------|-----------|-------------|
 | `langsmith runs record` | — | — | — | run_type, status | loops.runs.enabled=true | one content-free OTLP log per run: type/status/latency/tokens/cost as structured metadata; no inputs/outputs |
-| `portkey logs_export record` | — | — | — | ai_org, ai_model, response_status_code, api_key_use_case | loops.logs_export.enabled=true | one content-free OTLP log per request: status/latency/tokens/cost as structured metadata; no prompt/response bodies |
+| `portkey logs_export record` | — | — | — | ai_org, ai_model, response_status_code, api_key_use_case, portkey_meta_{key} | loops.logs_export.enabled=true | one log per request with status, latency, tokens and cost. By default eligible scalar metadata appears as portkey_meta_{key}. Explicit record and trace keys keep bare names. Only metadata_indexed_fields adds metadata resource attributes. |
 
 ### Self-observability
 
@@ -111,6 +111,8 @@ histogram is unchanged.
 | `genai_otel_bridge_last_success_timestamp_seconds` | `genai_otel_bridge_last_success_timestamp_seconds` | gauge | s | source, loop, tenant, pipeline | — | unix time of the last fully handled window |
 | `genai_otel_bridge_leader` | `genai_otel_bridge_leader_ratio` | gauge | 1 | — | — | 1 while this replica holds leadership, 0 while it is a standby; recorded by every replica from startup |
 | `genai_otel_bridge_loop_degraded` | `genai_otel_bridge_loop_degraded_ratio` | gauge | 1 | source, loop, reason, tenant, pipeline | — | 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends |
+| `genai_otel_bridge_metadata_fields_omitted_total` | `genai_otel_bridge_metadata_fields_omitted_total` | counter | — | source, loop, reason, tenant, pipeline | — | Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again. |
+| `genai_otel_bridge_metadata_selected_bytes_total` | `genai_otel_bridge_metadata_selected_bytes_total` | counter | — | source, loop, tenant, pipeline | — | UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again. |
 | `genai_otel_bridge_new_label_values_total` | `genai_otel_bridge_new_label_values_total` | counter | — | series, tenant, pipeline | — | new label-value combinations seen per series |
 | `genai_otel_bridge_queue_depth` | `genai_otel_bridge_queue_depth_ratio` | gauge | 1 | source, loop, tenant, pipeline | — | 1 while a batch is queued or being emitted, else 0 |
 | `genai_otel_bridge_samples_capped_total` | `genai_otel_bridge_samples_capped_total` | counter | — | source, loop, reason, tenant, pipeline | — | samples suppressed by the DPM cap (coalesced last-write-wins per series-minute) |

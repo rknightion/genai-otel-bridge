@@ -22,6 +22,7 @@ import (
 // code), distinct from the hand-encoded emitter used for republished external series.
 type Metrics struct {
 	emitted, emittedLogs, skipped, emitErr, guardDropped, revised, newLabel, capped, sourceCapability, sourceDataIncomplete, authErr metric.Int64Counter
+	metadataSelectedBytes, metadataFieldsOmitted                                                                                     metric.Int64Counter
 	partialRejected                                                                                                                  metric.Int64Counter
 	scopeAssertion, scopeMatchWriteFailures                                                                                          metric.Int64Counter
 	lastSuccess, windowLag, queueDepth, loopDegraded, leader, scopeState, tenantBlocked                                              metric.Float64Gauge
@@ -76,6 +77,8 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	m.capped = mk(semconv.SamplesCappedTotalName, semconv.SamplesCappedTotalDescription)
 	m.sourceCapability = mk(semconv.SourceCapabilityTotalName, semconv.SourceCapabilityTotalDescription)
 	m.sourceDataIncomplete = mk(semconv.SourceDataIncompleteTotalName, semconv.SourceDataIncompleteTotalDescription)
+	m.metadataSelectedBytes = mk(semconv.MetadataSelectedBytesTotalName, semconv.MetadataSelectedBytesTotalDescription)
+	m.metadataFieldsOmitted = mk(semconv.MetadataFieldsOmittedTotalName, semconv.MetadataFieldsOmittedTotalDescription)
 	m.authErr = mk(semconv.AuthErrorsTotalName, semconv.AuthErrorsTotalDescription)
 	m.partialRejected = mk(semconv.EmitPartialSuccessRejectedTotalName, semconv.EmitPartialSuccessRejectedTotalDescription)
 	// Create both plane series at 0: GenaiOtelBridgePartialSuccessRejected uses increase(), which needs a
@@ -262,6 +265,24 @@ func (m *Metrics) SourceDataIncomplete(loop, source, reason string) {
 	m.sourceDataIncomplete.Add(context.Background(), 1, m.idAttrs(loopid.ID{Source: source, Loop: loop},
 		semconv.ReasonKey.String(reason)))
 }
+
+// MetadataSelectedBytes counts the metadata selected before delivery on each processing attempt.
+func (m *Metrics) MetadataSelectedBytes(loop, source string, n int) {
+	m.metadataSelectedBytes.Add(context.Background(), int64(n), m.idAttrs(loopid.ID{Source: source, Loop: loop}))
+}
+
+// MetadataFieldsOmitted counts omitted fields. Keep the reason bounded even if a source
+// accidentally passes a request key or value.
+func (m *Metrics) MetadataFieldsOmitted(loop, source, reason string, n int) {
+	switch reason {
+	case "denied", "excluded", "non_scalar", "collision", "invalid", "value_bytes", "field_limit", "total_bytes":
+	default:
+		reason = "invalid"
+	}
+	m.metadataFieldsOmitted.Add(context.Background(), int64(n), m.idAttrs(loopid.ID{Source: source, Loop: loop},
+		semconv.ReasonKey.String(reason)))
+}
+
 func (m *Metrics) AuthError(loop, source string) {
 	m.authErr.Add(context.Background(), 1, m.attrs(
 		semconv.LoopKey.String(loop), semconv.SourceKey.String(source)))

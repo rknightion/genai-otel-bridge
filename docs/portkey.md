@@ -7,7 +7,7 @@ description: How genai-otel-bridge collects and emits telemetry from the Portkey
 
 genai-otel-bridge collects operational telemetry from [Portkey](https://portkey.ai) via three
 independent loops: **`analytics`** (bucketed workspace-aggregate metrics), **`groups`** (per-dimension
-snapshot metrics), and **`logs_export`** (content-free per-request log records). Each loop is
+snapshot metrics), and **`logs_export`** (per-request operational log records). Each loop is
 independently enabled via its own `loops.<name>` config block, and runs only when that block sets
 `enabled: true`: an omitted `enabled` means off. `logs_export` is off in every shipped example;
 the metric loops do not need it.
@@ -151,24 +151,91 @@ loops:
 
 ## Logs export loop
 
-The logs export loop creates and downloads Portkey export jobs, then emits one content-free
-OTLP log record per request. Log records carry operational fields (status, latency, tokens,
-cost) as structured metadata; they never contain prompt or response text.
+The bridge creates an export job and streams the JSONL file into OTLP logs. Enable
+`loops.logs_export.enabled` only with an export-capable key and the permitted download host.
+Existing installations that only poll analytics or groups continue to do so.
 
-The loop is opt-in. It runs only when `loops.logs_export.enabled` is `true`, and it needs
-`workspace_id`, `signed_url_allow_hosts` and an API key that is allowed to export logs. A key
-without export permission can run the `analytics` and `groups` loops alone.
+!!! warning "Upgrade changes which fields leave the workspace"
+    Every enabled export now collects eligible request metadata by default, even when
+    `metadata_record_fields` already lists some names. To keep selection explicit, set
+    `settings.metadata_mode: "named"` before upgrading. Use `"off"` to disable all request
+    metadata including metadata trace mapping and promotion. Remove wildcard selectors,
+    duplicate names and output name collisions before validating the new configuration.
+    Keep arbitrary text, personal data and credentials out of producer metadata.
 
 ### What each log record contains
 
-Each log record includes (as structured metadata, not stream labels):
+The bridge leaves the log body empty. It adds `source="portkey"`, the configured use case
+when present, and operational fields such as request ID, latency, tokens and cost. It sets
+`ai_org`, `ai_model` and `response_status_code` as resource attributes. Your stack decides
+which resource attributes become indexed stream labels.
 
-- `ai_org`, `ai_model`, `response_status_code` — indexed attributes (queryable as Loki stream labels once [GS1 is complete](#grafana-staff-prerequisites))
-- `api_key_use_case` — if `api_key_use_cases` is configured
-- Request-level operational fields: status, latency, token counts, cost
+### Request metadata
 
-The record `Body` is never set. The `source` record attribute is set to `"portkey"` so
-Portkey and LangSmith log records are distinguishable in Loki.
+Portkey can include a first-level `metadata` object in a JSONL row even when the export
+request omits it. The bridge reads only that object for discovery. It never requests the
+blob. If the export omits a field, the bridge cannot reconstruct it from the UI. There is
+no schema scan or extra API request per discovered key.
+
+| Goal | Where to configure it | Result for `team=payments` |
+|---|---|---|
+| Search logs | Enabled `logs_export`, no extra settings | `portkey_meta_team` on the record |
+| Index a stable dimension | `logs_export.settings.metadata_indexed_fields: "team"` plus [stack promotion](#grafana-staff-prerequisites) | Also adds `portkey_meta_team` to the resource |
+| Track request or cost totals | `groups.settings.metadata_keys: "team"` on an enabled groups loop | Portkey group snapshots labelled `metadata_key="team"` and `metadata_value="payments"` |
+
+For example, search for a new `feature` after the next successful export reaches Loki.
+Substitute a stream selector from your stack.
+
+```logql
+{service_name="genai-otel-bridge"} | source="portkey" | portkey_meta_feature="search"
+```
+
+After promoting `team` on the bridge and configuring the destination to index the
+`portkey_meta_team` resource attribute, you can narrow the stream selector.
+
+```logql
+{service_name="genai-otel-bridge", portkey_meta_team="payments"} | portkey_meta_feature="search"
+```
+
+Use [LogQL filters on structured metadata](https://grafana.com/docs/loki/latest/get-started/labels/structured-metadata/)
+for exploration. A unique request ID costs bytes per record. Promoting it can create a
+stream per request. Grouping by it can create a series per value and extra upstream queries.
+Log downloads can repeat, so use the [groups loop](#groups-loop) for request and cost
+gauges. Disabling or excluding a field in log settings leaves group queries unchanged.
+
+#### Selection and limits
+
+All settings below are strings under `loops.logs_export.settings`. Lists take exact,
+case-sensitive names separated by commas. An empty string clears an inherited list.
+
+| Setting | Default | Behaviour |
+|---|---|---|
+| `metadata_mode` | `all` | `named` keeps only declared record, index and metadata trace keys. `off` skips the object. |
+| `metadata_exclude_fields` | empty | Suppresses names and their normalised aliases, including trace and index copies. |
+| `metadata_record_fields` | empty | Keeps existing names as bare attributes, such as `correlation_id`. |
+| `metadata_indexed_fields` | empty | Copies selected fields to prefixed resource attributes. The stream-label budget includes them. |
+| `metadata_trace_id_field` | empty | Selects one bare field for UUID trace correlation. |
+| `metadata_max_fields` | `64` | 1 to 96 distinct selected keys per row. |
+| `metadata_max_value_bytes` | `512` | 1 to 2048 UTF-8 bytes per value. Longer values are omitted in full. |
+| `metadata_max_total_bytes` | `16384` | 1 to 49152 UTF-8 bytes for added names and values, including both copies of a promoted field. |
+
+Strings, numbers and booleans qualify. Objects, arrays and nulls do not. The bridge
+reserves `portkey_meta_` and replaces characters outside `A-Z`, `a-z`, `0-9` and `_`
+with underscores. A declared name takes precedence over an alias. Ambiguous discovered
+names such as `build.id` and `build-id` are both omitted. The bridge processes explicitly
+selected keys first, then other keys, sorting each set by the original name. A skipped
+field leaves room for smaller fields. Ordinary log fields survive selection limits.
+
+The [content rules](./governance.md) still apply. Automatic selection skips `owner`,
+`ritm_number`, `data_classification`, `_user` and free-text fields such as `name` and
+`error`. The bridge cannot tell whether an otherwise valid string contains private text.
+Review producer fields and use named mode when the allowed set is small.
+
+[Grafana Cloud's OTLP limits](https://grafana.com/docs/grafana-cloud/send-data/otlp/otlp-format-considerations/)
+apply to the whole event. Allow space for the other attributes within 128 structured
+attributes and 64 KB per log, and for identity within the 15 indexed labels per stream.
+Confirm your effective stack limits before raising any budget. The bridge limits only
+the added metadata and cannot guarantee acceptance of an already large record.
 
 ### Trace correlation
 
@@ -179,15 +246,17 @@ exclusive.
 
 ### Required settings
 
-`workspace_id` and `signed_url_allow_hosts` are required once the loop is enabled. The signed URL
-host must match Portkey's export download host (check your Portkey workspace for the correct value).
-The API key must be allowed to export logs.
+Set `signed_url_allow_hosts` to the permitted export host. In a single-source configuration
+set `workspace_id`. In the [tenant shape](./multi-tenancy.md) omit that setting entirely.
+Each target supplies its own `scope.id`.
 
 ### Memory and payload size
 
 `chunk_max_records` (default `5000`, a positive integer) sets how many records one `Collect` emits
-at a time. The export file is streamed and never held whole, so this bounds memory. Lower it if
-the emitter reports `payload_too_large` (see [Alerts](./alerts.md)).
+at a time. A chunk also ends after the row that takes selected metadata to 1 MiB.
+A wide page can therefore take more ticks. Allow for decoding, encoding, the final row
+and concurrent pipelines when sizing memory. Lower the row limit if the emitter reports
+`payload_too_large` (see [Alerts](./alerts.md)).
 
 ### Other settings
 
@@ -216,7 +285,7 @@ loops:
 
 The logs export loop performs one lifecycle step per tick. Each export page costs a create step, a
 start step, at least one poll step while Portkey generates the file (often 10 to 20 minutes), and
-then one download step per `chunk_max_records` records (5,000 by default). Only a download step
+then one download step per chunk (up to 5,000 records by default). Only a download step
 that emits records and leaves the page unfinished asks for the 2-second catch-up interval, so the
 loop downloads up to `governance.max_catchup_per_tick` chunks per `cadence`; the lifecycle steps
 still run once per cadence. The ceiling is therefore about
@@ -235,9 +304,9 @@ raise the ceiling.
 
 ## Content governance
 
-All three loops share the same content governance stack: a default-deny field allow-list
-(`logs_strip.go`) plus the `source.Guard` defence-in-depth backstop. For the full model,
-see [Content Governance](./governance.md).
+The source allow-lists top-level fields and applies a separate bounded policy to request
+metadata. The outbound guard checks derived names again, including normalised content
+aliases. See [Content governance](./governance.md).
 
 Opt-in record fields (safe operational fields that are not emitted by default) can be added
 via `settings.extra_record_fields`. Hard-denied content fields (`inputs`, `outputs`,
@@ -251,11 +320,28 @@ at config load time.
 In the tenant shape a target's `scope` (`name` and `id`) replaces `settings.expected_workspace`,
 which is refused. With a scope the source sends `workspace_slug=<scope name>` on every analytics and
 groups request and asserts the scope before its first collect and every ten minutes, by reading the
-workspace grouping over the last seven days. Use a workspace-level API key limited to reading
-analytics: Portkey ignores the slug for it, so the assertion is the control. Organisation-level keys
-are not supported. A loop's lookback may not exceed six days, which keeps the assertion's window
-inside the data. The slug is compared, and Portkey returns no workspace id there; the residual risk is
-in [The slug residual risk](./multi-tenancy.md#the-slug-residual-risk).
+workspace grouping over the last seven days. Use a workspace-level key with analytics read permission and, for log exports, export
+permission. Organisation keys are unsupported. See the [slug limitation](./multi-tenancy.md#the-slug-residual-risk).
+
+For logs, the bridge creates each job with the target's `scope.id` and saves the candidate
+job ID without advancing the window. It verifies the
+[Portkey job detail](https://portkey.ai/docs/api-reference/admin-api/data-plane/logs/log-exports-beta/retrieve-a-log-export)
+against that ID and workspace before starting, polling, cancelling a timed-out job, accepting
+an empty result or requesting a signed URL. Every resume obtains fresh proof and a new URL.
+Missing or conflicting proof prevents that step. Check the workspace ID, slug, key and
+the fields returned by your Portkey edition before enabling tenant logs.
+
+Portkey must serve the object for the verified job. Rows need no workspace marker.
+A conflicting top-level `workspace_id` or `workspace_slug` rejects the entire current
+chunk. Earlier committed chunks remain delivered. Request metadata cannot establish
+ownership. Each target writes to its own configured destination. The six-day scoped
+lookback also applies on resume. A stale cursor returns to the normal backfill clamp,
+which counts skipped history and leaves time to complete the job at the six-day boundary.
+
+Changing the indexed key set or target scope starts a new export checkpoint and can
+replay a bootstrap window. Other selection changes apply from the next processed chunk.
+Replaying an uncommitted chunk can therefore produce different fields. Older logs stay as
+ingested. See [failover](./high-availability.md).
 
 ---
 

@@ -84,7 +84,16 @@ func applyGroupsSettings(g *groupsSettings, s map[string]string) error {
 			}
 			g.maxGroups = n
 		case "metadata_keys":
-			g.metadataKeys = splitCSV(v)
+			keys, err := metadataSelectors(k, v)
+			if err != nil {
+				return err
+			}
+			for _, key := range keys {
+				if isHardDeniedLogField(key) {
+					return fmt.Errorf("portkey groups: metadata_keys cannot include a hard-denied field")
+				}
+			}
+			g.metadataKeys = keys
 		case "emit_cost":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -102,6 +111,9 @@ func applyGroupsSettings(g *groupsSettings, s map[string]string) error {
 		case "api_key_ids":
 			g.apiKeyIDs = cleanAPIKeyIDs(v)
 		default:
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(k)), "metadata_") {
+				return fmt.Errorf("portkey groups: unknown metadata setting %q", k)
+			}
 			slog.Warn("portkey groups: ignoring unknown setting", "key", k)
 		}
 	}

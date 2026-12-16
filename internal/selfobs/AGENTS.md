@@ -16,6 +16,8 @@ config into selfobs structs and `internal/app` wires observers.
   `(*Metrics).With(tenant, pipeline)` appends pipeline labels when non-empty (`With("", "")` preserves
   legacy series; `leader` and memory gauges are never labelled).
 - `TenantBlocked` (`genai_otel_bridge_tenant_blocked`) carries `{tenant, reason}` only (never `pipeline`).
+- Count selected metadata bytes and omitted fields per processed log chunk, including replays. Keep
+  omission reasons bounded, separate from export failures. Never label a series with request keys or values.
 
 ## Traps & gates
 

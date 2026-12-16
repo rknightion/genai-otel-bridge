@@ -23,6 +23,9 @@ type GuardConfig struct {
 	// global DenyFieldKeys, which is the full floor+gray backstop. Never-subtractable content-floor keys are
 	// denied regardless of this map (IsContentFloorKey), so a per-loop entry can only release gray fields.
 	DenyFieldKeysByLoop map[string][]string
+	// MetadataByLoop isolates promoted metadata from all metric labels and
+	// other loops, even when multiple loops share one destination.
+	MetadataByLoop map[string]MetadataDeclarer
 	// PerSeriesBudget caps the ACTIVE label sets per metric name (and per logs loop): a label set counts
 	// against the budget until it has been idle for seenIdleWindow (#383). 0 or less means unlimited.
 	PerSeriesBudget int
@@ -61,6 +64,7 @@ type Guard struct {
 	// identity SanitizeLogs receives. A loop present here uses its own map; a loop absent falls back to
 	// `deny`. Written only at construction (read-only after), like allow/deny — no lock needed.
 	denyByLoop map[string]map[string]bool
+	metadata   map[string]metadataPolicy
 	// [ext-review-8] One *Guard is shared across all loop runners of a group (the composition root builds
 	// one per group of rows sharing a stack and an identity; a legacy install is one group), each running
 	// its own emit-worker goroutine, so the mutable cardinality state must be locked. allow/deny/denyByLoop are
@@ -68,6 +72,11 @@ type Guard struct {
 	mu   sync.Mutex
 	seen map[string]*seriesSeen // series → admitted labelset signatures with their last-seen time
 	now  func() time.Time
+}
+
+type metadataPolicy struct {
+	prefix  string
+	indexed map[string]bool
 }
 
 // NewGuard builds a Guard from config.
@@ -88,6 +97,16 @@ func NewGuard(cfg GuardConfig) *Guard {
 	}
 	for _, k := range cfg.DenyFieldKeys {
 		g.deny[k] = true
+	}
+	g.metadata = make(map[string]metadataPolicy, len(cfg.MetadataByLoop))
+	for loop, decl := range cfg.MetadataByLoop {
+		p := metadataPolicy{prefix: decl.MetadataPrefix(), indexed: make(map[string]bool)}
+		for _, k := range decl.IndexedKeys() {
+			if strings.HasPrefix(k, p.prefix) {
+				p.indexed[k] = true
+			}
+		}
+		g.metadata[loop] = p
 	}
 	if len(cfg.DenyFieldKeysByLoop) > 0 {
 		g.denyByLoop = make(map[string]map[string]bool, len(cfg.DenyFieldKeysByLoop))
@@ -146,6 +165,7 @@ func (g *Guard) SanitizeLogs(loop string, logs []model.LogRecord) ([]model.LogRe
 }
 
 func (g *Guard) okLog(loop string, lr model.LogRecord) bool {
+	meta := g.metadata[loop]
 	// #130: use THIS loop's effective denylist if it has one (a logs loop that opted a gray field in);
 	// otherwise the full global backstop. A per-loop entry only ever RELEASES gray fields — the
 	// never-subtractable floor is still enforced below via IsContentFloorKey — so scoping can only make a
@@ -163,11 +183,20 @@ func (g *Guard) okLog(loop string, lr model.LogRecord) bool {
 			if deny[k] || IsContentFloorKey(k) {
 				return false
 			}
+			if raw, ok := strings.CutPrefix(k, meta.prefix); meta.prefix != "" && ok {
+				if raw == "" || IsMetadataContentKey(raw) || IsGrayField(raw) {
+					return false
+				}
+			}
 		}
 	}
 	// Allow-list on the indexed (stream-label) tier only — default-deny, exactly like Sample.Labels.
 	for k := range lr.IndexedAttributes {
-		if !g.allow[k] { // [CP-C6] empty allow-list ⇒ deny all indexed keys
+		if meta.prefix != "" && strings.HasPrefix(k, meta.prefix) {
+			if !meta.indexed[k] {
+				return false
+			}
+		} else if !g.allow[k] { // [CP-C6] empty allow-list ⇒ deny all indexed keys
 			return false
 		}
 	}

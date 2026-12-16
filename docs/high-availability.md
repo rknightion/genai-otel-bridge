@@ -162,9 +162,12 @@ API, producing byte-identical OTLP output. Mimir accepts re-emission of the same
 `(series, timestamp, value)` tuple as a no-op.
 
 **For logs (logs_export, runs):** delivery is **at-least-once**. An in-flight page that was
-emitted but not checkpointed may be re-emitted by the new leader. Loki deduplicates
-byte-identical log records. A mid-window leader change restarts the window from the last
-checkpointed page.
+emitted but not checkpointed may be re-emitted by the new leader. For Portkey, a saved chunk
+cursor resumes with a fresh signed URL. A tenant export must first pass a fresh job
+identity check. The bridge can replay an uncommitted chunk with the current selection
+policy, so its attributes may differ across attempts. Changing the indexed schema or
+the target scope starts a separate checkpoint. Use [Portkey groups](./portkey.md#groups-loop)
+for request and cost totals.
 
 ---
 

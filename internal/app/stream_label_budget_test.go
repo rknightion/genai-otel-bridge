@@ -25,6 +25,24 @@ func nIndexedFields(n int) string {
 	return strings.Join(xs, ",")
 }
 
+func TestMetadataPromotionsCountAgainstStreamBudget(t *testing.T) {
+	cfg := logsExportConfig("http://127.0.0.1:1", "127.0.0.1")
+	settings := cfg.Sources[0].Loops["logs_export"].Settings
+	settings["metadata_indexed_fields"] = nIndexedFields(10)
+	ef, tf := fixedFactories(noopEmitter{}, schedule.NoopMetrics{})
+	build := func() error {
+		_, err := Build(t.Context(), cfg, assemblyCheckpointer(t), coordinate.Noop{}, ef, tf, Options{})
+		return err
+	}
+	if err := build(); err == nil || !strings.Contains(err.Error(), "max_stream_label_keys") {
+		t.Fatalf("expected 16-label rejection, got %v", err)
+	}
+	settings["metadata_exclude_fields"] = "ix0"
+	if err := build(); err != nil {
+		t.Fatalf("excluding one promotion should fit the 15-label budget: %v", err)
+	}
+}
+
 // TestBuildRejectsIndexedFieldsOverLokiStreamLabelBudget: a logs loop whose product identity resource
 // attrs (3 — service.name/service.namespace/deployment.environment.name, all in the GC Loki default-promoted
 // set) plus its indexed attrs (base 2 + extra_indexed_fields) would exceed

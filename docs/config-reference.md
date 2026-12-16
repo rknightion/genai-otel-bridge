@@ -143,7 +143,8 @@ Each entry in the `sources` list has:
 
 The validator, `Config.Validate` in `internal/config/config.go`, is the authoritative list and runs at startup. These are the main rules, not every check:
 
-- `emit.telemetry.otlp.endpoint` is required.
+- The legacy shape requires `emit.telemetry.otlp.endpoint`. The [tenant shape](#tenant-shape)
+  uses each target's destination and requires `emit.self.otlp`.
 - `queue.emit_workers` must be exactly 1.
 - `ha.checkpoint=file` with `ha.coordinator=lease` is rejected.
 - `ha.coordinator=dynamodb` requires `ha.checkpoint=dynamodb` (they share one table).
@@ -167,19 +168,21 @@ The validator, `Config.Validate` in `internal/config/config.go`, is the authorit
 
 ## Tenant shape
 
-A config whose `tenants` map has at least one entry has the tenant shape, from the version that
-enables it. `sources` must then be empty and `emit.telemetry` must have no endpoint, instance id or
-token; with no tenants the legacy shape applies and `defaults` must be absent. `governance`, `queue`, `ha`,
-`log` and `selfobs` apply to the whole install. The guide is [Multi-tenancy](./multi-tenancy.md).
+A non-empty `tenants` map selects the tenant shape. Leave `sources` and `emit.telemetry` empty.
+With no tenants the legacy shape applies and `defaults` must be empty. The top-level `identity`
+identifies the install's self-telemetry. The `governance`, `queue`, `ha`, `log` and `selfobs`
+settings apply to the whole install. See [Multi-tenancy](./multi-tenancy.md) for a worked example.
 
 | Key | Meaning |
 | --- | --- |
 | `emit.self.otlp` | Required. Where self-telemetry goes; it never falls back to a tenant's destination. |
-| `defaults.<type>.loops.<loop>` | The loop blocks every target of that source type uses. Each must be complete. A target has no `loops` block. |
+| `defaults.<type>.loops.<loop>` | Shared loop configuration for all targets of this type. Set cadence and other loop fields here. A target has no `loops` block. |
+| `tenants.<id>.overrides.<type>.loops.<loop>.enabled` | Optional boolean. Omit to inherit the default. Use `true` to enable or `false` to disable for every target of this type in this tenant. |
+| `tenants.<id>.overrides.<type>.loops.<loop>.settings` | Optional string map. Each supplied value replaces that setting for the tenant. Unspecified settings stay in place. Use `""` to clear a list such as `metadata_keys`. |
 | `tenants.<id>.identity` | Required, with `service_namespace` and `deployment_environment`. It does not fall back to the top-level `identity`. |
 | `tenants.<id>.destinations.<name>.otlp` | `endpoint`, `instance_id` and `token_file`, all required. `token_file` is a bare file name in the tenant's secrets directory. |
 | `tenants.<id>.targets.<name>.source` | `type`, `base_url`, `auth` (`header` and `value_file`), `rate_limit` and the optional HTTP settings. No `enabled`, `source_instance` or `loops`. |
-| `tenants.<id>.targets.<name>.scope` | Required, with `name` and `id`: the one workspace the key reads. |
+| `tenants.<id>.targets.<name>.scope` | Required. For Portkey, set `name` to the workspace slug and `id` to its workspace ID. |
 | `tenants.<id>.targets.<name>.destination` | The name of a destination of the same tenant. |
 | `tenants.<id>.targets.<name>.identity` | Optional. Replaces the tenant's identity whole. |
 
@@ -188,11 +191,20 @@ Rules the loader and the config check enforce:
 - Tenant, destination and target names match `[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?`.
 - Nothing under `tenants` or `defaults` is an `${ENV}` or `file:` reference. Secrets are files named by
   `token_file` and `value_file`.
-- Every URL and endpoint is `https://` (a destination has no plain-text setting).
-- No two tenants share a stack, and no scope name or id appears in two tenants.
+- Each override must name a source type used by the tenant and a loop declared for it under
+  `defaults`. The bridge validates the merged loop. Only `enabled` and `settings` can be overridden.
+- Use `https://` for destinations. Only loopback development endpoints may use plain text.
+- No two tenants share a stack, scope name or scope ID. The ownership check ignores case.
+  Preserve the exact workspace values for requests and job checks. Control characters and
+  surrounding whitespace are invalid.
 - Two targets of one tenant that share a stack must differ in identity.
-- A target must not set `settings.expected_workspace`: the scope replaces it.
-- `ha.coordinator` must be `lease` and `ha.checkpoint` must be `configmap`. A loop that emits log records is refused.
+- Omit `settings.expected_workspace` from every Portkey loop and `settings.workspace_id` from
+  `logs_export`. The target supplies both. Tenant log loops must bind exports to the target's scope.
+- Portkey `analytics.max_backfill`, `groups.settings.window_span` and both `logs_export.settings.window`
+  and `logs_export.settings.max_backfill` are limited to `144h` on enabled loops. See the
+  [workspace checks](./multi-tenancy.md#how-portkey-log-exports-verify-the-workspace) and
+  [Portkey settings](./portkey.md) before enabling exports.
+- `ha.coordinator` must be `lease` and `ha.checkpoint` must be `configmap`.
 
 Two rules need the tenants' secrets and so are checked when the pod starts, not by the config
 check: an unreadable secret file and a source API key shared by two targets. Each blocks the tenant

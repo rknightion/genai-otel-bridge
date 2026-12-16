@@ -3,12 +3,12 @@
 package selfobs
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
-
-	"os"
 
 	"gopkg.in/yaml.v3"
 )
@@ -21,6 +21,7 @@ var perPipelineRules = []string{
 	"alertrule-bucket-revised-after-settle.yaml",
 	"alertrule-data-loss.yaml",
 	"alertrule-emit-failing.yaml",
+	"alertrule-export-pipeline-data-incomplete.yaml",
 	"alertrule-loop-degraded.yaml",
 	"alertrule-poller-stale.yaml",
 	"alertrule-queue-backpressure.yaml",
@@ -42,7 +43,6 @@ var unchangedRules = []string{
 	"alertrule-upstream-error-budget.yaml",
 	"recordingrule-upstream-error-ratio-5m.yaml",
 	"recordingrule-scrape-present.yaml",
-	"alertrule-export-pipeline-data-incomplete.yaml",
 	"alertrule-workspace-scope-permission-denied.yaml",
 }
 
@@ -139,5 +139,28 @@ func TestBundledRuleGroupings(t *testing.T) {
 		if !strings.Contains(string(b), "noDataState: Ok") {
 			t.Errorf("%s: no data must be healthy (noDataState: Ok)", want.file)
 		}
+	}
+}
+
+func TestExportAlertPreservesFailureReasons(t *testing.T) {
+	es, _ := exprs(t, "../../deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml")
+	e := strings.Join(es, "\n")
+	group := byClauseRe.FindStringSubmatch(e)
+	for _, label := range []string{"source", "loop", "reason"} {
+		if group == nil || !hasLabel(group[1], label) {
+			t.Errorf("export alert loses %s: %s", label, e)
+		}
+	}
+	matcher := regexp.MustCompile(`genai_otel_bridge_source_data_incomplete_total\{[^}]*\breason=~"([^"]+)"`).FindStringSubmatch(e)
+	if matcher == nil {
+		t.Fatalf("missing export failure reason filter: %s", e)
+	}
+	got := strings.Split(matcher[1], "|")
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"export_failed", "export_stuck", "window_oversize"}) {
+		t.Errorf("unexpected export failure reasons: %v", got)
+	}
+	if strings.Contains(e, "genai_otel_bridge_metadata_fields_omitted_total") {
+		t.Errorf("omitted fields must not trigger the export failure alert: %s", e)
 	}
 }

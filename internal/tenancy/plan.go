@@ -143,8 +143,9 @@ func resolveTenants(cfg *config.Config) (Plan, error) {
 				if f.value == "" {
 					continue
 				}
-				if owner, ok := scopeOwner[f.field][f.value]; !ok {
-					scopeOwner[f.field][f.value] = id
+				key := config.ScopeOwnershipKey(f.value)
+				if owner, ok := scopeOwner[f.field][key]; !ok {
+					scopeOwner[f.field][key] = id
 				} else if owner != id {
 					errs = append(errs, fmt.Errorf("tenants.%s.targets.%s.scope.%s %q is also used by tenant %s: a scope belongs to one tenant", id, tn, f.field, f.value, owner))
 				}
@@ -208,7 +209,7 @@ func resolveTenants(cfg *config.Config) (Plan, error) {
 						AllowHosts:   slices.Clone(tg.Source.HTTP.AllowHosts),
 						AllowPrivate: tg.Source.HTTP.AllowPrivate,
 					},
-					Loops: copyLoops(cfg.Defaults[tg.Source.Type].Loops),
+					Loops: copyLoops(cfg.Defaults[tg.Source.Type].Loops, tc.Overrides[tg.Source.Type].Loops),
 					Scope: tg.Scope,
 				},
 				Destination: config.OTLPConn{Endpoint: dest.OTLP.Endpoint, InstanceID: dest.OTLP.InstanceID},
@@ -224,15 +225,14 @@ func resolveTenants(cfg *config.Config) (Plan, error) {
 
 // copyLoops deep-copies a defaults loop map: a new map, and in each block a new graphs slice and a new
 // settings map, so no two rows share one.
-func copyLoops(in map[string]config.LoopConfig) map[string]config.LoopConfig {
+func copyLoops(in map[string]config.LoopConfig, overrides map[string]config.LoopOverride) map[string]config.LoopConfig {
 	if in == nil {
 		return nil
 	}
 	out := make(map[string]config.LoopConfig, len(in))
 	for name, lc := range in {
 		lc.Graphs = slices.Clone(lc.Graphs)
-		lc.Settings = maps.Clone(lc.Settings)
-		out[name] = lc
+		out[name] = overrides[name].Apply(lc)
 	}
 	return out
 }

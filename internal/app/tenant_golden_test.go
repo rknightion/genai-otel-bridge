@@ -264,6 +264,8 @@ var goldenSelfLabelSets = map[string][]string{
 	"genai_otel_bridge_last_success_timestamp_seconds": {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
 	"genai_otel_bridge_leader":                         {""},
 	"genai_otel_bridge_loop_degraded":                  {"loop=analytics,pipeline=team-a.prod,reason=scope_mismatch,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_metadata_fields_omitted_total":  {"loop=logs_export,pipeline=team-a.prod,reason=field_limit,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_metadata_selected_bytes_total":  {"loop=logs_export,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
 	"genai_otel_bridge_new_label_values_total":         {"pipeline=team-a.prod,series=portkey_api_requests,tenant=team-a"},
 	"genai_otel_bridge_queue_depth":                    {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
 	"genai_otel_bridge_samples_capped_total":           {"loop=analytics,pipeline=team-a.prod,reason=dpm,source=mt.team-a.prod,tenant=team-a"},
@@ -311,6 +313,8 @@ func TestTenantSelfMetricLabelSetsGolden(t *testing.T) {
 	m.SamplesCapped(id, 1)
 	m.SourceCapability(id.Loop, id.Source, "requests", "no-data")
 	m.SourceDataIncomplete(id.Loop, id.Source, "window_truncated")
+	m.MetadataSelectedBytes("logs_export", id.Source, 42)
+	m.MetadataFieldsOmitted("logs_export", id.Source, "field_limit", 2)
 	m.AuthError("analytics", "mt.team-a.prod")
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1700, 0))

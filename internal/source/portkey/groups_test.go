@@ -4,11 +4,57 @@ package portkey
 
 import (
 	"encoding/json"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/model"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
+
+func TestGroupsMetadataSelection(t *testing.T) {
+	rows := metaRows("blue")
+	rows.Data[0]["cost"] = json.RawMessage("125")
+	var requests []string
+	srv := fakeGroups(t, map[string][]groupsResponse{"metadata/team": {rows}}, nil, &requests)
+	defer srv.Close()
+	if _, err := New(groupsCfg(srv, map[string]string{"metadata_key": "team"}), source.Deps{}); err == nil {
+		t.Fatal("misspelled metadata setting accepted")
+	}
+	for _, key := range []string{"*", "team?", "team,team", "messageS", "gen_ai.prompt.0.content", "Input-Value", "api.key"} {
+		if _, err := New(groupsCfg(srv, map[string]string{"metadata_keys": key}), source.Deps{}); err == nil {
+			t.Errorf("invalid group key %q accepted", key)
+		}
+	}
+	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+	for _, key := range []string{"", "team"} {
+		l := mkGroups(t, groupsCfg(srv, map[string]string{"metadata_keys": key, "emit_prompts": "false", "api_key_ids": "key-a"}), source.Deps{}, now)
+		batch, err := l.Collect(t.Context(), model.Watermark{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key == "" {
+			if len(batch.Samples) != 0 || len(requests) != 1 || !strings.Contains(requests[0], "/groups/ai-models?") {
+				t.Fatalf("empty metadata_keys enabled metadata grouping: requests %v, samples %v", requests, batch.Samples)
+			}
+			continue
+		}
+		if len(requests) != 3 || !strings.Contains(requests[2], "/groups/metadata/team?") || !strings.Contains(requests[2], "api_key_ids=key-a") {
+			t.Fatalf("wanted only the selected metadata endpoint with the original filter: %v", requests)
+		}
+		values := map[string]float64{}
+		for _, sample := range batch.Samples {
+			if !maps.Equal(sample.Labels, map[string]string{"metadata_key": "team", "metadata_value": "blue"}) {
+				t.Fatalf("unexpected group labels: %+v", sample)
+			}
+			values[sample.Name] = sample.Value
+		}
+		if !maps.Equal(values, map[string]float64{"portkey_api_requests_by_metadata": 10, "portkey_api_cost_usd_by_metadata": 1.25}) {
+			t.Fatalf("unexpected metadata gauges: %+v", values)
+		}
+	}
+}
 
 // realAIModels24h is a verbatim capture of GET /v1/analytics/groups/ai-models over 24h (groups PoC,
 // 2026-06-19). Used to assert the decoder handles the ACTUAL wire shape: flat window-total rows, no

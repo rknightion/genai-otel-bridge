@@ -5,9 +5,9 @@ description: How genai-otel-bridge enforces content-free telemetry — field all
 
 # Content Governance
 
-Content governance is a **release gate**, not an optional nicety. genai-otel-bridge is designed
-to emit only operational telemetry — never prompt text, completion text, message bodies, or
-injected PII. This page explains the three-layer model that enforces that guarantee.
+The bridge never asks for prompts, completions or raw request metadata. Product logs have
+an empty body. Keep producer-supplied metadata operational. A name and size check cannot
+detect arbitrary private text inside a string.
 
 ---
 
@@ -18,8 +18,8 @@ Source loop
     │  produces model.Batch (Samples + LogRecords)
     │
     ▼
-[1] Source strip (default-deny allow-list, per-source)
-    │  drops all fields not on the explicit allow-list
+[1] Source strip (per source)
+    │  selects allowed top-level fields and eligible Portkey metadata scalars
     │  hard-denied content fields (inputs/outputs/messages/metadata/…) cannot be opted in
     │
     ▼
@@ -33,11 +33,18 @@ model.Batch emitted via OTLP
 
 ### Layer 1 — source strip (per-source, default-deny)
 
-Each source package (`portkey/logs_strip.go`, `langsmith/runs_strip.go`) implements a
-**default-deny allow-list**: only the fields on the list are passed through; everything
-else is silently dropped. This is the primary content control.
+The source allow-lists top-level fields. On enabled Portkey exports, the bridge also
+selects first-level scalars from the injected `metadata` object. The raw object and
+`portkeyHeaders` stay blocked. See [selection and limits](./portkey.md#selection-and-limits)
+for the default behaviour on upgrade and the `named` and `off` modes.
 
-The allow-list has two tiers:
+Automatic selection skips known personal fields and the free-text keys `events`,
+`extra`, `serialized`, `manifest`, `s3_urls`, `error` and `name`. An operator may still
+approve individual non-prohibited keys as bare record fields. The guard independently
+checks prefixed keys after normalisation. A log promotion grants only that loop permission
+to index the declared key. It grants no metric label permission.
+
+The bridge sends two kinds of log attribute.
 
 - **Indexed attributes** — low-cardinality identity/routing fields (e.g. `run_type`,
   `status`, `ai_model`). These map to `model.LogRecord.IndexedAttributes` and, when

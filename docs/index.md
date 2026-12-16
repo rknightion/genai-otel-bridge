@@ -9,12 +9,14 @@ A vendor-neutral Go service that pulls **operational telemetry** from AI-platfor
 
 It targets two categories of source:
 
-- **LLM gateways** (e.g. Portkey) — request, cost, token, latency, and error analytics, plus per-request content-free log records.
+- **LLM gateways** (e.g. Portkey) — request, cost, token, latency, and error analytics, plus per-request logs with [bounded metadata](./portkey.md#request-metadata).
 - **LLM evaluation and observability platforms** (e.g. LangSmith) — session and evaluation statistics, plus a content-free run index.
 
-**Content-free by design:** `genai-otel-bridge` never requests prompt or response bodies. An outbound field allow/deny-list governs every emitted field — operational telemetry (latency, tokens, cost, errors) only. This guarantee is enforced as a release gate.
+The bridge never requests prompts or response bodies. Enabled Portkey logs include
+eligible scalar metadata by default. Keep that metadata operational or choose explicit
+selection. Indexing and metric grouping are separate opt-ins.
 
-`genai-otel-bridge` is designed to sit on the production observability critical path. It is leader-elected (single-emit, no duplicates), self-observing, and resilient to downstream slowness.
+`genai-otel-bridge` is designed to sit on the production observability critical path. It is leader-elected, self-observing, and resilient to downstream slowness.
 
 ---
 

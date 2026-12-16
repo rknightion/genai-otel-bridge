@@ -232,6 +232,46 @@ groups:
         requirement_level:
           conditionally_required: "in tenant shape"
 
+  - id: metric.genai_otel_bridge_metadata_fields_omitted_total
+    type: metric
+    metric_name: genai_otel_bridge_metadata_fields_omitted_total
+    stability: development
+    brief: "Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again."
+    instrument: counter
+    unit: ""
+    attributes:
+      - ref: source
+        requirement_level: required
+      - ref: loop
+        requirement_level: required
+      - ref: reason
+        requirement_level: required
+      - ref: tenant
+        requirement_level:
+          conditionally_required: "in tenant shape"
+      - ref: pipeline
+        requirement_level:
+          conditionally_required: "in tenant shape"
+
+  - id: metric.genai_otel_bridge_metadata_selected_bytes_total
+    type: metric
+    metric_name: genai_otel_bridge_metadata_selected_bytes_total
+    stability: development
+    brief: "UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again."
+    instrument: counter
+    unit: ""
+    attributes:
+      - ref: source
+        requirement_level: required
+      - ref: loop
+        requirement_level: required
+      - ref: tenant
+        requirement_level:
+          conditionally_required: "in tenant shape"
+      - ref: pipeline
+        requirement_level:
+          conditionally_required: "in tenant shape"
+
   - id: metric.genai_otel_bridge_new_label_values_total
     type: metric
     metric_name: genai_otel_bridge_new_label_values_total

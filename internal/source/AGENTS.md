@@ -11,6 +11,9 @@ governance guard. Isolated from runtime packages (`depguard`-enforced).
 - **Every loop must implement `SeriesDeclarer`** (#63; logs-only loops return an empty slice). Logs
   loops promoting `IndexedAttributes` implement `IndexedKeyDeclarer` for startup Loki label-budget
   checks.
+- `ScopedLogLoop` binds exports to the target scope. `MetadataDeclarer` lets the guard
+  recheck prefixed metadata names and permit only that loop's declared resource promotions.
+  The optional `Deps.OnMetadata` callback records selected bytes and bounded omissions.
 - `ValidateOwnership` normalises names via `NormalizeSeriesName` (dots to `_`, lowercase), and does
   not yet model unit-suffix/`_total` transforms (extend if unit-suffixed/counter series are added).
 - Sentinel errors: `ErrQuotaExceeded`, `ErrGranularityUnexpected`, `ErrAuth` (`source.WrapAuth`,

@@ -18,6 +18,7 @@ import (
 
 	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // defaultDownloadMaxBytes caps a single signed-URL object read (defence against a server returning an
@@ -33,6 +34,10 @@ const defaultDownloadMaxBytes = 512 << 20 // 512 MiB
 // Overridable per-loop via logsExportLoop.maxLineBytes so the skip path is testable
 // without a multi-MiB fixture. See readLine / downloadChunk.
 const maxLogLineBytes = 1 << 20 // 1 MiB
+
+// Stop on a whole row, allowing at most one record's selection beyond the
+// threshold. Keep the line and byte offsets aligned for a Range resume.
+const maxChunkMetadataBytes = 1 << 20
 
 // lineReadBufBytes is the bufio.Reader working-buffer size for the JSONL line reader — the chunk of a
 // long line held in memory per underlying read. A normal line is accumulated up to the line cap; an
@@ -196,10 +201,12 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 		}
 	}
 
-	recs = make([]model.LogRecord, 0, max)
-	for linesRead < max {
+	var stats source.MetadataStats
+	recs = make([]model.LogRecord, 0, min(max, portkeyPageSizeMax))
+	for linesRead < max && stats.SelectedBytes < maxChunkMetadataBytes {
 		line, tooLong, c, rerr := readLine(br, lineCap)
 		if errors.Is(rerr, io.EOF) {
+			eof = true
 			break
 		}
 		consumed += int64(c)
@@ -228,7 +235,12 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 			l.lineMalformed()
 			continue
 		}
-		rec := l.policy.strip(raw, fallbackTS)
+		if l.workspaceFromScope {
+			if err := l.checkRowScope(line, raw); err != nil {
+				return nil, 0, 0, false, err // reject this entire chunk, including preceding rows
+			}
+		}
+		rec := l.policy.stripWithStats(raw, fallbackTS, &stats)
 		// Operationally honest: if a trace-id field is configured and its value was present (shipped as an
 		// attr) but did not parse to a UUID, the OTLP trace_id mapping was lost — count it so a systematically
 		// broken upstream format is alertable (the log record itself is unaffected).
@@ -245,15 +257,17 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 		// and a page legitimately near 512 MiB is itself a mis-sized window. Raise the cap / shrink window.)
 		return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url object exceeds %d bytes (truncated) — raise download cap / shrink window", maxBytes)
 	}
-	// Fewer than a full chunk ⇒ end of page. A chunk that read exactly `max` lines may still have consumed
-	// the last byte of the object (a page that is an exact multiple of `max`): peek one byte so that case
+	// A chunk stopped by either the line or the selected metadata limit may have consumed
+	// the last byte of the object. Peek one byte so that case
 	// is eof too, instead of asking the next tick for a Range that starts at the object length, which an
 	// RFC 7233 store answers 416. Any Peek error other than io.EOF leaves eof=false; the next chunk surfaces it.
-	eof = linesRead < max
 	if !eof {
 		if _, perr := br.Peek(1); perr == io.EOF {
 			eof = true
 		}
+	}
+	if l.onMetadata != nil && linesRead > 0 {
+		l.onMetadata("logs_export", l.sourceInstance, stats)
 	}
 	return recs, linesRead, base + consumed, eof, nil
 }

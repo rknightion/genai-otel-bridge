@@ -26,7 +26,7 @@ groups:
       - id: reason
         type: string
         stability: development
-        brief: Bounded cause string for skipped samples, incomplete data, loop degradation, capping or blocked tenants.
+        brief: Bounded cause string for skipped samples, omitted metadata, incomplete data, loop degradation, capping or blocked tenants.
         examples: ["window_truncated", "too_old", "dpm", "scope_mismatch", "secret_unreadable"]
       - id: kind
         type: string

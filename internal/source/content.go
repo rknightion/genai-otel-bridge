@@ -58,3 +58,59 @@ func IsContentFloorKey(k string) bool {
 	}
 	return false
 }
+
+// GrayFields are free-text fields released only by an explicit opt-in.
+func GrayFields() []string {
+	return []string{"events", "extra", "serialized", "manifest", "s3_urls", "error", "name"}
+}
+
+// ComparableField uses the same conservative comparison before selection and after log attribute
+// normalisation. Differences in punctuation or case must not hide a body field.
+func ComparableField(k string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			return r + ('a' - 'A')
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		}
+		return -1
+	}, k)
+}
+
+func fieldSet(keys []string) map[string]bool {
+	m := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		m[ComparableField(k)] = true
+	}
+	return m
+}
+
+var grayFields = fieldSet(GrayFields())
+var metadataFloor = fieldSet(append(AbsoluteNeverDenyKeys(),
+	"prompt", "completion", "headers", "authorization", "api_key", "password", "secret", "token"))
+var metadataContentPrefixes = func() []string {
+	prefixes := slices.Clone(genAIContentPrefixes)
+	for i, p := range prefixes {
+		prefixes[i] = ComparableField(p)
+	}
+	return prefixes
+}()
+
+// IsGrayField identifies free-text fields in automatically selected metadata.
+func IsGrayField(k string) bool { return grayFields[ComparableField(k)] }
+
+// IsMetadataContentKey recognises reserved fields even after a destination
+// replaces separators. Call with the source's metadata namespace removed.
+func IsMetadataContentKey(k string) bool {
+	key := ComparableField(k)
+	if metadataFloor[key] {
+		return true
+	}
+	for _, p := range metadataContentPrefixes {
+		if strings.HasPrefix(key, p) {
+			return true
+		}
+	}
+	return false
+}

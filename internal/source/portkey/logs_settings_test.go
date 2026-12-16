@@ -342,3 +342,61 @@ func TestLogsSettingsTrimsSingleValues(t *testing.T) {
 		t.Fatal("a whitespace-only workspace_id must still be rejected as missing")
 	}
 }
+
+func TestLogsMetadataSettingsValidation(t *testing.T) {
+	f := newFakeExport(t, 0, nil)
+	for _, invalid := range []map[string]string{
+		{"metadata_exclude_field": "team"},
+		{"metadata_keys": "team"},
+		{"metadata_mode": "everything"},
+		{"metadata_mode": ""},
+		{"metadata_max_fields": "0"},
+		{"metadata_max_fields": "97"},
+		{"metadata_max_value_bytes": "2049"},
+		{"metadata_max_total_bytes": "49153"},
+		{"metadata_max_total_bytes": "1k"},
+		{"metadata_indexed_fields": "team.*"},
+		{"metadata_indexed_fields": "team,team"},
+		{"metadata_exclude_fields": "owner,,ref"},
+		{"metadata_exclude_fields": "*"},
+		{"metadata_record_fields": "?"},
+		{"metadata_trace_id_field": "ref*"},
+		{"metadata_indexed_fields": "error"},
+		{"metadata_indexed_fields": "data-classification"},
+		{"metadata_trace_id_field": "events"},
+		{"trace_id_field": "source"},
+		{"trace_id_field": "name"},
+		{"requested_data": "*"},
+		{"extra_record_fields": "*"},
+		{"metadata_indexed_fields": "gen-ai.completion.0.content"},
+		{"metadata_record_fields": "Input_Value"},
+		{"metadata_trace_id_field": "portkey_headers"},
+		{"requested_data": "id,GEN_AI_PROMPT_0_CONTENT"},
+		{"extra_record_fields": "portkey.meta.team"},
+		{"extra_indexed_fields": "portkey_meta_team"},
+		{"trace_id_field": "portkey_meta_ref"},
+		{"metadata_record_fields": "portkey_meta_team"},
+		{"metadata_record_fields": "a.b,a-b"},
+		{"metadata_record_fields": "a.b", "metadata_indexed_fields": "a_b"},
+		{"metadata_indexed_fields": "r-s", "metadata_trace_id_field": "r.s"},
+		{"metadata_record_fields": "source"},
+		{"metadata_record_fields": "api-key-use-case"},
+		{"metadata_record_fields": "ai.model"},
+		{"metadata_trace_id_field": "id"},
+		{"metadata_record_fields": "corr.id", "trace_id_field": "corr-id"},
+		{"metadata_trace_id_field": "ref_id", "extra_record_fields": "ref.id"},
+		{"metadata_record_fields": "ref.id", "extra_indexed_fields": "ref-id"},
+	} {
+		if _, err := New(logsCfg(f.srv, invalid), source.Deps{}); err == nil {
+			t.Errorf("accepted invalid metadata settings %v", invalid)
+		}
+	}
+	// Allow exclusions even for protected keys. Empty strings clear lists.
+	_, err := New(logsCfg(f.srv, map[string]string{
+		"metadata_mode": "named", "metadata_max_fields": "96", "metadata_max_total_bytes": "49152", "metadata_max_value_bytes": "2048",
+		"metadata_record_fields": "", "metadata_exclude_fields": "prompt,owner,secret", "metadata_indexed_fields": "",
+	}), source.Deps{})
+	if err != nil {
+		t.Fatalf("valid metadata settings rejected: %v", err)
+	}
+}

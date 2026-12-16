@@ -163,3 +163,47 @@ func TestSanitizeLogsBudget(t *testing.T) {
 		t.Fatalf("kept=%d want 3 (a,b,a)", len(kept))
 	}
 }
+
+type testMetadata []string
+
+func (testMetadata) MetadataPrefix() string  { return "meta_" }
+func (d testMetadata) IndexedKeys() []string { return d }
+
+func TestMetadataGuardIsolation(t *testing.T) {
+	g := NewGuard(GuardConfig{
+		AllowLabelKeys: []string{"meta_unlisted"},
+		MetadataByLoop: map[string]MetadataDeclarer{
+			"a": testMetadata{"meta_team", "meta_gen_ai_prompt_0_content"},
+			"b": testMetadata{},
+		},
+	})
+	for _, tc := range []struct {
+		loop, field   string
+		indexed, keep bool
+	}{
+		{"a", "meta_team", true, true},
+		{"b", "meta_team", true, false},
+		{"b", "meta_team", false, true},
+		{"a", "meta_unlisted", true, false},
+		{"a", "meta_gen_ai_prompt_0_content", true, false},
+		{"b", "meta_GEN_AI_output_messages_2", false, false},
+		{"a", "meta_Inputs_Preview", false, false},
+		{"b", "meta_Extra", false, false},
+		{"a", "meta_output_value", false, false},
+		{"a", "meta_Prompt", false, false},
+	} {
+		lr := logRecord(nil, nil, "")
+		if tc.indexed {
+			lr.IndexedAttributes = map[string]string{tc.field: "x"}
+		} else {
+			lr.RecordAttributes = map[string]string{tc.field: "x"}
+		}
+		kept, _ := g.SanitizeLogs(tc.loop, []model.LogRecord{lr})
+		if (len(kept) == 1) != tc.keep {
+			t.Errorf("%+v: kept %d", tc, len(kept))
+		}
+	}
+	if g.allow["meta_team"] {
+		t.Error("promoting a log field also allowed a metric label")
+	}
+}

@@ -112,6 +112,22 @@ const (
 	LoopDegradedDescription = "1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends"
 )
 
+// MetadataFieldsOmittedTotal is the counter genai_otel_bridge_metadata_fields_omitted_total: Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again.
+// Attributes: loop, pipeline, reason, source, tenant.
+const (
+	MetadataFieldsOmittedTotalName        = "genai_otel_bridge_metadata_fields_omitted_total"
+	MetadataFieldsOmittedTotalUnit        = ""
+	MetadataFieldsOmittedTotalDescription = "Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again."
+)
+
+// MetadataSelectedBytesTotal is the counter genai_otel_bridge_metadata_selected_bytes_total: UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again.
+// Attributes: loop, pipeline, source, tenant.
+const (
+	MetadataSelectedBytesTotalName        = "genai_otel_bridge_metadata_selected_bytes_total"
+	MetadataSelectedBytesTotalUnit        = ""
+	MetadataSelectedBytesTotalDescription = "UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again."
+)
+
 // NewLabelValuesTotal is the counter genai_otel_bridge_new_label_values_total: new label-value combinations seen per series
 // Attributes: pipeline, series, tenant.
 const (

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,6 +29,7 @@ import (
 // request and grouping dimensions so automatic promotion cannot pass unnoticed.
 type logTarget struct {
 	row                        tenancy.Row
+	metadataOff                bool
 	foreign                    atomic.Bool
 	downloads, records, groups atomic.Int32
 }
@@ -66,9 +66,10 @@ func (lt *logTarget) servePortkey(t *testing.T, w http.ResponseWriter, r *http.R
 			Workspace string   `json:"workspace_id"`
 			Data      []string `json:"requested_data"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Workspace != row.Source.Scope.ID || slices.Contains(req.Data, "metadata") {
-			t.Errorf("wrong export projection or workspace: %+v, %v", req, err)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Workspace != row.Source.Scope.ID {
+			t.Errorf("wrong export workspace: %+v, %v", req, err)
 		}
+		checkExportProjection(t, req.Data, !lt.metadataOff)
 		write(map[string]any{"id": "job", "total": 1})
 	case "/logs/exports/job/start":
 		write(map[string]string{"message": "queued"})
@@ -120,9 +121,12 @@ func (lt *logTarget) receive(t *testing.T, r *http.Request) {
 	}
 	for _, rl := range req.ResourceLogs {
 		res := logFields(rl.Resource.Attributes)
-		wantTeam, wantFeature := "", "search"
+		wantTeam, wantRecordTeam, wantFeature := "", row.Tenant, "search"
 		if row.Tenant == "team-a" {
 			wantTeam, wantFeature = row.Tenant, ""
+		}
+		if lt.metadataOff {
+			wantRecordTeam, wantFeature = "", ""
 		}
 		if res[tenancy.PipelineAttribute] != row.Pipeline || res["service.namespace"] != row.Identity["service.namespace"] || res["portkey_meta_team"] != wantTeam || res["portkey_meta_feature"] != "" {
 			t.Errorf("wrong resource for %s: %v", row.Pipeline, res)
@@ -130,7 +134,7 @@ func (lt *logTarget) receive(t *testing.T, r *http.Request) {
 		for _, scope := range rl.ScopeLogs {
 			for _, record := range scope.LogRecords {
 				fields := logFields(record.Attributes)
-				if fields["id"] != row.Pipeline || fields["portkey_meta_team"] != row.Tenant || fields["portkey_meta_feature"] != wantFeature {
+				if fields["id"] != row.Pipeline || fields["portkey_meta_team"] != wantRecordTeam || fields["portkey_meta_feature"] != wantFeature {
 					t.Errorf("wrong log for %s: %v", row.Pipeline, fields)
 				}
 				lt.records.Add(1)
@@ -140,24 +144,39 @@ func (lt *logTarget) receive(t *testing.T, r *http.Request) {
 }
 
 func TestCrossTenantLogExports(t *testing.T) {
+	t.Run("default", func(t *testing.T) { checkTenantLogExports(t, false) })
+	t.Run("named_override_of_off", func(t *testing.T) { checkTenantLogExports(t, true) })
+}
+
+func checkTenantLogExports(t *testing.T, namedOverride bool) {
+	t.Helper()
 	cfg, _ := loadTenantFixture(t, "../config/testdata/tenants.yaml")
 	a := cfg.Tenants["team-a"]
 	delete(a.Targets, "staging")
-	a.Overrides = map[string]config.SourceOverrides{"portkey": {Loops: map[string]config.LoopOverride{
-		"logs_export": {Settings: map[string]string{"metadata_indexed_fields": "team", "metadata_exclude_fields": "feature"}},
-		"groups":      {Settings: map[string]string{"metadata_keys": "region"}},
-	}}}
-	cfg.Tenants["team-a"] = a
 	defaults := cfg.Defaults["portkey"].Loops
 	delete(defaults, "analytics")
 	defaults["logs_export"] = config.LoopConfig{Enabled: true, Cadence: config.Duration(time.Minute), Settings: map[string]string{"signed_url_allow_hosts": "127.0.0.1"}}
+	settings := map[string]string{"metadata_indexed_fields": "team"}
+	if namedOverride {
+		// Only team-a opts back in. The upstream still supplies unsolicited
+		// metadata to team-b, which must discard it before emission.
+		defaults["logs_export"].Settings["metadata_mode"] = "off"
+		settings["metadata_mode"] = "named"
+	} else {
+		settings["metadata_exclude_fields"] = "feature"
+	}
+	a.Overrides = map[string]config.SourceOverrides{"portkey": {Loops: map[string]config.LoopOverride{
+		"logs_export": {Settings: settings},
+		"groups":      {Settings: map[string]string{"metadata_keys": "region"}},
+	}}}
+	cfg.Tenants["team-a"] = a
 	plan, err := Prepare(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	targets := map[string]*logTarget{}
 	for i, row := range plan.Rows {
-		lt := &logTarget{row: row}
+		lt := &logTarget{row: row, metadataOff: namedOverride && row.Tenant == "team-b"}
 		targets[row.Tenant] = lt
 		v := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { lt.servePortkey(t, w, r) }))
 		t.Cleanup(v.Close)

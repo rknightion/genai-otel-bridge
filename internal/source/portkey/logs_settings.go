@@ -39,7 +39,7 @@ type logsSettings struct {
 	extraIndexedFields  []string      // operator opt-in: extra content-free fields → strip INDEXED tier (Loki stream-label candidate; auto-allow-listed in the guard; also added to requested_data; GS1-gated)
 	signedURLAllowHosts []string      // signed-URL host allow-list (SSRF, §7) — REQUIRED non-empty when enabled
 	workspaceID         string        // export filter scope — REQUIRED when enabled
-	// These selectors only apply to the injected object. Never add it to requested_data.
+	// The effective mode controls the metadata column. Select its members locally.
 	metadataMode          string
 	metadataLimits        metadataLimits
 	metadataExcludeFields []string
@@ -75,10 +75,9 @@ func isHardDeniedLogField(k string) bool {
 	return source.IsMetadataContentKey(k) || hardDeniedLogFields[k]
 }
 
-// contentRequestKeys are fields that must NEVER be named in requested_data (defence-in-depth beyond the
-// egress strip): message bodies + the PoC §3 injected PII/config blobs. Requesting them can't widen what
-// we EMIT (the strip allow-list is authoritative), but asking for them at all is a content-minimisation
-// violation (followup §1) — so a config that lists one fails fast, loudly.
+// contentRequestKeys are forbidden in operator-supplied requested_data. Only the
+// metadata policy can add the metadata column after validation. The raw object
+// remains forbidden in both output tiers.
 var contentRequestKeys = map[string]bool{
 	"prompt": true, "request": true, "response": true, "messages": true,
 	"inputs": true, "outputs": true, "metadata": true, "portkeyHeaders": true,
@@ -339,14 +338,16 @@ func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps so
 		Limiter:  rate.NewLimiter(rate.Limit(cfg.RateLimit.RPS), cfg.RateLimit.Burst),
 		Observer: deps.UpstreamObserver,
 	})
-	// Only top-level fields belong in the create request. Metadata selection
-	// runs separately on the object Portkey may inject into the downloaded row.
 	policy := defaultLogFieldPolicy().withExtraRecordFields(ls.extraRecordFields).withExtraIndexedFields(ls.extraIndexedFields).
 		withTraceIDField(ls.traceIDField).withMetadataPolicy(ls)
 	policy.useCase = uc.slug
-	// trace_id_field names a top-level export field (unlike a metadata sub-key, which Portkey injects), so
-	// ask Portkey to include it; content-free (validated) so the requested_data minimisation invariant holds.
-	requested := mergeSortedUnique(ls.requestedData, ls.extraRecordFields, ls.extraIndexedFields, []string{ls.traceIDField})
+	// Portkey can omit metadata unless explicitly requested. Both selection
+	// modes need the whole column. Never send individual keys to the export API.
+	columns := []string{ls.traceIDField}
+	if ls.metadataMode == "all" || ls.metadataMode == "named" {
+		columns = append(columns, "metadata")
+	}
+	requested := mergeSortedUnique(ls.requestedData, ls.extraRecordFields, ls.extraIndexedFields, columns)
 	return &logsExportLoop{
 		baseURL: cfg.BaseURL, authHdr: cfg.Auth.Header, authVal: cfg.Auth.Value,
 		hc: hc, dlClient: dl, sourceInstance: cfg.SourceInstance, workspaceID: ls.workspaceID,

@@ -20,8 +20,8 @@ single-emit), self-observing, and resilient to downstream slowness.
 The bridge never requests prompt or response bodies. It filters top-level fields and checks
 derived metadata names again before emission. Producers must keep request metadata operational.
 
-**Portkey upgrade.** Enabled log exports now include eligible scalar request metadata by
-default. Use `metadata_mode: "named"` to retain explicit selection or `"off"` to opt out.
+**Portkey upgrade.** Enabled log exports request the full metadata column by default.
+Use `metadata_mode: "named"` to filter it locally or `"off"` to skip the column.
 [Log searches, indexed labels and group metrics](./docs/portkey.md#request-metadata) are
 independent. Each [tenant](./docs/multi-tenancy.md) can override shared settings. Tenant log
 exports verify the workspace on the export job before downloading it.

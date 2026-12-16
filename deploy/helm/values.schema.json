@@ -384,7 +384,7 @@
                         },
                         "mode": {
                           "default": "all",
-                          "description": "Collect eligible scalar metadata (all), only explicit selections (named), or none (off).",
+                          "description": "Request the metadata column and keep eligible scalars (all) or explicit selections (named). Use off to omit the column and ignore unsolicited metadata.",
                           "enum": [
                             "all",
                             "named",
@@ -433,7 +433,7 @@
                         "total_units",
                         "trace_id"
                       ],
-                      "description": "Top-level fields to request. The bridge separately checks which fields it can emit.",
+                      "description": "Operational fields to request. The bridge adds the metadata column separately for all and named modes.",
                       "items": {
                         "minLength": 1,
                         "pattern": "^[^,]+$",
@@ -1146,7 +1146,7 @@
                       },
                       "mode": {
                         "default": "all",
-                        "description": "Collect eligible scalar metadata (all), only explicit selections (named), or none (off).",
+                        "description": "Request the metadata column and keep eligible scalars (all) or explicit selections (named). Use off to omit the column and ignore unsolicited metadata.",
                         "enum": [
                           "all",
                           "named",
@@ -1195,7 +1195,7 @@
                       "total_units",
                       "trace_id"
                     ],
-                    "description": "Top-level fields to request. The bridge separately checks which fields it can emit.",
+                    "description": "Operational fields to request. The bridge adds the metadata column separately for all and named modes.",
                     "items": {
                       "minLength": 1,
                       "pattern": "^[^,]+$",
@@ -1518,7 +1518,7 @@
                             "type": "object"
                           },
                           "mode": {
-                            "description": "Collect eligible scalar metadata (all), only explicit selections (named), or none (off).",
+                            "description": "Request the metadata column and keep eligible scalars (all) or explicit selections (named). Use off to omit the column and ignore unsolicited metadata.",
                             "enum": [
                               "all",
                               "named",
@@ -1549,7 +1549,7 @@
                         "type": "integer"
                       },
                       "requested_data": {
-                        "description": "Top-level fields to request. The bridge separately checks which fields it can emit.",
+                        "description": "Operational fields to request. The bridge adds the metadata column separately for all and named modes.",
                         "items": {
                           "minLength": 1,
                           "pattern": "^[^,]+$",

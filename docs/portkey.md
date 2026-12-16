@@ -13,10 +13,10 @@ collection block defaults to enabled. Omit the block or set `enabled: false` to 
 The examples below use the unversioned format, where `loops.<name>` requires explicit
 `enabled: true`. The default Helm configuration collects analytics alone.
 
-!!! info "Content-free by design"
-    None of the three loops ever request or emit prompt text, completion text, or message bodies.
-    The `prompt` label that the groups loop can emit is a **saved-prompt ID** — an opaque
-    identifier, not text. See [Content Governance](./governance.md).
+!!! info "Content checks"
+    The bridge never requests prompt text, completion text or message bodies.
+    The groups loop uses a **saved-prompt ID** for the `prompt` label. Keep free text
+    out of producer metadata. See [Content Governance](./governance.md).
 
 ---
 
@@ -162,12 +162,12 @@ The bridge creates an export job and streams the JSONL file into OTLP logs. Enab
 Existing installations that only poll analytics or groups continue to do so.
 
 !!! warning "Upgrade changes which fields leave the workspace"
-    Every enabled export now collects eligible metadata present in each row by default,
-    even when `metadata_record_fields` already lists some names. To keep selection explicit, set
-    `settings.metadata_mode: "named"` before upgrading. Use `"off"` to disable all request
-    metadata including metadata trace mapping and promotion. Remove wildcard selectors,
-    duplicate names and output name collisions before validating the new configuration.
-    The new configuration is rejected if these remain.
+    Review each tenant's enabled exports before upgrading. By default, the bridge
+    requests the full metadata column and sends eligible scalar fields to your log
+    destination, even when `metadata_record_fields` already lists some names.
+    Set `settings.metadata_mode: "named"` to limit what the bridge sends. Set it to
+    `"off"` to omit the column from new export requests. Remove wildcard selectors,
+    duplicate names and output name collisions before validating the configuration.
     Keep arbitrary text, personal data and credentials out of producer metadata.
 
 ### What each log record contains
@@ -179,16 +179,19 @@ which resource attributes become indexed stream labels.
 
 ### Request metadata
 
-Discovery reads the first-level `metadata` object in each exported JSONL row.
-The bridge omits that column from the export request. Portkey can still include it,
-but some exports contain only operational fields.
+In `all` and `named` modes, the bridge asks Portkey for the full `metadata` column
+even when you supply a custom `requested_data` list. Leave `metadata` out of that
+list. The bridge manages the column and rejects a manual entry.
 
-If logs arrive without `portkey_meta_*` fields, check whether the same export contains
-the `metadata` object before changing your Loki settings. Check only the presence of
-the object and the expected key. Keep raw rows out of diagnostics. If the object is
-absent, neither `all` nor a list of names can supply the missing values. The bridge
-rejects `metadata` in `requested_data`. Portkey can still return grouped metrics for
-that key because analytics uses a separate API.
+The bridge selects fields from each row locally. `all` discovers eligible first-level
+scalars. `named` keeps only the keys you select for records, indexing or trace
+correlation. Both modes apply exclusions and size limits. Neither sends the raw
+object or headers to your destination. With `"off"`, the bridge omits the column
+from its request and ignores any metadata Portkey includes anyway.
+
+If you see grouped metrics but no matching log fields, check the
+[export and tenant settings](./troubleshooting.md#missing-portkey-metadata).
+Group queries use a separate API and cannot supply values for an individual log.
 
 | Goal | Where to configure it | Result for `team=payments` |
 |---|---|---|

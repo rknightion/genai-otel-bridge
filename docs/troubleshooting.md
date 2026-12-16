@@ -12,12 +12,18 @@ taxonomy (F1–F47), see [`docs/DESIGN.md §6`](https://github.com/rknightion/ge
 
 ## Missing Portkey metadata
 
-Check that Portkey supplied the field on an exported JSONL row and that you are looking at a
-new log. A newly discovered `feature` is `portkey_meta_feature`. A field declared in
-`metadata.record` in Portkey v2 or `metadata_record_fields` in unversioned configuration
-keeps its bare name. Check the effective tenant configuration for metadata mode, exclusions
-and limits. See [request metadata](./portkey.md#request-metadata) and
-[Portkey v2 settings](portkey-configuration.md#choose-what-each-key-does).
+1. Check the [effective tenant settings](portkey-configuration.md#tenant-overrides).
+   `"off"` skips request metadata. In `named` mode, check that the key is selected.
+   Adding `metadata` to `requested_data` yourself fails validation.
+2. Check a job created after the settings took effect. In `all` or `named` mode, the
+   export request should include `metadata`. Check whether the exported JSONL row
+   contains the object and expected key. Keep raw rows and values out of diagnostics.
+   If the key is absent, check the producer and export with Portkey. A grouped metric
+   for that key does not establish that it was present on this row.
+3. Search for the [right field name](./portkey.md#request-metadata). A discovered
+   `feature` becomes `portkey_meta_feature`. A field listed under `metadata.record`
+   in Portkey v2 or `metadata_record_fields` in unversioned configuration keeps its
+   bare name. Check exclusions and limits if the key is still missing.
 
 Two counters in **Cardinality & governance** give cumulative totals on current replicas.
 To inspect recent omissions use the following query.

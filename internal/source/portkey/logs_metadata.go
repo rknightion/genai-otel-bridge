@@ -141,7 +141,7 @@ type metadataPolicy struct {
 	mode     string
 	limits   metadataLimits
 	excluded map[string]bool   // normalised names, including aliases
-	indexed  map[string]bool   // exact keys from the injected metadata object only
+	indexed  map[string]bool   // exact keys from the metadata object only
 	declared map[string]string // normalised name to reserved exact key
 }
 

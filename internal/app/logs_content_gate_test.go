@@ -24,8 +24,8 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/schedule"
 )
 
-// secretMarkers are DISTINCTIVE values placed in the PII/content fields Portkey injects into an export
-// record regardless of requested_data (PoC §3) plus the message-body fields. The release gate asserts
+// secretMarkers are DISTINCTIVE values placed in sensitive metadata, unsolicited headers and
+// message bodies returned by the export fixture. The release gate asserts
 // NONE of these bytes survive into the emitted OTLP logs payload — proving content cannot leak via any
 // field (indexed attr, record attr, body) or the create request.
 var secretMarkers = []string{
@@ -221,14 +221,33 @@ func TestLogsExportContentLeakConformanceGate(t *testing.T) {
 		}
 	}
 
-	// The create request must never NAME a content field in requested_data.
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if len(f.creates) == 0 {
 		t.Fatal("no create request captured")
 	}
-	rd, _ := json.Marshal(f.creates[0]["requested_data"])
-	for _, banned := range []string{"prompt", "request", "response", "metadata", "portkeyHeaders", "messages"} {
-		if strings.Contains(string(rd), `"`+banned+`"`) {
-			t.Fatalf("create requested_data named content field %q: %s", banned, rd)
+	for _, create := range f.creates {
+		var fields []string
+		if err := json.Unmarshal(create["requested_data"], &fields); err != nil {
+			t.Fatal(err)
 		}
+		checkExportProjection(t, fields, true)
+	}
+}
+
+// Metadata is a source column only. The bridge must never request message bodies or headers.
+func checkExportProjection(t *testing.T, fields []string, wantMetadata bool) {
+	t.Helper()
+	count := 0
+	for _, field := range fields {
+		switch field {
+		case "metadata":
+			count++
+		case "prompt", "request", "response", "messages", "completion", "completions", "inputs", "outputs", "portkeyHeaders", "headers":
+			t.Errorf("create requested_data named content field %q", field)
+		}
+	}
+	if (wantMetadata && count != 1) || (!wantMetadata && count != 0) {
+		t.Errorf("requested_data = %v, want metadata exactly once when enabled (enabled=%t)", fields, wantMetadata)
 	}
 }

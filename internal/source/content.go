@@ -18,7 +18,7 @@ import (
 // fields (request/response/inputs/outputs/messages), the direct LLM-content previews
 // (`inputs_preview`/`outputs_preview` — truncated renderings of the actual prompt/response, which ARE
 // prompt/response content and so belong on the floor, not the subtractable gray tier — #95), and the two
-// fields the Portkey logs-export PoC proved are injected regardless of requested_data (`metadata` =
+// raw fields Portkey can return even when omitted from requested_data (`metadata` =
 // customer PII, `portkeyHeaders` = gateway config). Vendor-specific content fields (e.g. LangSmith
 // `inputs_s3_urls`) are added on top by the owning source's own hard-denied set, not here (this stays
 // vendor-neutral).

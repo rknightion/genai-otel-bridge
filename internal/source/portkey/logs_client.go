@@ -51,8 +51,9 @@ type downloadResp struct {
 	SignedURL string `json:"signed_url"`
 }
 
-// createExport registers a content-free export DEFINITION for [winMin, winMax] at the given page and
-// returns (job id, matched-record total). requested_data lists only operational fields. Portkey
+// createExport registers an export for [winMin, winMax] at the given page and returns
+// (job id, matched-record total). The projection includes operational fields and, when
+// enabled, the metadata column. It never requests prompts or completions. Portkey
 // may add other columns, so the bridge always filters downloaded rows. Terminal jobs persist
 // (§6). A stable, content-free description lets operators identify them later.
 func (l *logsExportLoop) createExport(ctx context.Context, winMin, winMax time.Time, page int) (string, int, error) {

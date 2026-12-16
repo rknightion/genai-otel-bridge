@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command gen renders the Helm chart's default config block from the Go config schema and splices it
-// into deploy/helm/values.yaml (between the BEGIN/END generated-config markers). Run via `make
-// generate` (which runs it from the module root, so the default relative paths resolve).
+// Command gen writes the typed configuration schemas and renders the Helm
+// and ECS configuration examples. Run via just gen from the module root.
 //
 // The render logic lives in internal/config/gen/helmgen so the in-package gate test
 // (internal/config/helm_generated_test.go) can reuse it with no import cycle. This main only owns
@@ -17,6 +16,7 @@ import (
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
 	"github.com/rknightion/genai-otel-bridge/internal/config/gen/helmgen"
+	v2 "github.com/rknightion/genai-otel-bridge/internal/config/v2"
 	"github.com/rknightion/genai-otel-bridge/internal/source/langsmith"
 	"github.com/rknightion/genai-otel-bridge/internal/source/portkey"
 )
@@ -26,6 +26,12 @@ func main() {
 	valuesPath := flag.String("values", "deploy/helm/values.yaml", "path to the Helm values.yaml to splice")
 	ecsConfigPath := flag.String("ecs-config", "deploy/ecs/terraform/config.example.yaml", "path to the generated ECS (DynamoDB-backed) config example")
 	flag.Parse()
+	for file, helm := range map[string]bool{"config.schema.json": false, "deploy/helm/values.schema.json": true} {
+		if err := os.WriteFile(file, v2.Schema(portkey.ConfigV2(), helm), 0o644); err != nil { //nolint:gosec // G306: public schema.
+			fmt.Fprintln(os.Stderr, "gen:", err)
+			os.Exit(1)
+		}
+	}
 
 	block, err := helmgen.RenderConfigBlock(reflect.TypeFor[config.Config](), *configSrc)
 	if err != nil {

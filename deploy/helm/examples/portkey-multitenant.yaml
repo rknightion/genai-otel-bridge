@@ -1,0 +1,49 @@
+# Each genai-otel-bridge-tenant-<id> Secret supplies source-key and otlp-token.
+# Replace workspace names, IDs, hosts and destination details. Only team-a exports logs.
+rollingUpdate:
+  maxUnavailable: 0
+configV2:
+  version: 2
+  identity: {service_namespace: genai-otel-bridge, deployment_environment: "${ENV}"}
+  ha: {coordinator: lease, checkpoint: configmap}
+  emit:
+    self:
+      otlp: {endpoint: "${GC_SELF_OTLP_ENDPOINT}", instance_id: "${GC_SELF_OTLP_INSTANCE_ID}", token: "${GC_SELF_OTLP_TOKEN}"}
+  defaults:
+    portkey:
+      analytics: {}
+      groups:
+        metadata_keys: [feature]
+      logs_export:
+        enabled: false
+        download: {allowed_hosts: [storage.example.com]}
+        metadata: {mode: named, record: [team]}
+  tenants:
+    team-a:
+      identity: {service_namespace: team-a-llm, deployment_environment: test}
+      destinations:
+        main: {endpoint: "https://otlp-a.example.com/otlp", instance_id: "100001", token_file: otlp-token}
+      targets:
+        gateway:
+          type: portkey
+          workspace: {name: team-a-workspace, id: team-a-id}
+          credentials: source-key
+          destination: main
+      portkey:
+        logs_export:
+          enabled: true
+          metadata:
+            index: [team]
+    team-b:
+      identity: {service_namespace: team-b-llm, deployment_environment: test}
+      destinations:
+        main: {endpoint: "https://otlp-b.example.com/otlp", instance_id: "100002", token_file: otlp-token}
+      targets:
+        gateway:
+          type: portkey
+          workspace: {name: team-b-workspace, id: team-b-id}
+          credentials: source-key
+          destination: main
+      portkey:
+        groups:
+          metadata_keys: [] # Clear the shared grouping. Keep the model dimension.

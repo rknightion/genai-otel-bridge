@@ -7,6 +7,10 @@ description: Narrative walk-through of the genai-otel-bridge config model — em
 
 `genai-otel-bridge` is configured via a single YAML file. Secrets are never stored inline — they are referenced as `${ENV_VAR}` or `file:/path/to/secret` and resolved at load time.
 
+For a Portkey installation, [use typed YAML or convert your existing file](portkey-configuration.md).
+The same document works under the chart's `configV2` key. The rest of this page covers
+the unversioned format, including mixed-provider deployments.
+
 This page is a narrative walk-through of the most important config sections. For an exhaustive key/type/default table, see the [Configuration reference](./config-reference.md). For the generated source-of-truth with inline comments, see [`deploy/helm/values.yaml`](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/values.yaml).
 
 ---

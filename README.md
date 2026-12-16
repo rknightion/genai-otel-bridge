@@ -26,6 +26,22 @@ default. Use `metadata_mode: "named"` to retain explicit selection or `"off"` to
 independent. Each [tenant](./docs/multi-tenancy.md) can override shared settings. Tenant log
 exports verify the workspace on the export job before downloading it.
 
+## Configure Portkey
+
+For a new installation, use [Portkey configuration v2](./docs/portkey-configuration.md)
+or choose a [complete Helm example](./deploy/helm/examples/). For an existing Portkey
+installation, run the [checked migration](./docs/portkey-configuration.md#upgrade-an-existing-installation)
+to keep your checkpoint identities. Unversioned and mixed-provider files keep working.
+
+```bash
+bin/genai-otel-bridge config example --source portkey > portkey.yaml
+bin/genai-otel-bridge config validate portkey.yaml
+bin/genai-otel-bridge config explain portkey.yaml
+```
+
+The generated starter enables analytics and logs. Replace example values and review
+the selected metadata before deploying it.
+
 ## Quickstart
 
 Write a config file (`config.yaml`). Secrets are resolved from `${ENV}` / `file:/path` refs at load

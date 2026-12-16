@@ -58,7 +58,10 @@ const (
 const tenantSecretsRoot = "/var/run/secrets/genai-otel-bridge/tenants" //nolint:gosec // G101: directory mount path, not a credential.
 
 func main() {
-	cfgPath := flag.String("config", "/etc/genai-otel-bridge/config.yaml", "config file")
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		os.Exit(runConfig(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	cfgPath := flag.String("config", defaultConfigPath, "config file (see also: config --help)")
 	healthAddr := flag.String("health-addr", ":8080", "health endpoint addr")
 	ns := flag.String("namespace", os.Getenv("POD_NAMESPACE"), "k8s namespace for lease/configmap")
 	identity := flag.String("identity", os.Getenv("POD_NAME"), "leader-election identity")
@@ -122,9 +125,9 @@ func main() {
 	var cfg *config.Config
 	var err error
 	if inline := os.Getenv("GENAI_OTEL_BRIDGE_CONFIG"); inline != "" {
-		cfg, err = config.LoadBytes([]byte(inline))
+		cfg, err = app.LoadConfigBytes([]byte(inline))
 	} else {
-		cfg, err = config.Load(*cfgPath)
+		cfg, err = app.LoadConfig(*cfgPath)
 	}
 	if err != nil {
 		fatal("load config", err)

@@ -106,6 +106,9 @@ To load further env from Secrets or ConfigMaps managed by other tools, list them
 
 ### 2. Deploy
 
+For Portkey, start with one [version 2 values file](#portkey-values) and check which
+collections it enables before installing.
+
 ```bash
 helm install genai-otel-bridge ./deploy/helm -f my-values.yaml
 ```
@@ -132,6 +135,42 @@ The leader pod logs `leader elected; starting loops` and begins polling. Standby
 ## Helm chart reference
 
 The chart at [`deploy/helm/values.yaml`](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/values.yaml) is the authoritative reference for all chart values with inline comments. The sections below cover the most common customisations.
+
+### Portkey values
+
+Pick one complete overlay from [the chart examples](https://github.com/rknightion/genai-otel-bridge/tree/main/deploy/helm/examples).
+Use `portkey-minimal.yaml` for analytics alone, `portkey-metrics.yaml` to add grouped
+metrics, `portkey-logs.yaml` for logs alone or `portkey-full.yaml` for all three.
+For isolated workspaces see [Tenants](#tenants-helm).
+
+Each overlay puts a complete [version 2 configuration](./portkey-configuration.md) under
+`configV2`. The chart uses this document in place of the generated `config` map.
+If you omit `configV2`, the chart uses `config` by default or copies a non-empty
+`configOverride` verbatim. Setting both `configV2` and `configOverride` fails the render.
+In the legacy format, setting `config.sources` replaces the whole list. Keep the
+analytics loop in that list if you still need it.
+
+The single-workspace overlays use the [installation Secret](#1-create-the-secret)
+and keep the chart's `portkey-${ENV}` checkpoint identity. Keep your existing
+`source_instance` if you customised it. Changing it starts collection from a new
+checkpoint and can replay data. Replace the example workspace details and download
+host. Before exporting logs, review [metadata selection](./portkey.md#request-metadata)
+and check export permission.
+
+Check the mounted document offline with Helm, yq v4 and the bridge binary.
+
+```bash
+values=deploy/helm/examples/portkey-full.yaml
+helm template bridge ./deploy/helm -f "$values" \
+  --show-only templates/configmap.yaml |
+  yq -r '.binaryData."config.yaml"' | base64 --decode > rendered-config.yaml
+bin/genai-otel-bridge config validate rendered-config.yaml
+PORTKEY_EXPECTED_WORKSPACE=$(yq -r '.runtimeEnv.portkeyExpectedWorkspace' "$values") \
+  bin/genai-otel-bridge config explain rendered-config.yaml
+```
+
+These checks use placeholders for missing environment variables. They cannot verify
+API permissions, the workspace behind a key or the destination's Loki settings.
 
 ### Replicas and HA
 
@@ -214,7 +253,7 @@ The chart names each immutable ConfigMap by the SHA-256 of the mounted `config.y
 edit changes the Deployment's volume reference, so a replacement Pod from an old ReplicaSet
 still mounts the old file. Config changes always roll the Deployment. `rolloutOnConfigChange: false`
 now removes only the optional `checksum/config` annotation. Secret values are not pinned by
-config revisions. Do not put credentials in `config` or `configOverride`.
+config revisions. Keep credentials out of `config`, `configV2` and `configOverride`.
 
 On the first **live Helm upgrade** from the old fixed-name map, the chart looks up the
 release-owned `genai-otel-bridge-config`, preserves its data and marks it to keep. The Helm
@@ -293,13 +332,20 @@ By default the chart registers a `post-delete` hook that removes the leader Leas
 
 ## Tenants (Helm)
 
-Set `config.tenants` and `config.defaults` (or a whole `configOverride`) and the chart renders the
-config without `sources` and `emit.telemetry`. It mounts one optional, read-only Secret per tenant,
-named `genai-otel-bridge-tenant-<tenant id>`, and refuses to render unless
-`rollingUpdate.maxUnavailable` is 0. A Secret change does not restart the pods. The worked values are
-`deploy/helm/examples/tenants-values.yaml`; the procedure, the restart command and the rollback
-are in [Multi-tenancy](./multi-tenancy.md). Converting an existing install is two steps, not one upgrade: see
-[Converting a legacy install](./multi-tenancy.md#converting-a-legacy-install). The NetworkPolicy's OTLP egress
+Use [the Portkey tenant overlay](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/examples/portkey-multitenant.yaml)
+for `configV2.tenants` and `configV2.defaults`. Supply `ENV`, `GC_SELF_OTLP_ENDPOINT`,
+`GC_SELF_OTLP_INSTANCE_ID` and `GC_SELF_OTLP_TOKEN` in `genai-otel-bridge-secrets`.
+Tenant destinations replace `emit.telemetry`, and targets replace `sources`.
+For the legacy map, see [the unversioned overlay](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/helm/examples/tenants-values.yaml).
+
+The chart mounts `genai-otel-bridge-tenant-<tenant id>` read-only at
+`/var/run/secrets/genai-otel-bridge/tenants/<tenant id>/`. The examples use the keys
+`source-key` and `otlp-token`. A missing Secret blocks that tenant. Set
+`rollingUpdate.maxUnavailable` to 0 or the chart refuses to render.
+Changing a Secret does not restart pods. See [Multi-tenancy](./multi-tenancy.md)
+for restart and rollback instructions. Before switching an existing installation,
+follow [Converting a legacy install](./multi-tenancy.md#converting-a-legacy-install).
+The NetworkPolicy's OTLP egress
 range must cover every tenant's destination
 ([A narrowed NetworkPolicy](./multi-tenancy.md#a-narrowed-networkpolicy)).
 

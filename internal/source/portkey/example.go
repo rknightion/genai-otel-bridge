@@ -38,11 +38,8 @@ func humanDur(d time.Duration) string {
 // keys stay in the vendor package, keeping core decoupled. The generator renders this value into a
 // (commented-out) chart example.
 //
-// The analytics loop is intentionally absent: it is already the active default config: block and has
-// no settings keys to document. This example surfaces only the groups + logs_export loops, which are
-// opt-in and have decoupled settings knobs not visible elsewhere in the chart. logs_export is shown
-// OFF (#585): its Enabled is left false, so the rendered block has no enabled key and runs nothing
-// until an operator adds enabled: true. ExampleLoopComments says so above the block.
+// Helm replaces the whole source list. Keep analytics when adding groups and
+// leave logs_export off unless the operator explicitly enables it.
 func ExampleSource() config.SourceConfig {
 	g := defaultGroupsSettings()
 	l := defaultLogsSettings()
@@ -53,16 +50,8 @@ func ExampleSource() config.SourceConfig {
 		SourceInstance: "portkey-${ENV}",
 		Auth:           config.AuthConfig{Header: "x-portkey-api-key", Value: "${PORTKEY_API_KEY}"},
 		RateLimit:      config.RateLimitConfig{RPS: 1, Burst: 3},
-		// api_key_use_cases: maps a use-case label to the Portkey api-key UUIDs whose traffic it
-		// represents. Non-empty ⇒ each enabled loop scopes per entry and stamps a normalised
-		// api_key_use_case label (metrics) / record attribute (logs). Empty ⇒ today's workspace-wide
-		// behaviour (optional per-loop settings.api_key_ids). Only listed keys are collected;
-		// unlisted-key traffic is intentionally out of scope. Each label is normalised (lowercased,
-		// spaces→underscores) to the api_key_use_case metric label / log record attribute.
-		APIKeyUseCases: []config.APIKeyUseCase{
-			{Label: "Data Gen", APIKeyIDs: []string{"<api-key-uuid>"}},
-		},
 		Loops: map[string]config.LoopConfig{
+			"analytics": analyticsDefaults(),
 			// Window-total snapshot loop: per-dimension gauges (ai_model, request-metadata). Window==0
 			// (snapshot-scheduled; the real query window is settings.window_span). Cost is emitted in
 			// USD by default (÷100 from Portkey's cents, confirmed 2026-06-20).
@@ -120,6 +109,7 @@ func ExampleSource() config.SourceConfig {
 // logs_export block ships off (#585), so its comment says how to opt in and what the loop needs.
 func ExampleLoopComments() map[string]string {
 	return map[string]string{
+		"groups":      "Keep this block for model metrics. Only configure api_key_use_cases to restrict collection to specific application keys.",
 		"logs_export": "logs_export is OFF (no enabled key means off). To opt in, add enabled: true and set workspace_id and signed_url_allow_hosts; the API key must be allowed to export logs.",
 	}
 }

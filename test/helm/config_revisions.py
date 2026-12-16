@@ -245,6 +245,130 @@ class ConfigRevisions(unittest.TestCase):
         self.assertNotIn("sources", config)
         self.assertNotIn("telemetry", config["emit"])
 
+    def test_portkey_v2_examples(self):
+        # Build once and inspect what the binary assembles from the exact mounted bytes.
+        # Use only synthetic settings, even when the caller has live credentials set.
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp, "bridge")
+            config = Path(tmp, "config.yaml")
+            subprocess.run(
+                [os.getenv("GO", "go"), "build", "-o", str(binary), "./cmd/genai-otel-bridge"],
+                check=True,
+                timeout=300,
+            )
+
+            def run(command, *args):
+                result = subprocess.run(
+                    [str(binary), "config", command, str(config), *args],
+                    check=False,
+                    env=runtime_env,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            cases = {
+                "minimal": (["analytics"], []),
+                "metrics": (
+                    ["analytics", "groups"],
+                    ['expected_workspace="example-workspace"', 'metadata_keys=["team"]'],
+                ),
+                "logs": (
+                    ["logs_export"],
+                    ["metadata.mode=named", 'metadata.trace_id_field="correlation_id"'],
+                ),
+                "full": (
+                    ["analytics", "groups", "logs_export"],
+                    [
+                        'expected_workspace="example-workspace"',
+                        'metadata_keys=["feature"]',
+                        "metadata.mode=all",
+                        'metadata.index=["team"]',
+                    ],
+                ),
+                "multitenant": (
+                    ["analytics", "groups", "logs_export"],
+                    ['metadata_keys=["feature"]', "metadata.mode=named", 'metadata.index=["team"]'],
+                ),
+            }
+            for example, (enabled, expected) in cases.items():
+                with self.subTest(example=example):
+                    overlay = Path(f"deploy/helm/examples/portkey-{example}.yaml")
+                    if example == "full":
+                        lines = overlay.read_text().splitlines()
+                        self.assertLess(
+                            sum(bool(line.partition("#")[0].strip()) for line in lines), 30
+                        )
+                    _, payload, pod = self.assert_revision("-f", str(overlay))
+                    self.assertEqual(
+                        yaml.safe_load(payload), yaml.safe_load(overlay.read_text())["configV2"]
+                    )
+                    runtime_env = {"ENV": "test"}
+                    for var in pod["spec"]["containers"][0]["env"]:
+                        if "value" in var:
+                            runtime_env[var["name"]] = var["value"]
+                    config.write_bytes(payload)
+                    run("validate")
+                    if example == "multitenant":
+                        self.assert_tenant_mounts(pod, ["team-a", "team-b"])
+                        other = run("explain", "--tenant", "team-b")
+                        self.assertIn("metadata_keys=[]", other)
+                        self.assertIn("logs_export disabled", other)
+                        report = run("explain", "--tenant", "team-a")
+                    else:
+                        self.assert_tenant_mounts(pod, [])
+                        report = run("explain")
+                        self.assertIn('source_instance="portkey-test"', report)
+                    for loop in ("analytics", "groups", "logs_export"):
+                        state = "enabled" if loop in enabled else "disabled"
+                        self.assertIn(f"{loop} {state}", report)
+                    for selection in expected:
+                        self.assertIn(selection, report)
+
+    def assert_tenant_mounts(self, pod, tenants):
+        volumes = pod["spec"]["volumes"]
+        mounts = pod["spec"]["containers"][0]["volumeMounts"]
+        self.assertEqual(
+            {v["name"]: v["secret"]["secretName"] for v in volumes if "secret" in v},
+            {f"tenant-{t}": f"genai-otel-bridge-tenant-{t}" for t in tenants},
+        )
+        self.assertEqual(
+            {
+                m["name"]: (m["mountPath"], m["readOnly"])
+                for m in mounts
+                if m["name"].startswith("tenant-")
+            },
+            {
+                f"tenant-{t}": (f"/var/run/secrets/genai-otel-bridge/tenants/{t}", True)
+                for t in tenants
+            },
+        )
+
+    def test_v2_guards_apply_to_the_mounted_config(self):
+        single = ("-f", "deploy/helm/examples/portkey-minimal.yaml")
+        multi = ("-f", "deploy/helm/examples/portkey-multitenant.yaml")
+        with self.assertRaisesRegex(ValueError, "configOverride"):
+            render(*single, "--set-string", "configOverride=another")
+        with self.assertRaisesRegex(ValueError, "coordinator=none"):
+            render(*single, "--set", "configV2.ha.coordinator=none")
+        with self.assertRaisesRegex(ValueError, "maxUnavailable"):
+            render(*multi, "--set", "rollingUpdate.maxUnavailable=1")
+        with self.assertRaisesRegex(ValueError, "intervall"):
+            render(*single, "--set", "configV2.sources.gateway.analytics.intervall=1m")
+
+    def test_v2_document_must_be_under_config_v2(self):
+        overlay = Path("deploy/helm/examples/portkey-minimal.yaml")
+        document = yaml.safe_load(overlay.read_text())["configV2"]
+        with tempfile.TemporaryDirectory() as tmp:
+            values = Path(tmp, "values.yaml")
+            for location, misplaced in [("root", document), ("config", {"config": document})]:
+                with self.subTest(location=location):
+                    values.write_text(yaml.safe_dump(misplaced))
+                    with self.assertRaisesRegex(ValueError, "schema"):
+                        render("-f", str(values))
+
     def test_every_config_byte_is_hashed_and_mounted(self):
         # A name that ignores any byte of config.yaml (trimmed whitespace, a line ending, one
         # character), or a Deployment that mounts another name, would let an edited config

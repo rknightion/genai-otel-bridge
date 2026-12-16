@@ -3,11 +3,14 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
@@ -53,8 +56,6 @@ func ValidateConfig(cfg *config.Config) error {
 	return nil
 }
 
-var validateEnvRefRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-
 // ValidateConfigFile loads and validates a config file the same way the binary does (schema/known-fields
 // + secret substitution + semantic Validate against the registered source types) WITHOUT requiring real
 // secrets: any `${ENV}` ref that is unset gets a placeholder so an overlay full of injected refs can be
@@ -71,6 +72,88 @@ func ValidateConfigFile(path string) (table, hash string, err error) {
 	if err != nil {
 		return "", "", fmt.Errorf("read %s: %w", path, err)
 	}
+	v, err := validateConfig(raw)
+	if err != nil {
+		return "", "", err
+	}
+	return v.plan.Table(), v.plan.Hash(), nil
+}
+
+// ValidateConfigBytes runs the same offline checks as ValidateConfigFile and
+// returns the resolved config so migration can compare both representations.
+func ValidateConfigBytes(raw []byte) (*config.Config, error) {
+	v, err := validateConfig(raw)
+	if err != nil {
+		return nil, err
+	}
+	return v.cfg, nil
+}
+
+type validatedConfig struct {
+	cfg  *config.Config
+	plan tenancy.Plan
+	app  *App
+}
+
+func validateConfig(raw []byte) (*validatedConfig, error) {
+	cfg, err := loadForValidation(raw)
+	if err != nil {
+		return nil, err
+	}
+	// Constructors can quote resolved values, including a credential used
+	// accidentally in another field. Never send that value to the CLI.
+	safeError := func(err error) error {
+		return errors.New(redactConnectionValues(err.Error(), cfg))
+	}
+	if err := cfg.Validate(knownSourceTypes()); err != nil {
+		return nil, safeError(err)
+	}
+	plan, err := tenancy.Resolve(cfg)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	// Constructors only build clients. Neither Collect nor a scope assertion runs during assembly.
+	a, err := BuildFromPlan(context.Background(), cfg, planForValidation(plan), inertCheckpointer{}, coordinate.Noop{}, inertEmitterFactory, noopTelemetryFactory, Options{})
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return &validatedConfig{cfg, plan, a}, nil
+}
+
+// A reference can be reused in an otherwise printable field, even embedded
+// in a source name. Match the escaped form printed by %q, longest first.
+func redactConnectionValues(report string, cfg *config.Config) string {
+	telemetry, push := cfg.Emit.Telemetry.OTLP, cfg.Selfobs.Profiling.Push
+	secrets := []string{telemetry.Token, telemetry.Endpoint, push.Token, push.Endpoint, cfg.HA.DynamoDB.Endpoint}
+	if cfg.Emit.Self != nil {
+		secrets = append(secrets, cfg.Emit.Self.OTLP.Token, cfg.Emit.Self.OTLP.Endpoint)
+	}
+	for _, sc := range cfg.Sources {
+		secrets = append(secrets, sc.Auth.Value, sc.BaseURL)
+	}
+	for _, tenant := range cfg.Tenants {
+		for _, target := range tenant.Targets {
+			secrets = append(secrets, target.Source.BaseURL)
+		}
+		for _, dest := range tenant.Destinations {
+			secrets = append(secrets, dest.OTLP.Endpoint)
+		}
+	}
+	slices.SortFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		needle := strconv.Quote(secret)
+		if len(secret) > 3 { // Short placeholders such as "x" only match whole values.
+			needle = needle[1 : len(needle)-1]
+		}
+		report = strings.ReplaceAll(report, needle, "[redacted]")
+	}
+	return report
+}
+
+func loadForValidation(raw []byte) (*config.Config, error) {
 	// Placeholder any unset ${VAR} (scan raw text — refs can appear anywhere, even in comments, which
 	// config.Load also resolves). Never clobber a real value the caller has set. [#112] Classify a var
 	// by the KEY it is assigned to, not just its name: an endpoint/url/base_url field parameterised by a
@@ -79,41 +162,22 @@ func ValidateConfigFile(path string) (table, hash string, err error) {
 	// ref still can't be meaningfully validated — the "x" placeholder fails ParseDuration; set those in
 	// CI env or don't env-parameterise them. The failure direction stays safe: false-FAIL, never
 	// false-PASS. Documented on this function.)
-	urlKey := regexp.MustCompile(`(?m)^\s*(?:-\s*)?([A-Za-z0-9_]+)\s*:\s*"?\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+	urlKey := regexp.MustCompile(`(?m)(?:^|[{,])\s*(?:-\s*)?([A-Za-z0-9_]+)\s*:\s*["']?\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 	urlVars := map[string]bool{}
 	for _, m := range urlKey.FindAllStringSubmatch(string(raw), -1) {
 		if k := strings.ToLower(m[1]); k == "endpoint" || k == "url" || k == "base_url" {
 			urlVars[m[2]] = true
 		}
 	}
-	for _, m := range validateEnvRefRe.FindAllStringSubmatch(string(raw), -1) {
-		name := m[1]
-		if os.Getenv(name) != "" {
-			continue
+	return loadConfig(raw, func(name string) string {
+		if v := os.Getenv(name); v != "" {
+			return v
 		}
-		val := "x"
 		if urlVars[name] || strings.Contains(name, "ENDPOINT") || strings.Contains(name, "URL") || strings.Contains(name, "GATEWAY") {
-			val = "https://placeholder.example"
+			return "https://placeholder.example"
 		}
-		// #nosec G104 — Setenv on a validated key name; failure is non-fatal (Load will report the unset ref).
-		_ = os.Setenv(name, val)
-	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		return "", "", err
-	}
-	if err := cfg.Validate(knownSourceTypes()); err != nil {
-		return "", "", err
-	}
-	plan, err := tenancy.Resolve(cfg)
-	if err != nil {
-		return "", "", err
-	}
-	// Constructors only build clients; neither Collect nor a scope assertion runs during assembly.
-	if _, err := BuildFromPlan(context.Background(), cfg, planForValidation(plan), inertCheckpointer{}, coordinate.Noop{}, inertEmitterFactory, noopTelemetryFactory, Options{}); err != nil {
-		return "", "", err
-	}
-	return plan.Table(), plan.Hash(), nil
+		return "x"
+	})
 }
 
 // planForValidation fills in placeholders without going through readPlanSecrets' file and key checks.

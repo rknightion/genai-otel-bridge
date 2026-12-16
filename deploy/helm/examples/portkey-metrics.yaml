@@ -1,0 +1,25 @@
+# Set the workspace slug in runtimeEnv and use a key for that workspace.
+runtimeEnv:
+  portkeyExpectedWorkspace: example-workspace
+configV2:
+  version: 2
+  identity: {service_namespace: genai-otel-bridge, deployment_environment: "${ENV}"}
+  ha: {coordinator: lease, checkpoint: configmap}
+  emit:
+    telemetry:
+      otlp: {endpoint: "${GC_OTLP_ENDPOINT}", instance_id: "${GC_INSTANCE_ID}", token: "${GC_OTLP_TOKEN}"}
+  sources:
+    gateway:
+      type: portkey
+      source_instance: portkey-${ENV}
+      credentials: ${PORTKEY_API_KEY}
+      analytics:
+        expected_workspace: ${PORTKEY_EXPECTED_WORKSPACE}
+        interval: 1m
+        graphs: [requests, cost, tokens, latency, errors]
+      groups:
+        expected_workspace: ${PORTKEY_EXPECTED_WORKSPACE}
+        metadata_keys: [team]
+        emit_prompts: false
+        emit_cost: true
+        max_groups: 500

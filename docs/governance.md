@@ -102,7 +102,8 @@ must stay green before shipping any logs-plane change.
 
 ## Cardinality governance
 
-The `governance.per_metric_cardinality_budget` config key sets the **per-metric** cap on
+Use `limits.max_series_per_metric` in [Portkey configuration v2](portkey-configuration.md)
+or `governance.per_metric_cardinality_budget` in unversioned YAML to cap
 distinct label-value combinations (default: 10,000). This is a per-metric cap, not a global
 one — total cardinality across all metrics is the sum.
 

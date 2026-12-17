@@ -176,7 +176,8 @@ of bucket-time resolution. Not used in v1; documented in followup.md if needed.)
   *dispatch* order but not *completion* order, and an out-of-order completion that advances the
   watermark past an un-emitted earlier batch is a silent gap. Per-loop single-flight emit makes
   "advance the watermark to the batch that just completed" trivially correct (it is always the
-  contiguous successor). Cross-loop, fully concurrent — no head-of-line blocking between loops (F20).
+  contiguous successor). Loops have independent workers, but Portkey log downloads share a
+  [concurrency limit](portkey-configuration.md#limit-work-across-tenants) (F20).
 - Bounded queue (`queue.max_batches` per loop); send **blocks** when full (backpressure, never drop). Collection is single-flight until the batch is emitted and saved, so a loop has at most one batch queued or in flight; the queue depth is a ceiling that steady state does not reach.
 - Single-flight per loop on **both** Collect and emit (a loop never overlaps itself).
 
@@ -203,10 +204,8 @@ of bucket-time resolution. Not used in v1; documented in followup.md if needed.)
   immediately before `Emit` and `Save` (§4.3). The single-threaded ConfigMap writer does *not* by
   itself prevent cross-replica stale writes — monotonicity + epoch do.
 - `configmap`: one ConfigMap, one key per checkpoint key, value = serialized `{Time, Cursor, Epoch}`.
-  **A single writer goroutine owns the ConfigMap** (M1) — loops hand it updates; it batches, writes
-  with resource-version optimistic concurrency, **throttled** (≥ N s; re-pull is bounded + idempotent),
-  size-guarded against the 1 MiB limit. At higher loop/instance counts an external store may become
-  less optional (Cdx-H5 → followup.md).
+  Saves are grouped and written with resource-version optimistic concurrency and a size guard.
+  See [checkpoint behaviour](high-availability.md#backends) for batching and its trade-offs.
 - `file`: YAML map, atomic temp-then-rename, mutex snapshot-under-lock, periodic (≤10s) + on-shutdown
   flush. **Discouraged for HA/critical production** (Cdx-M5): a corrupt-file `ignore_invalid` fallback
   that re-bootstraps can cause duplicate-timestamp storms; prefer `configmap` (or external) in prod.
@@ -421,9 +420,9 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
 - **F19 Sustained sink outage** → queue fills → Collect blocks → `window_lag` climbs → staleness
   alert. On recovery, loops re-pull from the (un-advanced) watermark — bounded by `max_backfill_window`
   so we don't stampede the source API after a long outage.
-- **F20 One slow loop starves others?** → no: **per-loop queue + per-loop emit worker** (§4.2, frozen
-  from OP4). A loop blocking on its own full queue applies backpressure to *its own* Collect only;
-  other loops are independent. No cross-loop head-of-line blocking.
+- **F20 Slow loops:** Per-loop queues and emit workers preserve ordering. Portkey
+  log downloads share a [concurrency limit](portkey-configuration.md#limit-work-across-tenants),
+  so a slow delivery can delay another download.
 
 ### Config / lifecycle / security
 - **F21 Missing/!set secret** → fatal at startup.
@@ -747,10 +746,10 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   429/quota + a Grafana outage longer than the accept window (Cdx-A7/A10).
 - **Coordinator:** noop always-leader; lease failover (envtest or fake clientset) — single emitter,
   re-pull on takeover; **leader-epoch fence drops a demoted leader's in-flight Save/Emit (F11)**.
-- **Checkpointer:** single-writer + throttle; configmap RMW + conflict retry; **absent → bootstrap vs
+- **Checkpointer:** ConfigMap batching, RMW and conflict retry; **absent → bootstrap vs
   unreadable → refuse-start (OP3/F16)**; file atomic-rename + corrupt-file fallback.
-- **Queue/backpressure & ordering:** full queue blocks Collect (F19); one slow loop doesn't starve
-  others (F20); **out-of-order emit completion never advances the watermark past an un-emitted batch
+- **Queue/backpressure & ordering:** full queue blocks Collect (F19); shared download slots bound
+  Portkey concurrency (F20); **out-of-order emit completion never advances the watermark past an un-emitted batch
   (C3/F31)** — per-loop single-flight emit.
 - **Backfill bounds (H3/F25):** re-pull capped to the Mimir accept window; walks ≤55m sub-windows;
   older-than-window abandoned with `backfill_unstorable_total`, never a 400 loop.

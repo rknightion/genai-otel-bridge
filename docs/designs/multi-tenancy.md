@@ -1141,8 +1141,8 @@ One organisation key, with one target per workspace, each sending its own `works
     durable, cuts API calls without acknowledging anything early.
 *   **Cons**: One failed update or conflict retry affects every pipeline whose save is in that
     write. It adds concurrency on the path of the third gap-free mechanism.
-*   **Reason for Rejection**: Deferred, not rejected: no need is measured. It is the first response
-    if Q5 fails on save rate.
+*   **Status**: Implemented. See [checkpoint behaviour](../high-availability.md#backends) for the
+    current batching interval and its trade-offs.
 
 ### Alternative M: Re-reading secret files while running
 

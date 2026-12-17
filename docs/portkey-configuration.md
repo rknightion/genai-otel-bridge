@@ -60,6 +60,9 @@ read files, even when `GENAI_OTEL_BRIDGE_CONFIG` is set. `explain` accepts an op
 `--tenant ID`. Each command exits with `0` on success, `1` on a processing error
 and `2` for invalid arguments.
 
+`explain` includes the effective `max_concurrent_downloads` limit and, for a ConfigMap
+checkpoint, `checkpoint_batch_interval`.
+
 The starter uses Kubernetes leader election and includes analytics and log export.
 Replace its endpoint, instance ID, workspace slug, workspace ID and download host before
 running it. Supply the referenced secrets. Remove `logs_export` if the key lacks export

@@ -1,6 +1,40 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [6.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v5.0.1...v6.0.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **portkey:** collect bounded metadata and isolate tenant logs ([#719](https://github.com/rknightion/genai-otel-bridge/issues/719))
+
+### Features
+
+* batch ConfigMap checkpoints and bound Portkey downloads ([#735](https://github.com/rknightion/genai-otel-bridge/issues/735)) ([4d1bd81](https://github.com/rknightion/genai-otel-bridge/commit/4d1bd8165739287e610e89e2a636e95de966f764))
+* **config:** add typed Portkey settings and checked migration ([#720](https://github.com/rknightion/genai-otel-bridge/issues/720)) ([b66b58c](https://github.com/rknightion/genai-otel-bridge/commit/b66b58cf173d4f0d1da5061696226dacfc60f26f))
+* **portkey:** collect bounded metadata and isolate tenant logs ([#719](https://github.com/rknightion/genai-otel-bridge/issues/719)) ([4329bb9](https://github.com/rknightion/genai-otel-bridge/commit/4329bb96c0cfe2e9f86a376f3a5fab899d33e147))
+
+
+### Bug Fixes
+
+* **deps:** update dependency pyyaml to v6.0.5 ([#703](https://github.com/rknightion/genai-otel-bridge/issues/703)) ([8236846](https://github.com/rknightion/genai-otel-bridge/commit/8236846d662aafba8fae2e0a9c2878a7f95e7e02))
+* **deps:** update go modules (non-major) ([#701](https://github.com/rknightion/genai-otel-bridge/issues/701)) ([3d927ff](https://github.com/rknightion/genai-otel-bridge/commit/3d927ff68186935ca492afdbc7b7dbe95e765097))
+* **deps:** update go modules (non-major) ([#713](https://github.com/rknightion/genai-otel-bridge/issues/713)) ([d8fe202](https://github.com/rknightion/genai-otel-bridge/commit/d8fe202eac24f8d0ee3b5534773c2c39136dce0c))
+* **deps:** update kubernetes libraries to v0.38.0 ([#737](https://github.com/rknightion/genai-otel-bridge/issues/737)) ([1f943e4](https://github.com/rknightion/genai-otel-bridge/commit/1f943e4915718dbd777294703e5f203e6f821632))
+* **deps:** update module github.com/aws/aws-sdk-go-v2/service/dynamodb to v1.76.0 ([#702](https://github.com/rknightion/genai-otel-bridge/issues/702)) ([4e1f51f](https://github.com/rknightion/genai-otel-bridge/commit/4e1f51f7fc5b4d56cf6371ef2d5b036303d550be))
+* **portkey:** accept single workspace filters on scoped log exports ([#728](https://github.com/rknightion/genai-otel-bridge/issues/728)) ([e5d303b](https://github.com/rknightion/genai-otel-bridge/commit/e5d303b987ed46ea1d8543fafe7c9017d1d78b56))
+* **portkey:** request the metadata column for enabled selection modes ([#730](https://github.com/rknightion/genai-otel-bridge/issues/730)) ([a1719d5](https://github.com/rknightion/genai-otel-bridge/commit/a1719d58de517ef5fc0559a52ace279c0a032b83))
+
+
+### Documentation
+
+* keep project-specific checks and remove repeated instructions ([#710](https://github.com/rknightion/genai-otel-bridge/issues/710)) ([b208216](https://github.com/rknightion/genai-otel-bridge/commit/b208216d0730ef6986f47e88cf44dbdb6fc81d3b))
+* link alert examples to their shipped definitions ([#697](https://github.com/rknightion/genai-otel-bridge/issues/697)) ([a41cb29](https://github.com/rknightion/genai-otel-bridge/commit/a41cb29839c60c5f47aafc8d98dd0d313e391f05))
+* refresh documentation for changes since 2ba0676e6665 ([#732](https://github.com/rknightion/genai-otel-bridge/issues/732)) ([2e9d9e9](https://github.com/rknightion/genai-otel-bridge/commit/2e9d9e920b00352db09d7f0f7e3391fcea3c3916))
+* refresh documentation for changes since 2e9d9e920b00 ([#736](https://github.com/rknightion/genai-otel-bridge/issues/736)) ([6006ede](https://github.com/rknightion/genai-otel-bridge/commit/6006ede706acd36f630d09e9804378248c3bea0e))
+* refresh documentation for changes since 93054d402084 ([#724](https://github.com/rknightion/genai-otel-bridge/issues/724)) ([2ba0676](https://github.com/rknightion/genai-otel-bridge/commit/2ba0676e66651b4bf78ae64c0f4200819c9b4b8a))
+* refresh documentation for changes since v5.0.1 ([#722](https://github.com/rknightion/genai-otel-bridge/issues/722)) ([93054d4](https://github.com/rknightion/genai-otel-bridge/commit/93054d4020844cc053788fbe9c940cd58c09a557))
+
 ## [5.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v5.0.0...v5.0.1) (2026-12-10)
 
 

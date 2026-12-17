@@ -300,7 +300,7 @@ loops:
 ### Throughput ceiling
 
 The [shared download limit](portkey-configuration.md#limit-work-across-tenants)
-controls how many targets can process a log chunk concurrently. Waiting for a
+controls how many log chunks can be processed concurrently across targets. Waiting for a
 slot or a [ConfigMap save](high-availability.md#backends) can reduce the per-loop
 throughput below the estimate here.
 

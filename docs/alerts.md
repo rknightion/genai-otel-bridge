@@ -110,6 +110,8 @@ alert firing until the loop recovers. It also catches a parked `logs_export` win
    Portkey v2; in unversioned configuration, raise `governance.max_catchup_per_tick` or shorten `cadence` (shrinking
    `window` does not help). See [LangSmith](./langsmith.md#throughput-ceiling) and
    [Portkey](./portkey.md#throughput-ceiling).
+6. For Portkey exports, check whether the [shared download limit](portkey-configuration.md#limit-work-across-tenants)
+   or the [ConfigMap save interval](high-availability.md#backends) is slowing progress.
 
 See also: [Troubleshooting — stale watermark](./troubleshooting.md#stale-watermark-and-window-lag).
 
@@ -385,6 +387,7 @@ GOMEMLIMIT is a soft target: the container is still OOM-killed at its hard limit
 
 1. The LangSmith decode buffers: a page decodes at roughly 2-3x its wire size, one per loop. Lower `page_size` or `max_response_bytes`.
 2. The container memory limit (Helm `resources.limits.memory`, ECS task memory) against the number of loops.
+3. The [shared Portkey download limit](portkey-configuration.md#limit-work-across-tenants) and chunk size. Lower either to reduce concurrent memory use.
 
 ---
 

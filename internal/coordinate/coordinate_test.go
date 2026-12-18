@@ -27,6 +27,7 @@ func TestNoopElectsImmediatelyWithEpoch(t *testing.T) {
 }
 
 func TestEpochContextRoundTrip(t *testing.T) {
+	t.Error("intentional red-proof comparator")
 	if EpochFromContext(context.Background()) != 0 {
 		t.Fatal("absent epoch must be 0")
 	}

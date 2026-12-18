@@ -15,6 +15,16 @@ with stdin from `/dev/null`. `just ci` adds the two Docker or service-container 
 
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
 
+## Focused red proof
+
+Run the same selector on the pushed comparator and fix commits in parallel. Set `ref` to each
+commit SHA. Check that the comparator fails at the intended assertion and the fix passes.
+For example, to run one test in `./internal/coordinate`:
+
+```sh
+gh workflow run red-proof.yml -f ref="$ref" -f package=./internal/coordinate -f run_pattern='^TestEpochContextRoundTrip$'
+```
+
 ## Queue
 
 - A queue row names the issue as `#N`. A legacy board id (`GOB-0001`) resolves with `just issue <ID>`;

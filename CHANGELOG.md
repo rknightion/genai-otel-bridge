@@ -1,6 +1,19 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [6.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v6.0.0...v6.0.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update go modules (non-major) ([#744](https://github.com/rknightion/genai-otel-bridge/issues/744)) ([71d6759](https://github.com/rknightion/genai-otel-bridge/commit/71d6759dc123a67543952c0cf5ff352b4070e310))
+* **deps:** update go modules (non-major) ([#746](https://github.com/rknightion/genai-otel-bridge/issues/746)) ([857ae3e](https://github.com/rknightion/genai-otel-bridge/commit/857ae3ed3e0055b66120047af56607e58ca9193d))
+
+
+### Build & CI
+
+* run focused tests on a pushed ref ([#749](https://github.com/rknightion/genai-otel-bridge/issues/749)) ([f4a1545](https://github.com/rknightion/genai-otel-bridge/commit/f4a1545b5957e7b23f90c119af6ff0a337c36288))
+
 ## [6.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v5.0.1...v6.0.0) (2026-12-17)
 
 

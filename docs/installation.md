@@ -115,11 +115,13 @@ helm install genai-otel-bridge ./deploy/helm -f my-values.yaml
 
 Override `image:` to point at your registry and tag:
 
+<!-- x-release-please-start-version -->
 ```bash
 helm install genai-otel-bridge ./deploy/helm \
-  --set image=ghcr.io/rknightion/genai-otel-bridge:1.0.0 \
+  --set image=ghcr.io/rknightion/genai-otel-bridge:6.0.0 \
   -f my-values.yaml
 ```
+<!-- x-release-please-end -->
 
 ### 3. Verify
 

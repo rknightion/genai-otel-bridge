@@ -1,48 +1,71 @@
-# genai-otel-bridge
+# genai-otel-bridge - OpenTelemetry exporter for Portkey and LangSmith
 
+[![Docs](https://img.shields.io/badge/docs-m7kni.io-003f40)](https://m7kni.io/genai-otel-bridge/)
+[![CI](https://github.com/rknightion/genai-otel-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/rknightion/genai-otel-bridge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rknightion/genai-otel-bridge)](https://github.com/rknightion/genai-otel-bridge/releases)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rknightion/genai-otel-bridge/badge)](https://scorecard.dev/viewer/?uri=github.com/rknightion/genai-otel-bridge)
+[![Licence](https://img.shields.io/github/license/rknightion/genai-otel-bridge)](./LICENSE)
 
-**Turn Portkey and LangSmith LLM traffic into OpenTelemetry metrics and logs.** A generic,
-vendor-neutral integrator that pulls **operational telemetry** from AI-platform APIs and emits
-it to Grafana Cloud (or any OTLP endpoint) as **metrics and logs**.
+Export **Portkey** and **LangSmith** LLM telemetry as **OpenTelemetry metrics and logs** over
+OTLP/HTTP to Grafana Cloud or any OTLP collector. `genai-otel-bridge` is a vendor-neutral Go
+service built for the production observability critical path: leader-elected, single-emit,
+self-observing, and resilient to downstream slowness.
 
-It targets two categories of source:
+The bridge collects **operational telemetry without capturing prompts or response bodies** -
+request volume, token usage, cost, latency, error rates, evaluation statistics, and a bounded
+request/run index. It complements in-app OpenTelemetry GenAI tracing rather than replacing it
+([why this bridge](./docs/comparison.md)).
 
-- **LLM gateways** (e.g. Portkey) — request/cost/token/latency/error analytics and request logs.
-- **LLM evaluation / observability platforms** (e.g. LangSmith) — project stats, eval-score
-  facets, and a content-free run index.
+## Architecture
 
-`genai-otel-bridge` polls each source's API on a cadence, derives a vendor-neutral set of metrics and
-log records, and pushes them via OTLP/HTTP. It is designed to sit on the critical
-observability path for production workloads: it is highly-available (leader-elected,
-single-emit), self-observing, and resilient to downstream slowness.
+```mermaid
+flowchart LR
+    PK["Portkey API (analytics, groups, logs export)"] --> SRC
+    LS["LangSmith API (sessions, eval stats, run index)"] --> SRC
 
-The bridge never requests prompt or response bodies. It filters top-level fields and checks
-derived metadata names again before emission. Producers must keep request metadata operational.
+    subgraph BRIDGE["genai-otel-bridge (active leader + hot standbys)"]
+        SRC["Source loops (bounded window pull)"] --> GUARD["Guard and denylist (no prompts, label allow-list)"]
+        GUARD --> SCHED["Scheduler and queue (emit-once after settle)"]
+        SCHED --> EMIT["Deterministic OTLP/HTTP emitter"]
+    end
 
-**Portkey upgrade.** Enabled log exports request the full metadata column by default.
-Use `metadata_mode: "named"` to filter it locally or `"off"` to skip the column.
-[Log searches, indexed labels and group metrics](./docs/portkey.md#request-metadata) are
-independent. Each [tenant](./docs/multi-tenancy.md) can override shared settings. Tenant log
-exports verify the workspace on the export job before downloading it.
-
-## Configure Portkey
-
-For a new installation, use [Portkey configuration v2](./docs/portkey-configuration.md)
-or choose a [complete Helm example](./deploy/helm/examples/). For an existing Portkey
-installation, run the [checked migration](./docs/portkey-configuration.md#upgrade-an-existing-installation)
-to keep your checkpoint identities. Unversioned and mixed-provider files keep working.
-
-```bash
-bin/genai-otel-bridge config example --source portkey > portkey.yaml
-bin/genai-otel-bridge config validate portkey.yaml
-bin/genai-otel-bridge config explain portkey.yaml
+    HA["HA state (K8s Lease + ConfigMap or DynamoDB)"] <--> SCHED
+    EMIT -->|"OTLP metrics and logs"| SINK["Grafana Cloud (Mimir and Loki) or any OTLP collector"]
 ```
 
-The generated starter enables analytics and logs. Replace example values and review
-the selected metadata before deploying it.
+## Capabilities at a glance
+
+| Area | What it provides | Reference |
+| --- | --- | --- |
+| Sources | **Portkey** (analytics, grouped metrics, request logs) and **LangSmith** (project stats, eval-score facets, content-free run index) | [Portkey](./docs/portkey.md), [LangSmith](./docs/langsmith.md) |
+| Content governance | Never requests prompts or completions; enforces default-deny label allow-lists, cardinality budgets, and outbound field denylists | [Content governance](./docs/governance.md) |
+| High availability | Single active leader with hot standbys, emit-once-after-settle, deterministic OTLP encoding, and epoch-fenced checkpoints (Kubernetes Lease + ConfigMap, or AWS DynamoDB) | [High availability](./docs/high-availability.md) |
+| Multi-tenancy | One deployment serving multiple teams with per-tenant secrets, workspace scope verification, and independent OTLP destinations | [Multi-tenancy](./docs/multi-tenancy.md) |
+| Deployment and operations | Signed multi-arch GHCR image (`amd64`/`arm64`), OCI Helm chart, AWS ECS Fargate Terraform module, and Grafana dashboards and alert rules | [Installation](./docs/installation.md), [ECS Terraform](./deploy/ecs/terraform/README.md), [Grafana assets](./deploy/grafana/README.md) |
 
 ## Quickstart
+
+### Deploy on Kubernetes (Helm)
+
+Install from the published OCI chart on GHCR (tags omit the leading `v`, e.g. `6.0.0`):
+
+```bash
+helm install genai-otel-bridge oci://ghcr.io/rknightion/charts/genai-otel-bridge \
+  --version 6.0.0 \
+  -f my-values.yaml
+```
+
+Or install from a local checkout:
+
+```bash
+helm install genai-otel-bridge ./deploy/helm -f my-values.yaml
+```
+
+See [`deploy/helm/values.yaml`](./deploy/helm/values.yaml) - every source and loop knob is surfaced
+there at its default with an inline comment. For AWS ECS (Fargate or EC2 with DynamoDB HA), see the
+[ECS Terraform module](./deploy/ecs/terraform/README.md).
+
+### Run locally from source
 
 Write a config file (`config.yaml`). Secrets are resolved from `${ENV}` / `file:/path` refs at load
 time, so no credentials live in the file:
@@ -88,25 +111,30 @@ GC_OTLP_ENDPOINT=... GC_INSTANCE_ID=... GC_OTLP_TOKEN=... ENV=dev PORTKEY_API_KE
   bin/genai-otel-bridge --config config.yaml --checkpoint-file ./checkpoints.yaml
 ```
 
-Or deploy to Kubernetes with the bundled chart (leader-elected HA, ConfigMap checkpoint store):
+## Configure Portkey
+
+The bridge never requests prompt or response bodies. It filters top-level fields and checks
+derived metadata names again before emission. Producers must keep request metadata operational.
+
+**Portkey upgrade.** Enabled log exports request the full metadata column by default.
+Use `metadata_mode: "named"` to filter it locally or `"off"` to skip the column.
+[Log searches, indexed labels and group metrics](./docs/portkey.md#request-metadata) are
+independent. Each [tenant](./docs/multi-tenancy.md) can override shared settings. Tenant log
+exports verify the workspace on the export job before downloading it.
+
+For a new installation, use [Portkey configuration v2](./docs/portkey-configuration.md)
+or choose a [complete Helm example](./deploy/helm/examples/). For an existing Portkey
+installation, run the [checked migration](./docs/portkey-configuration.md#upgrade-an-existing-installation)
+to keep your checkpoint identities. Unversioned and mixed-provider files keep working.
 
 ```bash
-helm install genai-otel-bridge ./deploy/helm -f my-values.yaml
+bin/genai-otel-bridge config example --source portkey > portkey.yaml
+bin/genai-otel-bridge config validate portkey.yaml
+bin/genai-otel-bridge config explain portkey.yaml
 ```
 
-See [`deploy/helm/values.yaml`](./deploy/helm/values.yaml) — every source/loop knob is surfaced there
-at its default with a comment.
-
-## Status
-
-Feature-complete across both source vendors (Portkey, LangSmith) and both telemetry planes
-(metrics + logs), and green. Includes: the composition root + binary, leader-elected single-emit
-HA, monotonic/epoch-fenced checkpointing, the deterministic OTLP exporter, self-observability,
-acceptance tests (failover / outage / soak gates), a hardened Helm chart, configurable content
-governance, and durability tuning for the Grafana Cloud accept windows. The design was settled
-through independent adversarial reviews before code.
-
-See [`followup.md`](./followup.md) for deferred/future work.
+The generated starter enables analytics and logs. Replace example values and review
+the selected metadata before deploying it.
 
 ## Multi-tenancy
 
@@ -118,6 +146,17 @@ lease and ConfigMap backends. Run `genai-otel-bridge -validate-config -config <f
 plan, one row per target with the stack it is sent to. The guide, with a worked config and the
 conversion of an existing install, is [docs/multi-tenancy.md](./docs/multi-tenancy.md); the chart
 example is [`deploy/helm/examples/tenants-values.yaml`](./deploy/helm/examples/tenants-values.yaml).
+
+## Status
+
+Feature-complete across both source vendors (Portkey, LangSmith) and both telemetry planes
+(metrics + logs), and green. Includes: the composition root + binary, leader-elected single-emit
+HA, monotonic/epoch-fenced checkpointing, the deterministic OTLP exporter, self-observability,
+acceptance tests (failover / outage / soak gates), a hardened Helm chart, configurable content
+governance, and durability tuning for the Grafana Cloud accept windows. The design was settled
+through independent adversarial reviews before code.
+
+See [`followup.md`](./followup.md) for deferred/future work.
 
 ## Build & test
 

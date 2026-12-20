@@ -7,7 +7,7 @@ set -euo pipefail
 
 # Keep these aligned with the CI toolchain.
 # renovate: datasource=github-releases depName=casey/just
-JUST_VERSION="1.59.0"
+JUST_VERSION="1.60.0"
 # renovate: datasource=github-releases depName=astral-sh/uv
 UV_VERSION="0.14.0"
 # renovate: datasource=github-releases depName=opentofu/opentofu extractVersion=^v(?<version>.+)$

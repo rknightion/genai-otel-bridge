@@ -30,6 +30,12 @@
   },
   "packageRules": [
     {
+      "description": "Hold the 0.30 line only: weaver 0.30.0 rejects scalar examples in the pinned semconv-genai v0.1.0 and core 1.45.0 registries. Lift when open-telemetry/semantic-conventions-genai has a release after v0.1.0 (see #660, #751).",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["otel/weaver"],
+      "allowedVersions": "!/^v?0\\.30\\./"
+    },
+    {
       "description": "Batch all non-major Go module bumps into one PR — most are transitive churn not worth a PR each.",
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch", "digest"],

@@ -109,13 +109,23 @@ To load further env from Secrets or ConfigMaps managed by other tools, list them
 For Portkey, start with one [version 2 values file](#portkey-values) and check which
 collections it enables before installing.
 
+Install the published OCI chart. Chart versions omit the leading `v` from the release tag.
+
+<!-- x-release-please-start-version -->
+```bash
+helm install genai-otel-bridge oci://ghcr.io/rknightion/charts/genai-otel-bridge \
+  --version 6.0.0 \
+  -f my-values.yaml
+```
+
+Alternatively, install the chart from a local checkout:
+
 ```bash
 helm install genai-otel-bridge ./deploy/helm -f my-values.yaml
 ```
 
 Override `image:` to point at your registry and tag:
 
-<!-- x-release-please-start-version -->
 ```bash
 helm install genai-otel-bridge ./deploy/helm \
   --set image=ghcr.io/rknightion/genai-otel-bridge:6.0.0 \

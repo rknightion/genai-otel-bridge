@@ -20,7 +20,7 @@ spec:
       relativeTimeRange: {from: 16m0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: 'present_over_time(genai_otel_bridge_last_success_timestamp_seconds[15m])'
+        expr: 'present_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m])'
         instant: true
         range: false
         intervalMs: 1000

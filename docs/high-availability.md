@@ -217,7 +217,7 @@ alerts provide HA visibility:
 
 - `genai_otel_bridge_leader_ratio` — recorded by every replica from startup, 1 on the leader and 0 on a standby
   (the per-loop gauges exist only on a replica that has led)
-- `genai_otel_bridge_last_success_timestamp_seconds` absent for 15m, or no replica reporting leadership → `GenaiOtelBridgeLeaderAbsent` fires
+- `io_m7kni_exporter_collector_last_success_timestamp_seconds` absent for 15m, or no replica reporting leadership → `GenaiOtelBridgeLeaderAbsent` fires
 - Replicas reporting the leader gauge below 2 → `GenaiOtelBridgeNoStandby` fires (warning)
 
 See [Alerts & Runbooks](./alerts.md) for runbooks and [Dashboards](./dashboards.md) for the

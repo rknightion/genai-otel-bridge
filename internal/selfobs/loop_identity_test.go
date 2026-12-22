@@ -79,7 +79,7 @@ func lastSuccessSeries(t *testing.T, loops []source.Loop) []string {
 	var out []string
 	for _, sm := range rm.ScopeMetrics {
 		for _, mt := range sm.Metrics {
-			if mt.Name != "genai_otel_bridge_last_success_timestamp_seconds" {
+			if mt.Name != "io.m7kni.exporter.collector.last_success.timestamp" {
 				continue
 			}
 			g, ok := mt.Data.(metricdata.Gauge[float64])
@@ -88,7 +88,7 @@ func lastSuccessSeries(t *testing.T, loops []source.Loop) []string {
 			}
 			for _, dp := range g.DataPoints {
 				src, _ := dp.Attributes.Value("source")
-				loop, _ := dp.Attributes.Value("loop")
+				loop, _ := dp.Attributes.Value("io.m7kni.exporter.collector.name")
 				out = append(out, src.AsString()+"|"+loop.AsString())
 			}
 		}

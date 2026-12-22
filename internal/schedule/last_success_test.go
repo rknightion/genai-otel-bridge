@@ -22,7 +22,8 @@ type stampMetrics struct {
 func (m *stampMetrics) LastSuccess(_ LoopID, t time.Time) { m.stamps = append(m.stamps, t) }
 
 // TestQuietWindowRefreshesLastSuccess [#371]: an empty window (no samples, no log records) still commits
-// its watermark at until, and that fully handled window must stamp last_success at the committed time.
+// its watermark at until, and that fully handled window must stamp last_success with the time the
+// collection finished (the shared io.m7kni.exporter.collector.last_success.timestamp), not the window.
 // Without the stamp a quiet source ages last_success exactly as if the poller were down.
 func TestQuietWindowRefreshesLastSuccess(t *testing.T) {
 	for _, loopName := range []string{"analytics", "runs"} {
@@ -32,6 +33,7 @@ func TestQuietWindowRefreshesLastSuccess(t *testing.T) {
 			m := &stampMetrics{}
 			r := NewLoopRunner(fakeLoop{key: key}, &fakeEmitter{byTS: map[int64]error{}}, cp, source.NewGuard(source.GuardConfig{}), 4, 1, m)
 			var want []time.Time
+			started := time.Now()
 			for i := int64(1); i <= 20; i++ {
 				until := time.Unix(1_700_000_000+300*i, 0).UTC()
 				want = append(want, until)
@@ -44,8 +46,8 @@ func TestQuietWindowRefreshesLastSuccess(t *testing.T) {
 				t.Fatalf("20 committed quiet windows produced %d last_success stamps, want 20", len(m.stamps))
 			}
 			for i := range want {
-				if !m.stamps[i].Equal(want[i]) {
-					t.Fatalf("stamp %d = %v, want the committed watermark %v", i, m.stamps[i], want[i])
+				if m.stamps[i].Before(started) || m.stamps[i].After(time.Now()) {
+					t.Fatalf("stamp %d = %v, want the time the collection finished", i, m.stamps[i])
 				}
 			}
 		})

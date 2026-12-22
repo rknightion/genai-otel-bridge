@@ -8,6 +8,9 @@ groups:
         stability: development
         brief: Configured source instance identifier.
         examples: ["portkey-main"]
+      - ref: error.type
+        requirement_level:
+          conditionally_required: "on the collector duration of a failed collection and on collector errors"
       - id: loop
         type: string
         stability: development

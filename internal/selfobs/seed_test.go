@@ -129,21 +129,21 @@ func TestSeedLoopSeedsEmitAndAuthSeries(t *testing.T) {
 		t.Fatalf("emit_errors series seeded: %v, want exactly %d kinds", emit, len(alertedEmitKinds))
 	}
 	for _, k := range alertedEmitKinds {
-		if v, ok := emit["kind="+k+",loop=analytics,source=portkey-a"]; !ok || v != 0 {
+		if v, ok := emit["io.m7kni.exporter.collector.name=analytics,kind="+k+",source=portkey-a"]; !ok || v != 0 {
 			t.Errorf("emit kind %s: present=%v value=%d, want present at 0", k, ok, v)
 		}
 	}
-	if auth := collect("genai_otel_bridge_auth_errors_total"); len(auth) != 1 || auth["loop=analytics,source=portkey-a"] != 0 {
-		t.Fatalf("auth_errors seeded: %v, want one series {loop=analytics,source=portkey-a} at 0", auth)
+	if auth := collect("genai_otel_bridge_auth_errors_total"); len(auth) != 1 || auth["io.m7kni.exporter.collector.name=analytics,source=portkey-a"] != 0 {
+		t.Fatalf("auth_errors seeded: %v, want one series {io.m7kni.exporter.collector.name=analytics,source=portkey-a} at 0", auth)
 	}
 	// AC3: the first failures move the seeded series, creating none.
 	m.EmitError(id, "retryable_exhausted")
 	m.AuthError("analytics", "portkey-a")
 	emit = collect("genai_otel_bridge_emit_errors_total")
-	if len(emit) != len(alertedEmitKinds) || emit["kind=retryable_exhausted,loop=analytics,source=portkey-a"] != 1 {
+	if len(emit) != len(alertedEmitKinds) || emit["io.m7kni.exporter.collector.name=analytics,kind=retryable_exhausted,source=portkey-a"] != 1 {
 		t.Errorf("after first emit error: %v, want the seeded series at 1 and no new series", emit)
 	}
-	if auth := collect("genai_otel_bridge_auth_errors_total"); len(auth) != 1 || auth["loop=analytics,source=portkey-a"] != 1 {
+	if auth := collect("genai_otel_bridge_auth_errors_total"); len(auth) != 1 || auth["io.m7kni.exporter.collector.name=analytics,source=portkey-a"] != 1 {
 		t.Errorf("after first auth error: %v, want the seeded series at 1", auth)
 	}
 }
@@ -201,7 +201,7 @@ func TestSeedLoopCreatesAlertedSeriesAtZeroAndNothingElse(t *testing.T) {
 			t.Errorf("%s: %d series seeded, want exactly the %d reasons a rule reads: %v", tc.name, len(got[tc.name]), len(tc.reasons), got[tc.name])
 		}
 		for _, r := range tc.reasons {
-			key := "loop=" + tc.loop + ",reason=" + r + ",source=s"
+			key := "io.m7kni.exporter.collector.name=" + tc.loop + ",reason=" + r + ",source=s"
 			v, ok := got[tc.name][key]
 			if !ok || v != 0 {
 				t.Errorf("%s{%s}: present=%v value=%d, want present at 0; got %v", tc.name, key, ok, v, got[tc.name])
@@ -211,7 +211,7 @@ func TestSeedLoopCreatesAlertedSeriesAtZeroAndNothingElse(t *testing.T) {
 	// The first event must increment the seeded series, not create a new one born at 1.
 	m.SourceDataIncomplete(hookLoop, id.Source, "window_oversize")
 	after := seededSeries(t, reader)[incomplete]
-	if after["loop=hook-loop,reason=window_oversize,source=s"] != 1 || len(after) != len(got[incomplete]) {
+	if after["io.m7kni.exporter.collector.name=hook-loop,reason=window_oversize,source=s"] != 1 || len(after) != len(got[incomplete]) {
 		t.Errorf("after first event: got %v, want the seeded window_oversize series at 1 and no new series", after)
 	}
 }

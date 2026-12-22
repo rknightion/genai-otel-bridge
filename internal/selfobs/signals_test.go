@@ -78,9 +78,9 @@ func resolveStringExpr(t *testing.T, expr ast.Expr, semconvConsts map[string]str
 	}
 }
 
-// instrumentUnitsFromSource extracts the resolved name and unit of every mk/mg/mh/mo(...) call in
+// instrumentUnitsFromSource extracts the resolved name and unit of every mk/mu/mg/mh/mo(...) call in
 // metrics.go, mapped to the unit the instrument is created with: mk counters are created with no
-// unit (""), mg/mh/mo take it as their third argument. This is the wire unit the gateway sees.
+// unit (""), mu/mg/mh/mo take it as their third argument. This is the wire unit the gateway sees.
 func instrumentUnitsFromSource(t *testing.T) map[string]string {
 	t.Helper()
 	semconvConsts := semconvMetricConsts(t)
@@ -96,7 +96,7 @@ func instrumentUnitsFromSource(t *testing.T) map[string]string {
 			return true
 		}
 		id, ok := call.Fun.(*ast.Ident)
-		if !ok || (id.Name != "mk" && id.Name != "mg" && id.Name != "mh" && id.Name != "mo") || len(call.Args) == 0 {
+		if !ok || (id.Name != "mk" && id.Name != "mg" && id.Name != "mh" && id.Name != "mo" && id.Name != "mu") || len(call.Args) == 0 {
 			return true
 		}
 		name, ok := resolveStringExpr(t, call.Args[0], semconvConsts)

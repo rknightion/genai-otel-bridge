@@ -10,7 +10,7 @@ loops and `Reset()` after goroutines join.
 - **Single-flight:** `Busy()` skips overlapping ticks; `Since()` reads the in-memory saved frontier
   (never re-reads checkpoint) so windows cannot overlap.
 - **Watermark advance:** `ProcessBatch` splits into ascending per-bucket sub-batches. Quiet/empty
-  windows advance past `until` and stamp `last_success_timestamp_seconds` on full-completion commit
+  windows advance past `until` and stamp `io_m7kni_exporter_collector_last_success_timestamp_seconds` with the wall clock on a full-completion commit
   (prevents false staleness, #371). Interior commits carry empty `Cursor`.
 - **Epoch-fenced commit:** `commit()` re-checks `ctx.Err()` before `Save()`. Genuine fences (durable
   time behind attempt, or same-time cursor step under higher epoch) fire `checkpoint_fenced` and

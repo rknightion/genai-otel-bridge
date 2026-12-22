@@ -40,7 +40,10 @@ type Metrics interface {
 	GuardDropped(id LoopID, n int)
 	BucketRevisedAfterSettle(loop, source string, age time.Duration) // age = how late (now − bucketEnd); records count + age histogram
 	QueueDepth(id LoopID, depth int)
-	LastSuccess(id LoopID, t time.Time)
+	LastSuccess(id LoopID, t time.Time) // t is when the collection finished without failing
+	// CollectionDone and CollectorError cover the fetch: errorType is from a closed set, empty on success.
+	CollectionDone(id LoopID, d time.Duration, errorType string)
+	CollectorError(id LoopID, errorType string)
 	WindowLag(id LoopID, lag time.Duration)
 	NewLabelValue(series string)
 	SamplesCapped(id LoopID, n int) // samples suppressed by the DPM cap (reason="dpm")
@@ -63,6 +66,8 @@ func (NoopMetrics) GuardDropped(LoopID, int)                               {}
 func (NoopMetrics) BucketRevisedAfterSettle(string, string, time.Duration) {}
 func (NoopMetrics) QueueDepth(LoopID, int)                                 {}
 func (NoopMetrics) LastSuccess(LoopID, time.Time)                          {}
+func (NoopMetrics) CollectionDone(LoopID, time.Duration, string)           {}
+func (NoopMetrics) CollectorError(LoopID, string)                          {}
 func (NoopMetrics) WindowLag(LoopID, time.Duration)                        {}
 func (NoopMetrics) NewLabelValue(string)                                   {}
 func (NoopMetrics) SamplesCapped(LoopID, int)                              {}

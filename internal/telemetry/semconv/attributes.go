@@ -7,8 +7,20 @@ package semconv
 
 import "go.opentelemetry.io/otel/attribute"
 
+// ErrorTypeKey is error.type: Describes a class of error the operation ended with.
+const ErrorTypeKey = attribute.Key("error.type")
+
+// Values of error.type.
+var (
+	// ErrorTypeOther is the value "_OTHER": A fallback error value to be used when the instrumentation doesn't define a custom value.
+	ErrorTypeOther = ErrorTypeKey.String("_OTHER")
+)
+
 // GraphKey is graph: Upstream analytics graph or sub-stream name.
 const GraphKey = attribute.Key("graph")
+
+// IoM7kniExporterCollectorNameKey is io.m7kni.exporter.collector.name: Name of the collector, the unit inside the exporter that fetches one area.
+const IoM7kniExporterCollectorNameKey = attribute.Key("io.m7kni.exporter.collector.name")
 
 // KindKey is kind: Bounded emit or loop error kind.
 const KindKey = attribute.Key("kind")

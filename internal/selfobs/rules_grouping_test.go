@@ -146,7 +146,7 @@ func TestExportAlertPreservesFailureReasons(t *testing.T) {
 	es, _ := exprs(t, "../../deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml")
 	e := strings.Join(es, "\n")
 	group := byClauseRe.FindStringSubmatch(e)
-	for _, label := range []string{"source", "loop", "reason"} {
+	for _, label := range []string{"source", "io_m7kni_exporter_collector_name", "reason"} {
 		if group == nil || !hasLabel(group[1], label) {
 			t.Errorf("export alert loses %s: %s", label, e)
 		}

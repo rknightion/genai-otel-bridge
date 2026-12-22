@@ -7,7 +7,7 @@ groups:
     instrument: counter
     unit: ""
     attributes:
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: source
         requirement_level: required
@@ -26,7 +26,7 @@ groups:
     instrument: histogram
     unit: "s"
     attributes:
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -45,7 +45,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -64,7 +64,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: kind
         requirement_level: required
@@ -121,7 +121,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -140,7 +140,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -175,26 +175,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
-        requirement_level: required
-      - ref: tenant
-        requirement_level:
-          conditionally_required: "in tenant shape"
-      - ref: pipeline
-        requirement_level:
-          conditionally_required: "in tenant shape"
-
-  - id: metric.genai_otel_bridge_last_success_timestamp_seconds
-    type: metric
-    metric_name: genai_otel_bridge_last_success_timestamp_seconds
-    stability: development
-    brief: "unix time of the last fully handled window"
-    instrument: gauge
-    unit: "s"
-    attributes:
-      - ref: source
-        requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -221,7 +202,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: reason
         requirement_level: required
@@ -242,7 +223,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: reason
         requirement_level: required
@@ -263,7 +244,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -299,7 +280,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:
@@ -318,7 +299,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: reason
         requirement_level: required
@@ -339,7 +320,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: reason
         requirement_level: required
@@ -409,7 +390,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: graph
         requirement_level: required
@@ -432,7 +413,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: reason
         requirement_level: required
@@ -487,7 +468,7 @@ groups:
     attributes:
       - ref: source
         requirement_level: required
-      - ref: loop
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: tenant
         requirement_level:

@@ -86,7 +86,7 @@ being deployed.
 
 ### "No data" on some panels
 
-`emitted`, `emitted_logs`, `last_success_timestamp`, and `window_lag` are only recorded on
+`emitted`, `emitted_logs`, `collector.last_success.timestamp`, and `window_lag` are only recorded on
 a **successful** emit (the watermark must leave zero). Panels for these metrics show "No data"
 until the loop has committed at least once — this is a real signal that emit is failing, not
 a broken panel.
@@ -112,13 +112,13 @@ provisioning.
 
 | Rule | What it computes |
 |------|-----------------|
-| `genai_otel_bridge:last_success_age:seconds` | `time() − max by (tenant, pipeline, source, loop)(last_success_timestamp_seconds)` — staleness in seconds per loop instance |
+| `genai_otel_bridge:last_success_age:seconds` | `time() − max by (tenant, pipeline, source, io_m7kni_exporter_collector_name)(io_m7kni_exporter_collector_last_success_timestamp_seconds)` — staleness in seconds per loop instance |
 | `genai_otel_bridge:last_success_age:baseline6h` | Trailing 6h p90 of `last_success_age:seconds` per loop — the self-relative staleness baseline |
 | `genai_otel_bridge:freshness_ratio` | `last_success_age:seconds / clamp_min(last_success_age:baseline6h, 120)` — the ratio the dashboard colours on; the 120s floor stops a fast, quiet loop dividing by about 0 |
 | `genai_otel_bridge:upstream_error_ratio:5m` | Error ratio per upstream `target`, for the upstream-health panel. The `GenaiOtelBridgeUpstreamErrorBudget` alert inlines its own query and does not read this rule |
 | `genai_otel_bridge:window_truncated:rate5m` | Rate of window-truncation events per loop, for dashboards. The `GenaiOtelBridgeWindowTruncatedDroppingRecords` alert inlines its own query and does not read this rule |
 | `genai_otel_bridge:scrape_healthy` | 1 when the leader's last successful collect+emit is recent |
-| `genai_otel_bridge:scrape_present` | 1 if `last_success_timestamp_seconds` was exported in the last 15m |
+| `genai_otel_bridge:scrape_present` | 1 if `io_m7kni_exporter_collector_last_success_timestamp_seconds` was exported in the last 15m |
 
 ---
 

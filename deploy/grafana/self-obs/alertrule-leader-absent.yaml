@@ -8,7 +8,7 @@ metadata:
     grafana.app/folder: genai-otel-bridge
 spec:
   title: GenaiOtelBridgeLeaderAbsent
-  # No genai_otel_bridge_last_success_timestamp_seconds series at all for 15m => no replica has successfully
+  # No io_m7kni_exporter_collector_last_success_timestamp_seconds series at all for 15m => no replica has successfully
   # emitted (leader gone / crashlooping / never reached a first commit). The second arm fires when replicas
   # are alive but none reports leadership (genai_otel_bridge_leader_ratio, recorded by every replica): for
   # example no replica can win the lease because the Lease API is down. The per-loop gauges cannot show
@@ -24,7 +24,7 @@ spec:
     severity: critical
   annotations:
     summary: "genai-otel-bridge poller is not emitting (no successful emit from any replica in 15m)"
-    description: "genai_otel_bridge_last_success_timestamp_seconds has been absent for 15m, or no replica reports genai_otel_bridge_leader_ratio == 1. No leader is committing+emitting: check the Deployment/lease, pod readiness, OTLP egress (e.g. the product OTLP port) and credentials. Pull metrics may exist while emit is blocked. See deploy/grafana/README.md."
+    description: "io_m7kni_exporter_collector_last_success_timestamp_seconds has been absent for 15m, or no replica reports genai_otel_bridge_leader_ratio == 1. No leader is committing+emitting: check the Deployment/lease, pod readiness, OTLP egress (e.g. the product OTLP port) and credentials. Pull metrics may exist while emit is blocked. See deploy/grafana/README.md."
   expressions:
     query:
       datasourceUID: grafanacloud-prom
@@ -32,7 +32,7 @@ spec:
       relativeTimeRange: {from: 16m0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: 'absent_over_time(genai_otel_bridge_last_success_timestamp_seconds[15m]) or max(last_over_time(genai_otel_bridge_leader_ratio[5m])) < 1'
+        expr: 'absent_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m]) or max(last_over_time(genai_otel_bridge_leader_ratio[5m])) < 1'
         instant: true
         range: false
         intervalMs: 1000

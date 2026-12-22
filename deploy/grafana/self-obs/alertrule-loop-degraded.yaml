@@ -21,8 +21,8 @@ spec:
   labels:
     severity: warning
   annotations:
-    summary: "genai-otel-bridge {{ $labels.loop }} loop has been degraded for 15m ({{ $labels.reason }})"
-    description: "The {{ $labels.loop }} loop has been in the degraded state (reason {{ $labels.reason }}) for 15m: genai_otel_bridge_loop_degraded_ratio is 1. The loop backs off and is not advancing normally. Check the pod logs for the degrade reason and genai_otel_bridge_emit_errors_total. See deploy/grafana/README.md."
+    summary: "genai-otel-bridge {{ $labels.io_m7kni_exporter_collector_name }} loop has been degraded for 15m ({{ $labels.reason }})"
+    description: "The {{ $labels.io_m7kni_exporter_collector_name }} loop has been in the degraded state (reason {{ $labels.reason }}) for 15m: genai_otel_bridge_loop_degraded_ratio is 1. The loop backs off and is not advancing normally. Check the pod logs for the degrade reason and genai_otel_bridge_emit_errors_total. See deploy/grafana/README.md."
   expressions:
     query:
       datasourceUID: grafanacloud-prom
@@ -30,7 +30,7 @@ spec:
       relativeTimeRange: {from: 16m0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: 'max by (tenant, pipeline, source, loop, reason) (genai_otel_bridge_loop_degraded_ratio) == 1'
+        expr: 'max by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (genai_otel_bridge_loop_degraded_ratio) == 1'
         instant: true
         range: false
         intervalMs: 1000

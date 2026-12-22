@@ -299,7 +299,6 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 		case err == nil:
 			frontier, advanced = bucketTime, true
 			r.m.EmittedSamples(r.id, len(sub.Samples))
-			r.m.LastSuccess(r.id, bucketTime)
 		case isAdvancePast(err): // duplicate-timestamp / too-old / 413: known sample-reject → skip-with-gap
 			r.m.SamplesSkipped(r.id, rejectReason(err), len(sub.Samples))
 			if r.lim.Allow("skip:" + r.name + ":" + rejectReason(err)) {
@@ -345,13 +344,13 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 	// not yet started" cursor would otherwise never persist and the machine would loop on window 1
 	// forever. The same-Time/cursor-change relaxation in commit()+CheckMonotonic makes the write stick.
 	if target := b.Watermark.Time; advanced || !target.IsZero() || b.Watermark.Cursor != "" {
-		// [#371] last_success means "last fully handled window": a committed full completion stamps it at
-		// the committed Time, so a quiet source (empty windows, still committed per CP-C2) does not read
-		// as a stale poller. Stamped only when this commit landed (not failed, fenced or stale) and only at
-		// a non-zero Time (a cursor-only first-window step has no completed window). Interior partial
-		// commits above deliberately do not stamp.
+		// [#371] last_success is when the collector last finished a collection without failing, so it is
+		// stamped with the wall clock and a quiet source (empty windows, still committed per CP-C2) does not
+		// read as a stale poller. How far behind the data is belongs to window_lag. Stamped only when this
+		// commit landed (not failed, fenced or stale) and only at a non-zero Time (a cursor-only
+		// first-window step has no completed window). Interior partial commits above do not stamp.
 		if r.commit(leaderCtx, b.Key, target, b.Watermark.Cursor, epoch) && !target.IsZero() {
-			r.m.LastSuccess(r.id, target)
+			r.m.LastSuccess(r.id, time.Now())
 		}
 	}
 }
@@ -376,9 +375,8 @@ func (r *LoopRunner) processLogs(leaderCtx context.Context, b model.Batch) bool 
 	case err == nil:
 		r.m.EmittedLogs(r.id, len(kept))
 		// [self-obs] last_success for the logs loops (logs_export, runs) is stamped at the shared commit in
-		// ProcessBatch [#371], at the committed window-end (the same Time window_lag is measured against)
-		// and only at a non-zero Time, so they feed scrape_healthy and the poller-stale/leader-absent
-		// alerts. Stamping here as well would record the same value twice, and before the commit landed.
+		// ProcessBatch [#371], only at a non-zero window Time, so they feed scrape_healthy and the
+		// poller-stale/leader-absent alerts. Stamping here as well would land before the commit did.
 		return true
 	case isAdvancePast(err): // known per-record reject → skip-with-gap, advance
 		r.m.SamplesSkipped(r.id, rejectReason(err), len(kept))

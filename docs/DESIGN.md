@@ -137,7 +137,7 @@ wrong**. So at-least-once safety (the basis of gap-free failover, §4.3/§4.4) i
   `bucket_end > watermark.Time` are ever emitted.
 - **Never re-emit an already-emitted bucket.** If a later poll shows a settled (≤ watermark) bucket
   changed value, do **not** re-emit (you cannot correct a same-`ts` value in Mimir). Increment
-  `bucket_revised_after_settle_total{source,loop}` so post-settle drift is **observable** (and `bucket_settle`
+  `bucket_revised_after_settle_total{source,io_m7kni_exporter_collector_name}` so post-settle drift is **observable** (and `bucket_settle`
   tunable). This bounds inaccuracy and makes it visible — never a 400, never a stall.
 - **Deterministic encoding** (emitter contract): attribute KVs sorted by key; any structured body is
   canonical JSON. So a crash-before-watermark-save re-emit (§4.4) is **byte/value-identical** → Mimir
@@ -260,7 +260,7 @@ of bucket-time resolution. Not used in v1; documented in followup.md if needed.)
   and a single shared `target_info` series, and the two producers collide (duplicate-timestamp) or
   flap. Self and product must never share a resource identity on one Mimir tenant.
 - **Self-metrics carry a per-replica `instance` (M4).** Staleness alerts are written as
-  `time() − max by (loop) (last_success_timestamp)` / `max by (loop)(window_lag)` so they follow the
+  `time() − max by (io_m7kni_exporter_collector_name) (io_m7kni_exporter_collector_last_success_timestamp_seconds)` / `max by (io_m7kni_exporter_collector_name)(window_lag)` so they follow the
   leader correctly and survive a leader vanishing (use `absent`/`*_over_time` for total-failure).
 - `/readyz` (200 once config loaded + coordinator started). **`/healthz` reflects a heartbeat (L1)** —
   scheduler-loop progress within K×cadence — so a wedged goroutine is restartable; it is *not* a
@@ -354,7 +354,7 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   the window; do not advance the watermark past a bucket unless *all configured graphs* for it
   succeeded (else a later success would be an out-of-order write). **Open design point — see §7.**
 - **F5 Schema drift + capability detection (Cdx-H4).** Capability and permission conditions emit
-  `genai_otel_bridge_source_capability_total{source,loop,graph,state}`. Producers pass typed
+  `genai_otel_bridge_source_capability_total{source,io_m7kni_exporter_collector_name,graph,state}`. Producers pass typed
   constants; see the [telemetry catalogue](telemetry.md#self-observability) for the states. A single
   404 cannot distinguish permanent absence from a plan gate or a transient route failure, so 404
   producers report `transient-404` and queries distinguish steady from intermittent increments.
@@ -365,7 +365,7 @@ the outcome summary. F1–F28 were the author's original set (several corrected 
   bucket** (you can't correct a same-`ts` value in Mimir) — count `bucket_revised_after_settle_total`
   so drift is visible and `bucket_settle` tunable (§3.3). Clock handling is UTC throughout (F26/F28).
   Other bounded loss/quality events emit
-  `genai_otel_bridge_source_data_incomplete_total{source,loop,reason}` for a closed reason from the
+  `genai_otel_bridge_source_data_incomplete_total{source,io_m7kni_exporter_collector_name,reason}` for a closed reason from the
   telemetry catalogue. No event emits both the capability and incompleteness counters.
 
 ### Emission failures
@@ -873,7 +873,7 @@ source encodes; they **supersede** the corresponding assumptions in §3.1/§3.2/
   is distinguishable from "poller down" from the data alone.
 - **OP5d — `bucket_settle` measured on a live workspace (2026-06-19).** Max post-close late-arrival
   lag observed: **~185s**. Default raised to **10m** for headroom. Settle-exceedance is now **actively
-  detected**: `genai_otel_bridge_bucket_revised_after_settle_total{source,loop}` fires when a settled bucket changes —
+  detected**: `genai_otel_bridge_bucket_revised_after_settle_total{source,io_m7kni_exporter_collector_name}` fires when a settled bucket changes —
   alert on `rate(...) > 0` to signal that `bucket_settle` should be bumped if load grows (followup.md §8).
   The **Mimir accept window** (caps `max_backfill`) is a stack-config lookup → GS2 deploy prereq, not a
   Portkey probe.

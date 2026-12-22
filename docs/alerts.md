@@ -55,7 +55,7 @@ ageing past its own normal baseline (leader wedged or loop stuck).
 
 **Severity:** critical
 
-**Fires when:** `absent_over_time(genai_otel_bridge_last_success_timestamp_seconds[15m])` is true
+**Fires when:** `absent_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m])` is true
 for 10 minutes — no replica has successfully emitted in 15 minutes.
 
 **What to check:**
@@ -98,8 +98,8 @@ alert firing until the loop recovers. It also catches a parked `logs_export` win
 **What to check:**
 
 1. Which loop is stale? Check `genai_otel_bridge_window_lag_seconds` labelled by `source` (the
-   configured `source_instance`) and `loop`. A fan-out `logs_export` instance carries its use case in
-   `loop` (`logs_export,api_key_use_case=<slug>`).
+   configured `source_instance`) and `io_m7kni_exporter_collector_name`. A fan-out `logs_export` instance carries its use case in
+   `io_m7kni_exporter_collector_name` (`logs_export,api_key_use_case=<slug>`).
 2. Check `genai_otel_bridge_emit_errors_total` for that loop — failed emits prevent watermark advancement.
 3. Check `genai_otel_bridge_upstream_request_duration_seconds` — slow source API responses increase
    collect time, which can cause the window lag to grow.
@@ -189,7 +189,7 @@ window that is too large is parked instead (see
 **Query:** see the [bundled window-truncation rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-window-truncated.yaml).
 It groups by source and loop and keeps tenant and pipeline when present.
 
-**What to check:** find the affected `source` and `loop`. Raise the loop's page cap or narrow
+**What to check:** find the affected `source` and `io_m7kni_exporter_collector_name`. Raise the loop's page cap or narrow
 its scope or window. The number of undrained records is unknown because the loop stops at the cap.
 
 ---
@@ -210,7 +210,7 @@ It groups by tenant, pipeline, source, loop and reason. A metadata field omitted
 policy or a byte limit does not fire this alert. Use the
 [metadata counters](./troubleshooting.md#missing-portkey-metadata) for that diagnosis.
 
-**What to check:** inspect the export-job status, then its retry and backoff behaviour. The `loop` and
+**What to check:** inspect the export-job status, then its retry and backoff behaviour. The `io_m7kni_exporter_collector_name` and
 `reason` labels distinguish a failed export from a stuck one.
 
 For `reason=window_oversize`, shrink `logs_export.window` in Portkey v2 or `settings.window`
@@ -325,7 +325,7 @@ See also: [Content Governance](./governance.md#cardinality-governance).
 
 **Severity:** warning
 
-**Fires when:** `max by (loop, reason) (genai_otel_bridge_loop_degraded_ratio) == 1` holds for 15 minutes — a
+**Fires when:** `max by (io_m7kni_exporter_collector_name, reason) (genai_otel_bridge_loop_degraded_ratio) == 1` holds for 15 minutes — a
 loop has been in the degraded state, with the degrade `reason` label saying why. The gauge has OTLP
 unit `1`, so the gateway exposes it as `genai_otel_bridge_loop_degraded_ratio` (the same `_ratio` suffix as
 `queue_depth`). It returns to 0 after the clearing commit.

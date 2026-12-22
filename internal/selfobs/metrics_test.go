@@ -415,7 +415,7 @@ func TestAuthErrorCounter(t *testing.T) {
 	if dp.Value != 1 {
 		t.Fatalf("auth_errors_total value=%d want 1", dp.Value)
 	}
-	loop, _ := dp.Attributes.Value("loop")
+	loop, _ := dp.Attributes.Value("io.m7kni.exporter.collector.name")
 	src, _ := dp.Attributes.Value("source")
 	if loop.AsString() != "analytics" || src.AsString() != "pk-prod" {
 		t.Fatalf("attributes loop=%q source=%q want analytics/pk-prod", loop.AsString(), src.AsString())
@@ -481,30 +481,32 @@ func TestPartialRejectCounterExistsAtZeroForBothPlanes(t *testing.T) {
 // legacyLabelKeys is every self-metric's attribute key set when no With copy carries labels: the label
 // sets a legacy install exports today, written out by name. With("", "") must record exactly these.
 var legacyLabelKeys = map[string][]string{
-	"genai_otel_bridge_emitted_total":                           {"loop", "source"},
-	"genai_otel_bridge_emitted_logs_total":                      {"loop", "source"},
-	"genai_otel_bridge_metadata_selected_bytes_total":           {"loop", "source"},
-	"genai_otel_bridge_metadata_fields_omitted_total":           {"loop", "reason", "source"},
-	"genai_otel_bridge_samples_skipped_total":                   {"loop", "reason", "source"},
-	"genai_otel_bridge_emit_errors_total":                       {"kind", "loop", "source"},
-	"genai_otel_bridge_guard_dropped_total":                     {"loop", "source"},
-	"genai_otel_bridge_bucket_revised_after_settle_total":       {"loop", "source"},
+	"genai_otel_bridge_emitted_total":                           {"io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_emitted_logs_total":                      {"io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_metadata_selected_bytes_total":           {"io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_metadata_fields_omitted_total":           {"io.m7kni.exporter.collector.name", "reason", "source"},
+	"genai_otel_bridge_samples_skipped_total":                   {"io.m7kni.exporter.collector.name", "reason", "source"},
+	"genai_otel_bridge_emit_errors_total":                       {"io.m7kni.exporter.collector.name", "kind", "source"},
+	"genai_otel_bridge_guard_dropped_total":                     {"io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_bucket_revised_after_settle_total":       {"io.m7kni.exporter.collector.name", "source"},
 	"genai_otel_bridge_new_label_values_total":                  {"series"},
-	"genai_otel_bridge_samples_capped_total":                    {"loop", "reason", "source"},
-	"genai_otel_bridge_source_capability_total":                 {"graph", "loop", "source", "state"},
-	"genai_otel_bridge_source_data_incomplete_total":            {"loop", "reason", "source"},
-	"genai_otel_bridge_auth_errors_total":                       {"loop", "source"},
+	"genai_otel_bridge_samples_capped_total":                    {"io.m7kni.exporter.collector.name", "reason", "source"},
+	"genai_otel_bridge_source_capability_total":                 {"graph", "io.m7kni.exporter.collector.name", "source", "state"},
+	"genai_otel_bridge_source_data_incomplete_total":            {"io.m7kni.exporter.collector.name", "reason", "source"},
+	"genai_otel_bridge_auth_errors_total":                       {"io.m7kni.exporter.collector.name", "source"},
 	"genai_otel_bridge_emit_partial_success_rejected_total":     {"plane"},
-	"genai_otel_bridge_last_success_timestamp_seconds":          {"loop", "source"},
-	"genai_otel_bridge_window_lag_seconds":                      {"loop", "source"},
-	"genai_otel_bridge_queue_depth":                             {"loop", "source"},
-	"genai_otel_bridge_loop_degraded":                           {"loop", "reason", "source"},
+	"io.m7kni.exporter.collector.last_success.timestamp":        {"io.m7kni.exporter.collector.name", "source"},
+	"io.m7kni.exporter.collector.duration":                      {"io.m7kni.exporter.collector.name", "source"},
+	"io.m7kni.exporter.collector.errors":                        {"error.type", "io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_window_lag_seconds":                      {"io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_queue_depth":                             {"io.m7kni.exporter.collector.name", "source"},
+	"genai_otel_bridge_loop_degraded":                           {"io.m7kni.exporter.collector.name", "reason", "source"},
 	"genai_otel_bridge_leader":                                  {},
 	"genai_otel_bridge_go_heap_inuse_bytes":                     {},
 	"genai_otel_bridge_go_memory_limit_bytes":                   {},
 	"genai_otel_bridge_upstream_request_duration_seconds":       {"method", "status_class", "target"},
 	"genai_otel_bridge_emit_request_duration_seconds":           {"plane", "status_class"},
-	"genai_otel_bridge_bucket_revised_after_settle_age_seconds": {"loop"},
+	"genai_otel_bridge_bucket_revised_after_settle_age_seconds": {"io.m7kni.exporter.collector.name"},
 }
 
 // neverLabelled are the per-process instruments With never labels.
@@ -547,6 +549,8 @@ func driveAll(m *Metrics) {
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1700, 0))
 	m.WindowLag(id, time.Minute)
+	m.CollectionDone(id, time.Second, "")
+	m.CollectorError(id, "auth")
 	m.LoopDegraded(id, "terminal emit reject", true)
 	m.ObserveEmitRequest("metrics", 200, nil, time.Second)
 	m.ObserveEmitPartialReject("logs", 2)
@@ -617,8 +621,8 @@ func TestWithAddsTenantAndPipeline(t *testing.T) {
 
 	got := encodedSets(seriesByName(t, r)["genai_otel_bridge_window_lag_seconds"])
 	want := []string{
-		"loop=analytics,pipeline=t1.a,source=src-a,tenant=t1",
-		"loop=analytics,pipeline=t1.b,source=src-a,tenant=t1",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=t1.a,source=src-a,tenant=t1",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=t1.b,source=src-a,tenant=t1",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("window_lag_seconds series = %q, want %q", got, want)
@@ -775,21 +779,21 @@ func TestMetadataCountersByPipeline(t *testing.T) {
 	a.MetadataSelectedBytes("logs", "s", 16)
 	b.MetadataSelectedBytes("logs", "s", 32)
 	wantBytes := map[string]float64{
-		"loop=logs,pipeline=a.prod,source=s,tenant=a": 28,
-		"loop=logs,pipeline=b.prod,source=s,tenant=b": 32,
+		"io.m7kni.exporter.collector.name=logs,pipeline=a.prod,source=s,tenant=a": 28,
+		"io.m7kni.exporter.collector.name=logs,pipeline=b.prod,source=s,tenant=b": 32,
 	}
 	if got := scopePoints(t, r, "genai_otel_bridge_metadata_selected_bytes_total"); !maps.Equal(got, wantBytes) {
 		t.Errorf("selected bytes = %v, want %v", got, wantBytes)
 	}
 
-	wantOmitted := map[string]float64{"loop=logs,pipeline=b.prod,reason=excluded,source=s,tenant=b": 7}
+	wantOmitted := map[string]float64{"io.m7kni.exporter.collector.name=logs,pipeline=b.prod,reason=excluded,source=s,tenant=b": 7}
 	b.MetadataFieldsOmitted("logs", "s", "excluded", 7)
 	for _, reason := range []string{"denied", "excluded", "non_scalar", "collision", "invalid", "value_bytes", "field_limit", "total_bytes"} {
 		a.MetadataFieldsOmitted("logs", "s", reason, 3)
-		wantOmitted["loop=logs,pipeline=a.prod,reason="+reason+",source=s,tenant=a"] = 3
+		wantOmitted["io.m7kni.exporter.collector.name=logs,pipeline=a.prod,reason="+reason+",source=s,tenant=a"] = 3
 	}
 	a.MetadataFieldsOmitted("logs", "s", "arbitrary-request-key", 2)
-	wantOmitted["loop=logs,pipeline=a.prod,reason=invalid,source=s,tenant=a"] = 5
+	wantOmitted["io.m7kni.exporter.collector.name=logs,pipeline=a.prod,reason=invalid,source=s,tenant=a"] = 5
 	if got := scopePoints(t, r, "genai_otel_bridge_metadata_fields_omitted_total"); !maps.Equal(got, wantOmitted) {
 		t.Errorf("omitted fields = %v, want %v", got, wantOmitted)
 	}

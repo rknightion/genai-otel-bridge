@@ -29,7 +29,8 @@ LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_nam
 HOOK_LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop"}'
 # Only the leader's lag counts: a replica that loses the lease keeps exporting the last lag it recorded.
 LAG = (
-    "genai_otel_bridge_window_lag_seconds" + LOOP
+    "genai_otel_bridge_window_lag_seconds"
+    + LOOP
     + " and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1)"
 )
 RI = "$__rate_interval"
@@ -1083,7 +1084,11 @@ tabs = [
     ),
     tab(
         "Emit pipeline",
-        auto_grid([gi(f"panel-{i}") for i in range(130, 140)] + [gi(f"panel-{i}") for i in (146, 147, 148)], cols=3),
+        auto_grid(
+            [gi(f"panel-{i}") for i in range(130, 140)]
+            + [gi(f"panel-{i}") for i in (146, 147, 148)],
+            cols=3,
+        ),
     ),
     tab("Upstream source health", auto_grid([gi(f"panel-{i}") for i in range(140, 146)], cols=2)),
     tab(

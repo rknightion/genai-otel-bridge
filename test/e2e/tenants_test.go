@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,17 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 )
+
+// sharedSelfMetrics are the self-telemetry names shared between exporters, which the
+// genai_otel_bridge_ prefix does not cover.
+var sharedSelfMetrics = []string{
+	semconv.IoM7kniExporterCollectorLastSuccessTimestampName,
+	semconv.IoM7kniExporterCollectorDurationName,
+	semconv.IoM7kniExporterCollectorErrorsName,
+}
 
 const (
 	// releaseSelector lists the release's pods by the chart's instance label (the release name).
@@ -316,7 +327,7 @@ func TestTenantDeliveryAfterFailover(t *testing.T) {
 			if pt.Pipeline != c.pipeline() {
 				t.Fatalf("%s: a point under its credential carries pipeline %q, want %q: %+v", c.id, pt.Pipeline, c.pipeline(), pt)
 			}
-			if strings.HasPrefix(pt.Series, "genai_otel_bridge_") {
+			if strings.HasPrefix(pt.Series, "genai_otel_bridge_") || slices.Contains(sharedSelfMetrics, pt.Series) {
 				t.Fatalf("%s: self-telemetry reached its destination: %+v", c.id, pt)
 			}
 			if pt.Series != requestsSeries {

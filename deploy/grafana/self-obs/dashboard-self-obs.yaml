@@ -490,7 +490,7 @@ spec:
       spec:
         id: 104
         title: Max window lag
-        description: now - watermark frontier, worst loop. Floors at ~bucket_settle+cadence by design; a sustained rise = a loop falling behind.
+        description: now - watermark frontier on the leader, worst loop. Floors at ~bucket_settle+cadence by design; a sustained rise = a loop falling behind.
         links: []
         data:
           kind: QueryGroup
@@ -508,7 +508,7 @@ spec:
                     name: ${datasource}
                   spec:
                     editorMode: code
-                    expr: max(genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"})
+                    expr: max(genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"} and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1))
                     legendFormat: ''
                     range: false
                     instant: true
@@ -759,7 +759,7 @@ spec:
       spec:
         id: 120
         title: Window lag by loop
-        description: genai_otel_bridge_window_lag_seconds per loop (now - watermark frontier). Flat-low is healthy; a sustained climb means the loop is not advancing its watermark.
+        description: genai_otel_bridge_window_lag_seconds per loop (now - watermark frontier), from the leader only. Flat-low is healthy; a sustained climb means the loop is not advancing its watermark.
         links: []
         data:
           kind: QueryGroup
@@ -777,7 +777,7 @@ spec:
                     name: ${datasource}
                   spec:
                     editorMode: code
-                    expr: genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}
+                    expr: genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"} and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1)
                     legendFormat: '{{source}} / {{io_m7kni_exporter_collector_name}}'
                     range: true
                     instant: false

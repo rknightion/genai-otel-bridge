@@ -27,6 +27,11 @@ PYRO = "${pyroscope}"
 # selector against the label each metric really carries.
 LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}'
 HOOK_LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop"}'
+# Only the leader's lag counts: a replica that loses the lease keeps exporting the last lag it recorded.
+LAG = (
+    "genai_otel_bridge_window_lag_seconds" + LOOP
+    + " and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1)"
+)
 RI = "$__rate_interval"
 # The poller's OWN operational logs (Go slog -> stdout -> Alloy -> Loki). This is the
 # integrator process, NOT the high-volume republished product logs (service_namespace=genai-otel-bridge).
@@ -434,8 +439,8 @@ add(
     stat(
         104,
         "Max window lag",
-        "now - watermark frontier, worst loop. Floors at ~bucket_settle+cadence by design; a sustained rise = a loop falling behind.",
-        'max(genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"})',
+        "now - watermark frontier on the leader, worst loop. Floors at ~bucket_settle+cadence by design; a sustained rise = a loop falling behind.",
+        f"max({LAG})",
         "s",
         color="value",
         graph="area",
@@ -492,11 +497,11 @@ add(
     ts(
         120,
         "Window lag by loop",
-        "genai_otel_bridge_window_lag_seconds per loop (now - watermark frontier). Flat-low is healthy; a sustained climb means the loop is not advancing its watermark.",
+        "genai_otel_bridge_window_lag_seconds per loop (now - watermark frontier), from the leader only. Flat-low is healthy; a sustained climb means the loop is not advancing its watermark.",
         "s",
         [
             (
-                'genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}',
+                LAG,
                 "{{source}} / {{io_m7kni_exporter_collector_name}}",
             )
         ],

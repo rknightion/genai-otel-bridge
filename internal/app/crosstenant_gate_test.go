@@ -316,6 +316,25 @@ func TestCrossTenantSeededFaults(t *testing.T) {
 	}
 }
 
+// TestCrossTenantSelfEndpointNames: the self endpoint takes the exporter's own names, the shared ones
+// included, and still reports a tenant's metric, also one in the shared namespace.
+func TestCrossTenantSelfEndpointNames(t *testing.T) {
+	const selfCred = "self"
+	own := append([]string{selfMetricPrefix + "leader_ratio"}, sharedSelfMetrics...)
+	product := []string{"portkey_api_requests", "io.m7kni.exporter.collector.other"}
+	got := selfEndpointCheck([]otlpPayload{{
+		Credential: selfCred,
+		Resources:  []payloadResource{{Metrics: append(slices.Clone(own), product...)}},
+	}}, selfCred)
+	var want []finding
+	for _, m := range product {
+		want = append(want, finding{checkSelfEndpoint, "self", "product metric " + m})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("selfEndpointCheck = %v, want %v", got, want)
+	}
+}
+
 // fixtureGateTenants are the targets of config/testdata/tenants.yaml as gate tenants: the scope names and
 // ids, instance ids and file names are the fixture's; the keys, tokens and markers are the gate's. team-a's
 // two targets send to its one destination, so they share one credential.

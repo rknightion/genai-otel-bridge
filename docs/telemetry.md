@@ -45,7 +45,8 @@ rules and recording rules when you upgrade, and update your own queries, routes 
 | label `loop` | label `io_m7kni_exporter_collector_name` | attribute `loop` | attribute `io.m7kni.exporter.collector.name` |
 
 The last success value also changes meaning: it was the end of the last handled window, and is now
-the time the collection finished. Checkpoints hold no metric names, so they carry over unchanged.
+the time the collection finished, so a loop that falls behind is now caught by the
+`GenaiOtelBridgeWindowLagGrowing` alert. Checkpoints hold no metric names, so they carry over unchanged.
 
 ### OTLP resource attributes and Prometheus labels
 

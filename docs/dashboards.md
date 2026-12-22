@@ -18,7 +18,7 @@ deploy/grafana/
 ├── self-obs/     # genai_otel_bridge_* signals — push to your self-obs stack
 │   ├── folder.yaml
 │   ├── dashboard-self-obs.yaml
-│   ├── alertrule-*.yaml          (20 alert rules)
+│   ├── alertrule-*.yaml          (21 alert rules)
 │   └── recordingrule-*.yaml      (7 recording rules)
 └── product/      # portkey_api_* and langsmith_* signals — push to your product stack
     ├── folder.yaml

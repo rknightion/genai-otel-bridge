@@ -25,6 +25,7 @@ var perPipelineRules = []string{
 	"alertrule-loop-degraded.yaml",
 	"alertrule-poller-stale.yaml",
 	"alertrule-queue-backpressure.yaml",
+	"alertrule-window-lag.yaml",
 	"alertrule-window-truncated.yaml",
 	"alertrule-cardinality-spike.yaml",
 	"alertrule-partial-reject.yaml",
@@ -111,6 +112,7 @@ func TestBundledRuleGroupings(t *testing.T) {
 	}
 
 	for _, want := range []struct{ file, title, forDur, severity, metric string }{
+		{"alertrule-window-lag.yaml", "GenaiOtelBridgeWindowLagGrowing", "15m", "warning", "genai_otel_bridge_window_lag_seconds"},
 		{"alertrule-scope-mismatched.yaml", "GenaiOtelBridgeScopeMismatched", "5m", "critical", "genai_otel_bridge_scope_state"},
 		{"alertrule-tenant-blocked.yaml", "GenaiOtelBridgeTenantBlocked", "5m", "critical", "genai_otel_bridge_tenant_blocked"},
 		{"alertrule-scope-assertion-errors.yaml", "GenaiOtelBridgeScopeAssertionErrors", "30m", "warning", "genai_otel_bridge_scope_assertion_total"},

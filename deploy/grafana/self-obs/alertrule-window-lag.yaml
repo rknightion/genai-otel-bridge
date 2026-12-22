@@ -1,0 +1,61 @@
+apiVersion: rules.alerting.grafana.app/v0alpha1
+kind: AlertRule
+metadata:
+  name: genai-otel-bridge-window-lag
+  annotations:
+    grafana.app/folder: genai-otel-bridge
+  labels:
+    grafana.app/folder: genai-otel-bridge
+spec:
+  title: GenaiOtelBridgeWindowLagGrowing
+  # A loop that keeps committing while it falls behind: last success stays fresh, so only window_lag shows it.
+  # The exporter does not publish a loop's settle time, window or cadence, so each loop is its own yardstick.
+  # The lowest lag of the last 2h is compared with the lowest of the last 7d, and the alert fires when it has
+  # grown by more than 30m. A constant offset such as a long bucket_settle cancels out. Taking the low point of
+  # 2h ignores the sawtooth of a window or cadence of up to 2h (the default export window is 1h); a longer one
+  # needs a longer range here. Raising a loop's bucket_settle by more than 30m fires this until the old low
+  # point is 7d old. The last "and" drops a loop that no longer exports (disabled) and a tenant-shape pipeline
+  # whose scope_state is not matched (held back on purpose), like GenaiOtelBridgePollerStale.
+  execErrState: Ok
+  noDataState: Ok
+  for: 15m
+  trigger:
+    interval: 1m
+  labels:
+    severity: warning
+  annotations:
+    summary: "genai-otel-bridge {{ $labels.io_m7kni_exporter_collector_name }} loop is falling behind"
+    description: "The lowest window lag of the {{ $labels.io_m7kni_exporter_collector_name }} loop over the last 2h is more than 30m above its lowest over the last 7d. The loop still commits, but slower than data arrives. Data older than max_backfill is skipped. Check upstream latency, the throughput ceiling (max_catchup_per_tick, cadence) and genai_otel_bridge_window_lag_seconds. See deploy/grafana/README.md."
+  expressions:
+    query:
+      datasourceUID: grafanacloud-prom
+      queryType: prometheus
+      relativeTimeRange: {from: 168h0s, to: 0s}
+      model:
+        datasource: {type: prometheus, uid: grafanacloud-prom}
+        expr: '((min_over_time((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds))[2h:1m]) - min_over_time((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds))[7d:5m])) > 1800) and (((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds)) and on (tenant, pipeline) (max by (tenant, pipeline) (genai_otel_bridge_scope_state{state="matched"}) == 1)) or (max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds{tenant=""})))'
+        instant: true
+        range: false
+        intervalMs: 1000
+        maxDataPoints: 43200
+        refId: query
+    prometheus_math:
+      queryType: math
+      model:
+        datasource: {type: __expr__, uid: __expr__, name: __expr__}
+        expression: 'is_number($query) || is_nan($query) || is_inf($query)'
+        type: math
+        refId: prometheus_math
+        intervalMs: 1000
+        maxDataPoints: 43200
+    threshold:
+      queryType: threshold
+      source: true
+      model:
+        datasource: {type: __expr__, uid: __expr__, name: __expr__}
+        expression: prometheus_math
+        type: threshold
+        refId: threshold
+        conditions: [{evaluator: {type: gt, params: [0]}}]
+        intervalMs: 1000
+        maxDataPoints: 43200

@@ -91,6 +91,7 @@ The `self-obs/` dir ships **twenty** alerts (push the whole dir with `gcx resour
 | `GenaiOtelBridgeDataLoss` | warning | samples skipped for a real-loss reason (`too_old`/`payload_too_large`/`duplicate_timestamp`); benign reasons excluded. |
 | `GenaiOtelBridgeBucketRevisedAfterSettle` | warning | >30 settled buckets/h still changing after `bucket_settle` — late arrivals; widen the loop's `bucket_settle`. |
 | `GenaiOtelBridgeQueueBackpressure` | warning | `genai_otel_bridge_queue_depth_ratio > 0` sustained 15m — emit can't keep up with collect. |
+| `GenaiOtelBridgeWindowLagGrowing` | warning | A loop still commits but falls behind: the lowest `genai_otel_bridge_window_lag_seconds` of the last 2h is more than 30m above the lowest of the last 7d, for 15m. Self-relative, so a long `bucket_settle` cancels out. |
 | `GenaiOtelBridgeCardinalitySpike` | warning | sustained creation of new label-value combos on a series — a cardinality early-warning. |
 | `GenaiOtelBridgeLoopDegraded` | warning | `max by (io_m7kni_exporter_collector_name, reason) (genai_otel_bridge_loop_degraded_ratio) == 1` for 15m — a loop is held in the degraded state. The gauge has OTLP unit `1`, so the gateway exposes it with the `_ratio` suffix (as for `queue_depth`). |
 | `GenaiOtelBridgePartialSuccessRejected` | warning | `increase(genai_otel_bridge_emit_partial_success_rejected_total[10m]) > 0` — the gateway rejected records inside a 200 `partial_success` response (the emit looked successful; this counter is the only signal). |

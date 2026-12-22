@@ -54,6 +54,10 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # setup-go appends -count=1 to this. Without it the justfile default of
+      # -mod=readonly is lost, because just keeps a GOFLAGS that is already set.
+      GOFLAGS: -mod=readonly
     strategy:
       fail-fast: false   # one failing leg shouldn't cancel the others — we want every failure reported
       matrix:
@@ -63,8 +67,10 @@ jobs:
             run: just fmt-check build && just gen-check locked
           - name: test
             python: true
+            go-cache-scope: test
             run: just test
           - name: race
+            go-cache-scope: race
             run: just test-race
           - name: envtest
             run: just test-envtest
@@ -77,8 +83,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The test legs each own a build cache and are the only jobs that save one,
+      # at most once a day on main. Pull requests restore it.
+      - uses: rknightion/.github/.github/actions/setup-go@fe8d004133e266da966872cb0adebffbac4003ad # v1.57.0
+        if: matrix.go-cache-scope
+        with:
+          scope: ${{ matrix.go-cache-scope }}
+          save: 'true'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ !matrix.node }}
+        if: ${{ !matrix.node && !matrix.go-cache-scope }}
         with:
           go-version-file: go.mod
           # zizmor: ignore[cache-poisoning] - test-only job, does not publish artifacts; cache disabled only on publish

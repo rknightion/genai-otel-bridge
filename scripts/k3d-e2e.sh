@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # k3d 3-node failover e2e: create cluster, import images, helm-install the chart with the e2e overlay,
-# then run the Go failover suite (tag e2e). A second phase upgrades the same release to the tenant shape
-# and runs the tenant tests. `all` also checks uninstall and config revisions before teardown.
+# then run the Go failover suite (tag e2e). `all` runs independent lanes side by side, each in its own
+# namespace: the HA invariants, the upgrade of a legacy release to the tenant shape with the tenant tests
+# and the uninstall check, and the config revision check. Teardown follows when every lane has ended.
 # Optional E2E_BUILD_CMD: a shell command that builds the images; `up` runs it while the cluster starts.
 set -euo pipefail
 CLUSTER="${E2E_CLUSTER:-genai-otel-bridge-e2e}"
@@ -65,7 +66,21 @@ FROM $BUSYBOX_IMAGE
 EOF
   # 3-node import (simple + robust for a few small images; revisit a --registry-create if it gets slow).
   k3d image import "$IMAGE" "$E2E_HELPER_IMAGE" "$BUSYBOX_IMAGE" -c "$CLUSTER"
+  use_cluster
+  install_legacy
+}
+
+# Point kubectl, helm and the Go suite at the cluster. Once per process: the lanes of `all` inherit it,
+# so they never rewrite the kubeconfig file under one another.
+use_cluster() {
+  [ -z "${cluster_ready:-}" ] || return 0
   export KUBECONFIG; KUBECONFIG="$(k3d kubeconfig write "$CLUSTER")"
+  export KUBECTL="$TOOLS_DIR/kubectl"
+  cluster_ready=1
+}
+
+# Install the legacy-shape release in $NS.
+install_legacy() {
   kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
   # The manifests carry no namespace: -n puts them in $NS, so E2E_NAMESPACE moves them with the release.
   # Only the legacy phase's Secret here: the tenant Secrets are applied by run_tenant_tests.
@@ -82,22 +97,34 @@ EOF
 
 down() { k3d cluster delete "$CLUSTER" >/dev/null 2>&1 || true; }
 
-run_tests() {
-  export KUBECONFIG; KUBECONFIG="$(k3d kubeconfig write "$CLUSTER")"
-  export E2E_NAMESPACE="$NS"
-  export KUBECTL="$TOOLS_DIR/kubectl"
-  # The tenant tests need the tenant-shape release: run_tenant_tests runs them after the upgrade.
-  go test -tags e2e -count=1 -timeout 15m -v -skip '^TestTenant' ./test/e2e/...
+# HA tests that kill or freeze the leader. Each runs against a release of its own, so none waits for
+# another; every other non-tenant test (a new one included) runs in the catch-all lane.
+ISOLATED_TESTS=(TestInvariant2_ TestInvariant3_)
+
+# One HA lane: a fresh legacy release in $NS, then the go test selection given as arguments.
+run_ha_lane() {
+  install_legacy
+  E2E_NAMESPACE="$NS" go test -tags e2e -count=1 -timeout 15m -v "$@"
 }
 
-# The tenant phase: upgrade the same release (the chart is one fixed-name release, so it keeps the Lease
-# and the checkpoint ConfigMap) to the tenant shape of values-e2e-tenants.yaml, layered on the legacy
-# overlay, then run only the tenant tests. Run after run_tests: the legacy release with this image and
-# then the tenant-shape config is the two-step conversion of the multi-tenancy design (section 10).
+# The isolated lane of one test. A pattern that matches nothing passes `go test`, so require the PASS.
+run_isolated_test() {
+  local name=$1 out
+  out="$(mktemp)"
+  run_ha_lane -run "^$name" ./test/e2e/ | tee "$out"
+  grep -q -e "--- PASS: $name" "$out" || { echo "FAIL: no test matching ^$name passed" >&2; exit 1; }
+  rm -f "$out"
+}
+
+# The tenant phase: upgrade a running legacy release (the chart is one fixed-name release, so it keeps the
+# Lease and the checkpoint ConfigMap) to the tenant shape of values-e2e-tenants.yaml, layered on the legacy
+# overlay, then run only the tenant tests. The legacy release with this image and then the tenant-shape
+# config is the two-step conversion of the multi-tenancy design (section 10).
 run_tenant_tests() {
-  export KUBECONFIG; KUBECONFIG="$(k3d kubeconfig write "$CLUSTER")"
+  use_cluster
   export E2E_NAMESPACE="$NS"
-  export KUBECTL="$TOOLS_DIR/kubectl"
+  # The upgrade must meet the state a running legacy release leaves behind, so wait for its first commit.
+  kubectl -n "$NS" wait --for=create configmap/genai-otel-bridge-checkpoints --timeout=120s
   kubectl apply -n "$NS" -f test/e2e/manifests/tenant-secrets.yaml
   helm upgrade genai-otel-bridge deploy/helm -n "$NS" -f test/e2e/values-e2e.yaml -f test/e2e/values-e2e-tenants.yaml \
     --set image="$IMAGE" \
@@ -108,13 +135,49 @@ run_tenant_tests() {
   go test -tags e2e -count=1 -timeout 15m -v -run '^TestTenant' ./test/e2e/...
 }
 
+# Run every lane at once, wait for all of them, then print each log whole. Any failed lane fails the run.
+# Each lane sets NS inside its own subshell on purpose.
+# shellcheck disable=SC2030,SC2031
+run_lanes() {
+  use_cluster
+  local logs name i=0 rc=0 skip
+  local names=() pids=()
+  logs="$(mktemp -d)"
+  skip="$(IFS='|'; echo "^(TestTenant|${ISOLATED_TESTS[*]})")"
+  # up() installed the release in $NS: it becomes the tenant lane, which ends by uninstalling it.
+  ( run_tenant_tests; uninstall_verify ) >"$logs/tenants" 2>&1 &
+  names+=(tenants); pids+=("$!")
+  ( NS="$NS-ha"; run_ha_lane -skip "$skip" ./test/e2e/... ) >"$logs/ha" 2>&1 &
+  names+=(ha); pids+=("$!")
+  for name in "${ISOLATED_TESTS[@]}"; do
+    # Namespace names allow no upper case or underscore.
+    ( NS="$NS-$(printf '%s' "$name" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"; run_isolated_test "$name" ) \
+      >"$logs/$name" 2>&1 &
+    names+=("$name"); pids+=("$!")
+  done
+  bash test/helm/config-revisions-e2e.sh "$NS-revisions" "$IMAGE" "$E2E_HELPER_IMAGE" "$BUSYBOX_IMAGE" \
+    >"$logs/config-revisions" 2>&1 &
+  names+=(config-revisions); pids+=("$!")
+
+  local failed=()
+  for name in "${names[@]}"; do
+    wait "${pids[$i]}" || { rc=1; failed+=("$name"); }
+    echo "==== lane $name ===="
+    cat "$logs/$name"
+    i=$((i + 1))
+  done
+  rm -rf "$logs"
+  [ "$rc" -eq 0 ] || echo "FAILED lanes: ${failed[*]}" >&2
+  return "$rc"
+}
+
 # Exercise the post-delete cleanup hook: a real `helm uninstall` (NOT the cluster-delete teardown,
 # which bypasses helm) must leave no orphaned app-created HA objects (lease + checkpoint ConfigMap).
-# Run AFTER run_tests so it doesn't disturb the failover suite. By then the leader-election lease and
+# Run AFTER the tenant tests so it doesn't disturb them. By then the leader-election lease and
 # the checkpoint ConfigMap must both exist: if either is absent its half of the cleanup check would
 # pass vacuously, so that is a failure.
 uninstall_verify() {
-  export KUBECONFIG; KUBECONFIG="$(k3d kubeconfig write "$CLUSTER")"
+  use_cluster
   kubectl -n "$NS" get lease genai-otel-bridge-leader >/dev/null 2>&1 \
     || { echo "PRE-FAIL: lease genai-otel-bridge-leader absent before uninstall (cleanup test would be vacuous)" >&2; exit 1; }
   kubectl -n "$NS" get configmap genai-otel-bridge-checkpoints >/dev/null 2>&1 \
@@ -140,8 +203,7 @@ case "${1:-all}" in
   tenant-tests) run_tenant_tests ;;
   all)
     trap down EXIT
-    up; run_tests; run_tenant_tests; uninstall_verify
-    bash test/helm/config-revisions-e2e.sh "$NS-revisions" "$IMAGE" "$E2E_HELPER_IMAGE" "$BUSYBOX_IMAGE"
+    up; run_lanes
     ;;
   *) echo "usage: $0 up|down|verify-cleanup|tenant-tests|all"; exit 2 ;;
 esac

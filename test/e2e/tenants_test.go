@@ -5,9 +5,9 @@
 package e2e
 
 // The tenant phase of the k3d suite. scripts/k3d-e2e.sh run_tenant_tests applies
-// manifests/tenant-secrets.yaml, upgrades the legacy release with values-e2e-tenants.yaml (two replicas,
-// four tenants, the fourth with no Secret) and runs only the tests named ^TestTenant; the legacy phase
-// skips them. Each pod's loopback OTLP sink records every export's Basic-auth credential and the
+// manifests/tenant-secrets.yaml, upgrades a legacy release with values-e2e-tenants.yaml (two replicas,
+// four tenants, the fourth with no Secret) and runs only the tests named ^TestTenant; the HA lanes
+// skip them. Each pod's loopback OTLP sink records every export's Basic-auth credential and the
 // resource's pipeline attribute, and the mock Portkey adds each API key's marker to every value, so a
 // point read under a tenant's credential shows both the stack it reached and the key that read it.
 

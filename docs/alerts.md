@@ -289,7 +289,8 @@ than 30 minutes above its lowest over the last 7 days, for 15 minutes.
 
 The loop still commits, so its last success stays fresh, but it is slower than the data arrives. The
 exporter does not publish each loop's settle time, window or cadence, so the rule compares a loop with
-itself. A long `bucket_settle` cancels out. Disabled loops and tenant pipelines without a matched scope are
+itself. Only the leader's lag is read, because a replica that loses leadership keeps exporting its last
+value. A long `bucket_settle` cancels out. Disabled loops and tenant pipelines without a matched scope are
 left out.
 
 **Limits:** a window or cadence longer than 2 hours needs a longer short range in the rule. Raising a loop's

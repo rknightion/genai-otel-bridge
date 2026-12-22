@@ -144,6 +144,17 @@ func TestBundledRuleGroupings(t *testing.T) {
 	}
 }
 
+// A replica that loses leadership keeps exporting its last window lag, so the rule reads the leader only.
+func TestWindowLagAlertReadsTheLeaderOnly(t *testing.T) {
+	es, _ := exprs(t, "../../deploy/grafana/self-obs/alertrule-window-lag.yaml")
+	e := strings.Join(es, "\n")
+	lag := regexp.MustCompile(`genai_otel_bridge_window_lag_seconds(\{[^}]*\})?`).FindAllString(e, -1)
+	led := regexp.MustCompile(`genai_otel_bridge_window_lag_seconds(\{[^}]*\})? and on \(service_instance_id\) \(genai_otel_bridge_leader_ratio == 1\)`).FindAllString(e, -1)
+	if len(lag) == 0 || len(led) != len(lag) {
+		t.Fatalf("%d of %d lag selectors are filtered to the leader: %s", len(led), len(lag), e)
+	}
+}
+
 func TestExportAlertPreservesFailureReasons(t *testing.T) {
 	es, _ := exprs(t, "../../deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml")
 	e := strings.Join(es, "\n")

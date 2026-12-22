@@ -9,6 +9,8 @@ metadata:
 spec:
   title: GenaiOtelBridgeWindowLagGrowing
   # A loop that keeps committing while it falls behind: last success stays fresh, so only window_lag shows it.
+  # Only the leader's lag counts (and on (service_instance_id) leader_ratio == 1): a replica that loses
+  # leadership keeps exporting its last lag, which max across replicas would otherwise hold high.
   # The exporter does not publish a loop's settle time, window or cadence, so each loop is its own yardstick.
   # The lowest lag of the last 2h is compared with the lowest of the last 7d, and the alert fires when it has
   # grown by more than 30m. A constant offset such as a long bucket_settle cancels out. Taking the low point of
@@ -33,7 +35,7 @@ spec:
       relativeTimeRange: {from: 168h0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: '((min_over_time((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds))[2h:1m]) - min_over_time((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds))[7d:5m])) > 1800) and (((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds)) and on (tenant, pipeline) (max by (tenant, pipeline) (genai_otel_bridge_scope_state{state="matched"}) == 1)) or (max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds{tenant=""})))'
+        expr: '((min_over_time((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1)))[2h:1m]) - min_over_time((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1)))[7d:5m])) > 1800) and (((max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1))) and on (tenant, pipeline) (max by (tenant, pipeline) (genai_otel_bridge_scope_state{state="matched"}) == 1)) or (max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_window_lag_seconds{tenant=""} and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1))))'
         instant: true
         range: false
         intervalMs: 1000

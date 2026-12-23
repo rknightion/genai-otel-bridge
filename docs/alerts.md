@@ -1,6 +1,8 @@
 ---
 title: Alerts & Runbooks
 description: Bundled self-observability alert rules for genai-otel-bridge, with runbooks for each.
+kind: reference
+reader: operator
 ---
 
 # Alerts & Runbooks
@@ -132,7 +134,8 @@ token — the loop halts+degrades rather than silently re-pulling forever, so it
 1. Check pod logs for OTLP error messages.
 2. Check that the OTLP endpoint is reachable and accepting data.
 3. If `bad_encoding` errors appear, this indicates a bug in the OTLP encoder — file an issue.
-4. If `checkpoint_*` errors appear, check ConfigMap RBAC and whether the ConfigMap is corrupt.
+4. If `checkpoint_*` errors appear, check access to the checkpoint store and whether its data is corrupt. See
+   [checkpoint failures](troubleshooting.md#stale-watermark-and-window-lag).
 5. If `unknown_4xx` errors appear, the gateway is rejecting requests at the request level (e.g. an
    invalid/expired token or a permission problem) — check the emit credentials and endpoint.
 

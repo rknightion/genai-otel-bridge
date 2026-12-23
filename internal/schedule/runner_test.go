@@ -5,6 +5,9 @@ package schedule
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -335,6 +338,50 @@ func TestTransientSaveDegradeClearedByLaterSuccess(t *testing.T) {
 	r.commit(ctx, key, time.Unix(1000, 0).UTC(), "", 1)
 	if r.Degraded() {
 		t.Fatal("a successful save must clear a transient checkpoint-save degrade")
+	}
+}
+
+// Repeated save failures have their own log line, so pin what operators see on the way in and out: one
+// gauge step up at the threshold, one ERROR carrying the failure count, and one step down on the SAME
+// reason, whether a good save or a re-election clears it.
+func TestSaveFailureDegradeSignals(t *testing.T) {
+	key := model.CheckpointKey{SourceInstance: "pk", Loop: "analytics", OutputFingerprint: "fp"}
+	for _, tc := range []struct {
+		name  string
+		leave func(r *LoopRunner)
+	}{
+		{name: "good_save", leave: func(r *LoopRunner) { r.commit(leaderCtx(), key, time.Unix(1000, 0).UTC(), "", 1) }},
+		{name: "re_election", leave: (*LoopRunner).Reset},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := captureLogs(t)
+			// One failure past the threshold: a loop already degraded must not signal again.
+			cp := &flakyCP{memCP: newMemCP(), failFirst: checkpointFailThreshold + 1}
+			m := newStateCap()
+			r := NewLoopRunner(fakeLoop{key: key}, &fakeEmitter{byTS: map[int64]error{}}, cp, source.NewGuard(source.GuardConfig{}), 4, 1, m)
+			for i := range checkpointFailThreshold + 1 {
+				if got, want := r.Degraded(), i >= checkpointFailThreshold; got != want {
+					t.Fatalf("degraded=%v after %d save failures, want %v", got, i, want)
+				}
+				r.commit(leaderCtx(), key, time.Unix(int64(100+i), 0).UTC(), "", 1)
+			}
+			wantLog := fmt.Sprintf(`msg="loop degraded: repeated checkpoint-save failures" loop=analytics fails=%d`, checkpointFailThreshold)
+			if lines := linesWith(buf.String(), "level=ERROR"); len(lines) != 1 || !strings.Contains(lines[0], wantLog) {
+				t.Fatalf("want one save-failure ERROR with the count, got:\n%s", buf.String())
+			}
+			tc.leave(r)
+			tc.leave(r) // leaving twice must not signal twice
+			if r.Degraded() {
+				t.Fatal("loop still degraded")
+			}
+			want := []degradeCall{
+				{loop: "analytics", reason: "checkpoint-save failures", on: true},
+				{loop: "analytics", reason: "checkpoint-save failures", on: false},
+			}
+			if calls := m.degradeCalls(); !slices.Equal(calls, want) {
+				t.Fatalf("loop_degraded calls=%v want %v", calls, want)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ package schedule
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -213,5 +214,35 @@ func TestFenceDegradeClearedBySuccessfulCommit(t *testing.T) {
 	want := []degradeCall{{loop: "analytics", reason: "checkpoint fenced", on: true}, {loop: "analytics", reason: "checkpoint fenced", on: false}}
 	if calls := m.degradeCalls(); len(calls) != 2 || calls[0] != want[0] || calls[1] != want[1] {
 		t.Fatalf("loop_degraded calls=%v want %v", calls, want)
+	}
+}
+
+// [#812] When the store refuses a write and the read that follows fails too, the runner cannot tell a
+// fence from a benign already-advanced write. The refusal must still be counted and logged: until then
+// only the trace span recorded it. The frontier must not move, and one such refusal does not degrade.
+func TestRefusedWriteIsReportedWhenReloadFails(t *testing.T) {
+	buf := captureLogs(t)
+	cp := newMemCP()
+	key := model.CheckpointKey{SourceInstance: "pk", Loop: "analytics", OutputFingerprint: "fp"}
+	if err := cp.Save(context.Background(), key, model.Watermark{Time: time.Unix(100, 0).UTC(), Epoch: 5}); err != nil {
+		t.Fatal(err)
+	}
+	m := newStateCap()
+	r := NewLoopRunner(fakeLoop{key: key}, &fakeEmitter{byTS: map[int64]error{}}, loadErrorCP{Checkpointer: cp}, source.NewGuard(source.GuardConfig{}), 4, 1, m)
+	r.ProcessBatch(coordinate.WithEpoch(context.Background(), 1), batchAt(key, 200))
+
+	if len(m.kinds) != 1 || m.count("checkpoint_save") != 1 {
+		t.Fatalf("a refused write whose reload fails must count checkpoint_save once, kinds=%v", m.kinds)
+	}
+	lines := linesWith(buf.String(), `msg="checkpoint write refused`)
+	if len(lines) != 1 || !strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], "loop=analytics") ||
+		!strings.Contains(lines[0], "injected load failure") {
+		t.Fatalf("want one WARN for the refused write naming the loop and the read error, got:\n%s", buf.String())
+	}
+	if r.Degraded() {
+		t.Fatal("one refused write of unknown cause must not degrade the loop")
+	}
+	if r.hasFront {
+		t.Fatalf("in-memory frontier moved to %+v on a refused write", r.frontier)
 	}
 }

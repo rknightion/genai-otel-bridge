@@ -51,7 +51,7 @@ func (l loopFunc) Collect(ctx context.Context, since model.Watermark) (model.Bat
 // failureWarnings are the WARN/ERROR lines a genuine emit, save or collect failure produces; a clean
 // shutdown or leadership loss must produce none of them.
 var failureWarnings = []string{"emit failed after retries", "checkpoint save failed", "collect failed",
-	"checkpoint load failed", "loop degraded", "forward-write fenced"}
+	"checkpoint load failed", "loop degraded", "forward-write fenced", "checkpoint write refused"}
 
 func assertNoFailureLogs(t *testing.T, out string) {
 	t.Helper()
@@ -177,6 +177,29 @@ func TestCancelNotCountedAsFailure(t *testing.T) {
 		}
 		if got, _ := cp.Load(context.Background(), key); got.Time.Unix() != 30 {
 			t.Fatalf("durable=%d want 30 (fence still holds)", got.Time.Unix())
+		}
+		assertNoFailureLogs(t, buf.String())
+	})
+
+	t.Run("commit_refused_reload_cancelled", func(t *testing.T) {
+		// [#812] The refused write is reported when the reload fails, but not when it is leadership loss
+		// that cut the reload short.
+		buf := captureLogs(t)
+		ctx, cancel := context.WithCancel(leaderCtx())
+		defer cancel()
+		cp := &hookCP{memCP: newMemCP()}
+		if err := cp.memCP.Save(context.Background(), key, model.Watermark{Time: time.Unix(30, 0).UTC(), Epoch: 5}); err != nil {
+			t.Fatal(err)
+		}
+		cp.onLoad = func(ctx context.Context, _ model.CheckpointKey) (model.Watermark, error) {
+			cancel()
+			return model.Watermark{}, ctx.Err()
+		}
+		m := newStateCap()
+		r := NewLoopRunner(fakeLoop{key: key}, &fakeEmitter{byTS: map[int64]error{}}, cp, guard(), 4, 1, m)
+		r.commit(ctx, key, time.Unix(60, 0).UTC(), "", 1)
+		if len(m.kinds) != 0 || r.Degraded() {
+			t.Fatalf("a reload cut short by cancellation counted or degraded: kinds=%v degraded=%v", m.kinds, r.Degraded())
 		}
 		assertNoFailureLogs(t, buf.String())
 	})

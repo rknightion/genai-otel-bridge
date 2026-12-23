@@ -145,8 +145,10 @@ Remedy: raise `settings.max_pages_per_window` or shrink `settings.window` on the
 `genai_otel_bridge_source_data_incomplete_total` increases in 15m with `reason=export_failed`, `reason=export_stuck` or `reason=window_oversize`. The first two mean the export-job
 lifecycle cannot produce the target's data; check the export-job status and retry/backoff behaviour.
 `window_oversize` means a Portkey `logs_export` window needed more pages than
-`settings.max_pages_per_window`: the loop fires the counter once, parks the window and stops advancing.
-Nothing was dropped. Shrink `settings.window`; the block clears when the window changes.
+`settings.max_pages_per_window`: the loop fires the counter once, parks the window and stops advancing
+until a setting changes the window. The parked logs keep ageing, and on recovery any older than
+`max_backfill` are skipped and counted as `backfill_skipped`. Shrink `settings.window` to less than the
+length given in the error.
 
 Query: `sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (increase(genai_otel_bridge_source_data_incomplete_total{reason=~"export_failed|export_stuck|window_oversize"}[15m])) > 0`.
 

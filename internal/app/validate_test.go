@@ -112,6 +112,57 @@ func TestValidateConfigRejectsWhatBuildRejects(t *testing.T) {
 	}
 }
 
+func TestValidateConfigFileLangSmithRunsBackfill(t *testing.T) {
+	const body = `
+emit:
+  telemetry:
+    otlp:
+      endpoint: https://collector.example
+      instance_id: "123"
+      token: fixture-otlp
+identity:
+  service_namespace: bridge
+  deployment_environment: test
+ha:
+  coordinator: lease
+  checkpoint: configmap
+queue:
+  emit_workers: 1
+sources:
+  - type: langsmith
+    enabled: true
+    base_url: https://langsmith.example
+    source_instance: langsmith-test
+    auth: {header: x-api-key, value: fixture-langsmith}
+    rate_limit: {rps: 1, burst: 3}
+    loops:
+      runs:
+        enabled: true
+        cadence: 60s
+        settings:
+          session_ids: test-project
+          window: 1h
+          settle: 10m
+          max_backfill: `
+	for _, backfill := range []string{"11m", "10m", "9m"} {
+		t.Run(backfill, func(t *testing.T) {
+			_, _, err := ValidateConfigFile(writeCfg(t, body+backfill+"\n"))
+			if backfill == "11m" {
+				if err != nil {
+					t.Fatalf("valid runs backfill rejected: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("accepted LangSmith runs settle >= max_backfill")
+			}
+			if !strings.Contains(err.Error(), "langsmith runs: settle (10m0s) must be < max_backfill") {
+				t.Fatalf("wanted the LangSmith runs backfill validation error, got: %v", err)
+			}
+		})
+	}
+}
+
 // The shipped valid fixture still passes with no secrets set (Build runs with inert dependencies).
 func TestValidateConfigFile_ValidFixture(t *testing.T) {
 	if _, _, err := ValidateConfigFile("../config/testdata/valid.yaml"); err != nil {

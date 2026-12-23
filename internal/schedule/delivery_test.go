@@ -3,6 +3,7 @@
 package schedule
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -12,6 +13,86 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/emit/otlp"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 )
+
+type deliveryMetrics struct {
+	*recMetrics
+	samples, logs int
+}
+
+func (m *deliveryMetrics) EmittedSamples(_ LoopID, n int) { m.samples += n }
+func (m *deliveryMetrics) EmittedLogs(_ LoopID, n int)    { m.logs += n }
+
+func TestProcessBatchSplitAccounting(t *testing.T) {
+	type reply struct {
+		status int
+		body   string
+	}
+	ok, old := reply{204, ""}, reply{400, "too old"}
+	// Export response field 1 (partial_success), with one rejected record.
+	partial := reply{200, "\x0a\x02\x08\x01"}
+	for _, plane := range []string{"metrics", "logs"} {
+		for _, tc := range []struct {
+			name          string
+			maxBytes      int
+			replies       []reply
+			emitted       int
+			skipped, errs map[string]int
+			partial       int64
+		}{
+			{"mixed", 1, []reply{old, ok, {400, "duplicate sample"}, ok}, 2, map[string]int{"too_old": 1, "duplicate_timestamp": 1}, nil, 0},
+			{"partial", 0, []reply{{413, ""}, partial, old}, 1, map[string]int{"too_old": 2}, nil, 1},
+			// A failed bucket or page is replayed, so no gap is skipped. Accepted POSTs still count.
+			{"retry", 1, []reply{ok, old, {500, ""}}, 1, nil, map[string]int{"retryable_exhausted": 1}, 0},
+			{"unknown", 1, []reply{old, ok, {400, "unknown"}}, 1, nil, map[string]int{"unknown_4xx": 1}, 0},
+		} {
+			t.Run(plane+"/"+tc.name, func(t *testing.T) {
+				var posts atomic.Int32
+				gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					i := int(posts.Add(1)) - 1
+					if req.URL.Path != "/v1/"+plane || i >= len(tc.replies) {
+						t.Errorf("unexpected POST %d to %s", i+1, req.URL.Path)
+						w.WriteHeader(500)
+						return
+					}
+					w.WriteHeader(tc.replies[i].status)
+					_, _ = w.Write([]byte(tc.replies[i].body))
+				}))
+				defer gw.Close()
+				var rejected int64
+				em := otlp.New(otlp.Config{Endpoint: gw.URL, MaxBytes: tc.maxBytes, OnPartialReject: func(_ string, n int64, _ string) { rejected += n }})
+				ctx := leaderCtx()
+				key := model.CheckpointKey{SourceInstance: "test", Loop: plane, OutputFingerprint: "fp"}
+				batch := batchAt(key, 60, 60, 60, 60)
+				wantSamples, wantLogs := tc.emitted, 0
+				if plane == "logs" {
+					batch.Samples, batch.Logs = nil, allowedRecs(4)
+					batch.Watermark.Cursor = "next"
+					wantSamples, wantLogs = 0, tc.emitted
+				} else {
+					for i, label := range []string{"a", "b", "c", "d"} {
+						batch.Samples[i].Labels = map[string]string{"ai_model": label}
+					}
+				}
+				cp, m := newMemCP(), &deliveryMetrics{recMetrics: newRecMetrics()}
+				r := NewLoopRunner(fakeLoop{key: key}, em, cp, allowModelGuard(), 1, 1, m)
+				r.ProcessBatch(ctx, batch)
+				if int(posts.Load()) != len(tc.replies) || rejected != tc.partial || !maps.Equal(m.errs, tc.errs) || r.Degraded() != (tc.errs["unknown_4xx"] > 0) {
+					t.Errorf("posts=%d partial=%d errors=%v degraded=%t", posts.Load(), rejected, m.errs, r.Degraded())
+				}
+				want := batch.Watermark
+				if tc.errs != nil {
+					want = model.Watermark{}
+				}
+				if got, err := cp.Load(ctx, key); err != nil || !got.Time.Equal(want.Time) || got.Cursor != want.Cursor {
+					t.Errorf("checkpoint=%+v err=%v, want time %v cursor %q", got, err, want.Time, want.Cursor)
+				}
+				if m.samples != wantSamples || m.logs != wantLogs || !maps.Equal(m.skipped, tc.skipped) {
+					t.Errorf("samples=%d logs=%d skipped=%v, want %d/%d/%v", m.samples, m.logs, m.skipped, wantSamples, wantLogs, tc.skipped)
+				}
+			})
+		}
+	}
+}
 
 func TestProcessBatchGatewayRejectPreservesPlaneProgress(t *testing.T) {
 	for _, tc := range []struct {

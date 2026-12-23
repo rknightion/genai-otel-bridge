@@ -128,18 +128,12 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 	winMin, winMax, draining := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 	var resume string
 	var page int
+	var requestedStart time.Time
 	if draining {
 		resume, page = cur.Next, cur.Page
 	} else {
-		var requestedStart time.Time
 		var settled bool
 		winMin, winMax, requestedStart, settled = source.PlanLogWindow(since.Time, now, now.Add(-l.maxBackfill), l.window, l.settle)
-		if requestedStart.Before(winMin) {
-			slog.Warn("langsmith runs: watermark older than max_backfill — skipping the unstorable span",
-				"from", requestedStart.UTC().Format(time.RFC3339), "floor", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
-			// With a zero scheduler window and no fetch of the skipped span, only this hook counts it (#53).
-			l.reporter.DataIncomplete(source.IncompleteBackfillSkipped)
-		}
 		if !settled {
 			return model.Batch{Key: l.Key(), Watermark: since}, nil // nothing settled yet — empty, no advance (no query/discovery)
 		}
@@ -157,6 +151,13 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 	}
 	if status != http.StatusOK {
 		return model.Batch{}, statusError(status, fmt.Sprintf("langsmith runs: status %d%s", status, httpx.ErrBodySuffix(errBody)), l.reporter)
+	}
+	if !draining && requestedStart.Before(winMin) {
+		// Report the gap on the successful first page, not on failed attempts or later pages.
+		slog.Warn("langsmith runs: watermark older than max_backfill — skipping the unstorable span",
+			"from", requestedStart.UTC().Format(time.RFC3339), "floor", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
+		// With a zero scheduler window and no fetch of the skipped span, only this hook counts it (#53).
+		l.reporter.DataIncomplete(source.IncompleteBackfillSkipped)
 	}
 
 	logs := make([]model.LogRecord, 0, len(runs))

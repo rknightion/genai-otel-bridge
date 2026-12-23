@@ -289,6 +289,110 @@ func TestRunsCollectBackfillFloorCounted(t *testing.T) {
 	}
 }
 
+func TestRunsCollectBackfillSkipAfterSuccess(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		since time.Time
+	}{
+		{name: "saved watermark", since: now.Add(-3 * time.Hour)},
+		{name: "first start"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts := []struct {
+				name, body, wantError string
+				discoveryFails        bool
+				status                int
+			}{
+				{name: "discovery failure", discoveryFails: true, wantError: "discover sessions status 503"},
+				{name: "discovery retry", discoveryFails: true, wantError: "discover sessions status 503"},
+				{name: "query failure", status: http.StatusServiceUnavailable, wantError: "langsmith runs: status 503"},
+				{name: "query retry", status: http.StatusServiceUnavailable, wantError: "langsmith runs: status 503"},
+				{name: "invalid query response", status: http.StatusOK, body: "{", wantError: "decode page"},
+				{name: "first page", status: http.StatusOK, body: `{"runs":[{"id":"run-1"}],"cursors":{"next":"page-2"}}`},
+				{name: "resumed page", status: http.StatusOK, body: `{"runs":[{"id":"run-2"}]}`},
+			}
+			var attempt atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				step := attempts[attempt.Load()]
+				switch r.Method + " " + r.URL.Path {
+				case "GET /sessions":
+					if step.discoveryFails {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					_, _ = w.Write([]byte(`[{"id":"project-1"}]`))
+				case "POST /runs/query":
+					if step.discoveryFails {
+						t.Error("query sent after failed discovery")
+						http.Error(w, "no scope", http.StatusBadRequest)
+						return
+					}
+					if step.name == "resumed page" {
+						var body struct{ Cursor string }
+						if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Cursor != "page-2" {
+							t.Errorf("resumed query: got cursor %q, error %v; want page-2", body.Cursor, err)
+						}
+					}
+					w.WriteHeader(step.status)
+					_, _ = w.Write([]byte(step.body))
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			skipped := 0
+			lp, err := newRunsLoop(
+				config.SourceConfig{BaseURL: srv.URL, SourceInstance: "ls-test",
+					Auth: config.AuthConfig{Header: "x-api-key", Value: "k"}},
+				config.LoopConfig{Settings: map[string]string{
+					"session_filter": `eq(name,"test")`, "window": "1h", "settle": "10m", "max_backfill": "30m",
+				}}, source.Deps{OnDataIncomplete: func(loop, instance string, reason source.IncompleteReason) {
+					if loop != "runs" || instance != "ls-test" || reason != source.IncompleteBackfillSkipped {
+						t.Errorf("unexpected gap: %s/%s %s", instance, loop, reason)
+					} else {
+						skipped++
+					}
+				}}, runsTestClient(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lp.now = func() time.Time { return now }
+
+			since := model.Watermark{Time: tc.since}
+			for i, step := range attempts {
+				attempt.Store(int32(i))
+				batch, err := lp.Collect(t.Context(), since)
+				if step.wantError != "" {
+					if err == nil || !strings.Contains(err.Error(), step.wantError) {
+						t.Fatalf("%s: got error %v, want %q", step.name, err, step.wantError)
+					}
+					if skipped != 0 {
+						t.Errorf("%s: backfill skips = %d, want 0", step.name, skipped)
+					}
+					continue // retry from the unchanged watermark
+				}
+				if err != nil || len(batch.Logs) != 1 {
+					t.Fatalf("%s: got error %v and %d logs, want one log with no error", step.name, err, len(batch.Logs))
+				}
+				if skipped != 1 {
+					t.Errorf("%s: backfill skips = %d, want 1", step.name, skipped)
+				}
+				if step.name == "first page" {
+					if batch.Watermark.Time != since.Time || batch.Watermark.Cursor == "" {
+						t.Fatalf("first page must keep the frontier and return a cursor: %+v", batch.Watermark)
+					}
+				} else if want := (model.Watermark{Time: now.Add(-10 * time.Minute)}); batch.Watermark != want {
+					t.Fatalf("resumed page watermark = %+v, want %+v", batch.Watermark, want)
+				}
+				since = batch.Watermark
+			}
+		})
+	}
+}
+
 func TestRunsCollectMaxPagesTruncation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"runs":[{"id":"r1","run_type":"llm","status":"success","start_time":"2026-06-20T00:05:00"}],"cursors":{"next":"ALWAYS_MORE"}}`))

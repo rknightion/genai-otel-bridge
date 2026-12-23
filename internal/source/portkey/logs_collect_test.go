@@ -1112,6 +1112,10 @@ func TestLogsExportPollErrorBeforeDeadlineKeepsCursor(t *testing.T) {
 			if err == nil {
 				t.Fatalf("want an error, got batch %+v", b)
 			}
+			if code == http.StatusTooManyRequests &&
+				(!strings.Contains(err.Error(), "status 429") || errors.Is(err, source.ErrQuotaExceeded) || errors.Is(err, source.ErrAuth)) {
+				t.Fatalf("logs_export 429 must be a plain retryable status error, got %v", err)
+			}
 			if len(*events) != 0 || b.Watermark != (model.Watermark{}) {
 				t.Fatalf("an error tick must not advance or count: events=%v wm=%+v", *events, b.Watermark)
 			}

@@ -599,6 +599,35 @@ func TestCollectAuthErrorFiresHook(t *testing.T) {
 	}
 }
 
+func TestAnalytics429KeepsWatermark(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test-Auth") != "test-key" {
+			t.Error("analytics request did not use the configured auth header")
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := legacyURLConfig(srv.URL, nil, nil)
+	cfg.Auth = config.AuthConfig{Header: "X-Test-Auth", Value: "test-key"}
+	src, err := New(cfg, source.Deps{OnAuthError: func(_, _ string) { t.Error("429 fired the auth hook") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 6, 18, 12, 10, 0, 0, time.UTC)
+	lp := src.Loops()[0]
+	if !SetLoopClockForTest(lp, func() time.Time { return now }) {
+		t.Fatal("missing analytics loop clock")
+	}
+	b, err := lp.Collect(t.Context(), model.Watermark{Time: now.Add(-10 * time.Minute)})
+	if err == nil || !strings.Contains(err.Error(), "status 429") || errors.Is(err, source.ErrQuotaExceeded) || errors.Is(err, source.ErrAuth) {
+		t.Fatalf("analytics 429 must be a plain status error, got %v", err)
+	}
+	if len(b.Samples) != 0 || b.Watermark != (model.Watermark{}) {
+		t.Fatalf("analytics 429 must not emit or advance, got %+v", b)
+	}
+}
+
 // [CP-R3] All configured graphs 404 → ERROR (capability/config), NOT a healthy empty stream.
 func TestCollectAllGraphs404IsError(t *testing.T) {
 	base := time.Date(2026, 6, 18, 12, 0, 0, 0, time.UTC)

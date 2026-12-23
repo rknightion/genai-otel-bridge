@@ -141,8 +141,8 @@ cycle, the loop errors loudly and does not advance its watermark.
 
 ## Leader absent / no emission
 
-**Symptom:** `GenaiOtelBridgeLeaderAbsent` fires. `io_m7kni_exporter_collector_last_success_timestamp_seconds`
-is absent for 15 minutes. No data in Mimir/Loki from the bridge.
+**Symptom:** `GenaiOtelBridgeLeaderAbsent` fires. The last-success series is absent for 15 minutes,
+or no replica reports leadership. Data may be absent from Mimir/Loki.
 
 **Possible causes:**
 
@@ -152,8 +152,8 @@ is absent for 15 minutes. No data in Mimir/Loki from the bridge.
   configured OTLP host.
 - **Leader election failing:** the pod cannot reach the Kubernetes API to acquire the Lease.
   Check NetworkPolicy `apiServerCIDR` egress and RBAC.
-- **First-run:** on a fresh deployment, the alert fires until the first successful emit
-  clears it. Check pod logs for startup errors.
+- **First-run:** on a fresh deployment, the absence condition clears after the first commit with a
+  non-zero watermark. Check pod logs for startup errors.
 
 See [High Availability](./high-availability.md) for the leader election model.
 

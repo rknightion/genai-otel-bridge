@@ -31,7 +31,7 @@ func MetricSignals() []signal.Signal {
 	return []signal.Signal{
 {% for m in ctx -%}
 {% set n = goname(m.metric_name) -%}
-		metricSignal({{ n }}Name, {{ m.instrument | tojson }}, {{ n }}Unit, {{ n }}Description{% for a in m.attributes %}, {{ a.name | tojson }}{% endfor %}),
+		metricSignal({{ n }}Name, {{ m.instrument | tojson }}, {{ n }}Unit, {{ n }}Description{% for a in m.attributes %}, string({{ goname(a.name) }}Key){% endfor %}),
 {% endfor -%}
 	}
 }

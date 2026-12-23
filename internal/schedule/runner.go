@@ -47,9 +47,10 @@ type LoopRunner struct {
 	id     LoopID // [#387] self-metrics identity {source, loop}
 	name   string // id.Loop: the loop's name in logs, spans and limiter keys
 	maxDPM int    // hard ≤ N points per (series, minute); from governance.max_dpm (default 1)
-	// lim throttles the runner's warn lines (retryable-exhausted emit, checkpoint-save fail, skip-with-gap)
-	// to ≤1/min per key so a stuck loop doesn't spam stdout; the metric counters carry the true rate. Keys
-	// are "retry:<loop>" / "save:<loop>" / "skip:<loop>:<reason>" — disjoint from the scheduler's keyspace.
+	// lim throttles the runner's warn lines (retryable-exhausted emit, checkpoint-save fail, refused write
+	// whose reload failed, skip-with-gap) to ≤1/min per key so a stuck loop doesn't spam stdout; the metric
+	// counters carry the true rate. Keys are "retry:<loop>" / "save:<loop>" / "refused:<loop>" /
+	// "skip:<loop>:<reason>" — disjoint from the scheduler's keyspace.
 	// The limiter is per runner, so its keys need no pipeline id.
 	lim *logging.Limiter
 	// pattrs are the pipeline's log attributes (tenant, pipeline) appended to every log line; nil in the
@@ -447,7 +448,7 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 		// a higher durable epoch (it would have made progress, but the attempted epoch was stale). A fresh
 		// Lease starts at epoch 1; a failed Lease read is retried before polling, not used as epoch 0.
 		// The fenced case must NOT be silent: it freezes durable progress while the loop looks healthy.
-		// Count and log it, and re-sync the in-memory frontier to durable either way so Since() never
+		// Count and log it, and re-sync the in-memory frontier to durable in both cases so Since() never
 		// runs ahead of a rejected write.
 		if stored, lerr := r.cp.Load(ctx, key); lerr == nil {
 			span.SetAttributes(semconv.OutcomeKey.String("stale"))
@@ -471,6 +472,16 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 			r.frontier, r.hasFront = stored, true
 		} else {
 			span.SetAttributes(semconv.OutcomeKey.String("error"))
+			// [#812] Without the stored position a fence cannot be told from a benign stale write, so report
+			// the save that did not land. The frontier stays put: the next tick re-pulls and classifies again.
+			// [#368] A read cut short by leadership loss or shutdown is not a failure.
+			if ctx.Err() == nil {
+				r.m.EmitError(r.id, "checkpoint_save")
+				if r.lim.Allow("refused:" + r.name) {
+					slog.Warn("checkpoint write refused and the stored position could not be read; not advancing",
+						r.logArgs("loop", r.name, "attempted", w.Time, "epoch", epoch, "err", err, "load_err", lerr)...)
+				}
+			}
 		}
 		return false
 	}

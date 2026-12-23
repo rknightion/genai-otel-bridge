@@ -119,8 +119,7 @@ type Deps struct {
 	// bucket change value on a later poll — i.e. a late arrival landed after bucket_settle. `age` is how
 	// late the revision is (now − bucketEnd; always ≥ settle). The source does NOT re-emit (that would
 	// break gap-free / byte-identical emit); it only signals. The composition root wires this to
-	// revision counter with {loop,source} and to the age histogram with {loop}. nil means no detection.
-	// All three hooks take the bare Key().Loop and the configured Key().SourceInstance, never upstream values.
+	// revision counter with {loop,source} and to the age histogram with {loop}. nil means no signal.
 	OnBucketRevised func(loop, source string, age time.Duration)
 	// OnCapability, if set, records the closed capability state for a source graph. The composition root
 	// wires this to the source_capability_total self-metric with {loop,source,graph,state}; nil means no signal.

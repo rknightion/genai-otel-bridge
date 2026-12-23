@@ -75,10 +75,9 @@ type runsLoop struct {
 	rootOnly bool
 	runType  string
 
-	policy           runsFieldPolicy
-	onDataIncomplete func(loop, instance string, reason source.IncompleteReason)
-	onAuthError      func(loop, source string)
-	now              func() time.Time
+	policy   runsFieldPolicy
+	reporter source.Reporter
+	now      func() time.Time
 
 	// in-memory discovery cache (Collect is single-flight → no lock; resets on failover → re-discover).
 	cachedSessions []string
@@ -117,34 +116,6 @@ func (l *runsLoop) Key() model.CheckpointKey {
 	}
 }
 
-// windowTruncated records an oversize-window tail-drop as a loud, counted, alertable event.
-func (l *runsLoop) windowTruncated() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("runs", l.sourceInstance, source.IncompleteWindowTruncated)
-	}
-}
-
-// sessionsTruncated records a session-discovery max_sessions cap truncation as a loud, counted,
-// alertable event ([adversarial-review M1] — counted, not merely logged, so a project population
-// growing past the cap is observable, not a silent drop).
-func (l *runsLoop) sessionsTruncated() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("runs", l.sourceInstance, source.IncompleteSessionsTruncated)
-	}
-}
-
-// backfillSkipped records the max_backfill floor clamp (an outage older than now-max_backfill whose
-// unstorable span is skipped) as a loud, counted, alertable event — not merely slog.Warn (#53). The
-// scheduler's pre-emptive backfill_unstorable counter can NEVER fire for this loop (it is gated on
-// LoopSpec.Window>0, but the runs loop forces LoopConfig.Window==0), and the reactive ReasonTooOld path
-// can't catch it either (the skipped span is never fetched), so without this hook a >max_backfill outage
-// silently drops that log span with only a log line — violating the "every gap is alertable" rule.
-func (l *runsLoop) backfillSkipped() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("runs", l.sourceInstance, source.IncompleteBackfillSkipped)
-	}
-}
-
 // Collect drains ONE cursor page of the current window. Idle (empty/corrupt cursor) starts a new window
 // [winMin,winMax] and fetches page 0; a draining cursor resumes via the API token. Watermark.Time
 // advances to winMax ONLY when cursors.next is exhausted (or the page cap truncates the window,
@@ -166,7 +137,8 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 		if requestedStart.Before(winMin) {
 			slog.Warn("langsmith runs: watermark older than max_backfill — skipping the unstorable span",
 				"from", requestedStart.UTC().Format(time.RFC3339), "floor", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
-			l.backfillSkipped() // counted + alertable (#53) — not only slog.Warn
+			// With a zero scheduler window and no fetch of the skipped span, only this hook counts it (#53).
+			l.reporter.DataIncomplete(source.IncompleteBackfillSkipped)
 		}
 		if !settled {
 			return model.Batch{Key: l.Key(), Watermark: since}, nil // nothing settled yet — empty, no advance (no query/discovery)
@@ -184,8 +156,7 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 		return model.Batch{}, fmt.Errorf("langsmith runs: query: %w", err)
 	}
 	if status != http.StatusOK {
-		return model.Batch{}, statusError(status, fmt.Sprintf("langsmith runs: status %d%s", status, httpx.ErrBodySuffix(errBody)),
-			"runs", l.sourceInstance, l.onAuthError)
+		return model.Batch{}, statusError(status, fmt.Sprintf("langsmith runs: status %d%s", status, httpx.ErrBodySuffix(errBody)), l.reporter)
 	}
 
 	logs := make([]model.LogRecord, 0, len(runs))
@@ -210,7 +181,7 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 		slog.Error("langsmith runs: window exceeded max_pages_per_window — advancing past with a counted gap (shrink window / tighten session scope)",
 			"win_min", winMin.UTC().Format(time.RFC3339), "win_max", winMax.UTC().Format(time.RFC3339),
 			"max_pages", l.maxPagesPerWindow, "source", l.sourceInstance)
-		l.windowTruncated()
+		l.reporter.DataIncomplete(source.IncompleteWindowTruncated)
 	}
 	// Window complete (cursor exhausted or truncated): advance the frontier, clear the cursor.
 	return model.Batch{Key: l.Key(), Logs: logs, Watermark: model.Watermark{Time: winMax}}, nil

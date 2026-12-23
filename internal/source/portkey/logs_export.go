@@ -110,64 +110,8 @@ type logsExportLoop struct {
 	// apiKeyIDs is the comma-separated list of API key UUIDs to scope the export filter (empty ⇒ all keys).
 	useCase   string
 	apiKeyIDs string
-	// onDataIncomplete, if set, counts a failed/abandoned export job as an alertable self-metric so a
-	// flapping export is visible in metrics, not just logs — distinct from window_lag (the "stuck" symptom).
-	// nil ⇒ log only.
-	onDataIncomplete func(loop, instance string, reason source.IncompleteReason)
-	onMetadata       func(loop, source string, stats source.MetadataStats)
-	onAuthError      func(loop, source string) // followup §9: 401/403 on a lifecycle call → own alertable signal
-	// onCapability, if set, receives the schema-changed state when the create response loses id/total.
-	onCapability func(loop, instance, graph string, state source.CapabilityState)
-	now          func() time.Time
-}
-
-// jobFailed records an export-job failure/abandonment as a loud, counted, alertable event.
-func (l *logsExportLoop) jobFailed(reason source.IncompleteReason) {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("logs_export", l.sourceInstance, reason)
-	}
-}
-
-// backfillSkipped records that a watermark older than max_backfill was clamped to the floor, dropping the
-// unstorable span (the LangSmith runs loop counts the same event).
-func (l *logsExportLoop) backfillSkipped() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("logs_export", l.sourceInstance, source.IncompleteBackfillSkipped)
-	}
-}
-
-// traceIDUnparsed counts a record whose CONFIGURED trace-id metadata field was present but not a parseable
-// UUID, so the OTLP trace_id mapping was lost (the raw value still ships as a record attr). Reuses the
-// data-incomplete self-metric so a fleet-wide broken mapping — operator configured logs↔traces correlation,
-// upstream changed the format — is alertable rather than silently 0% effective.
-func (l *logsExportLoop) traceIDUnparsed() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("logs_export", l.sourceInstance, source.IncompleteTraceIDUnparsed)
-	}
-}
-
-// lineOversize counts a single JSONL export line that exceeded maxLogLineBytes and was SKIPPED (the line
-// offset still advances, so the loop never wedges re-reading the same bytes forever). Reuses the
-// data-incomplete self-metric so an over-long line is loud + alertable — matching the "skipped loudly" contract
-// in CLAUDE.md — rather
-// than a silent gap. The oversized bytes are NEVER parsed or stringified (they may be content-bearing).
-func (l *logsExportLoop) lineOversize() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("logs_export", l.sourceInstance, source.IncompleteLineOversize)
-	}
-}
-
-// lineMalformed counts a single JSONL export line that failed json.Unmarshal and was SKIPPED (the line
-// offset still advances, so the page always completes and the loop never re-attempts the bad bytes). Reuses
-// data-incomplete self-metric so a SYSTEMATIC upstream format change — every line failing to parse, zero
-// records emitted while the
-// window completes cleanly — is alertable via rate(...)>0, not a silent 100% drop that only shows in a
-// Warn log the metrics-based self-obs stack never turns into an alert (#66). Mirrors lineOversize /
-// export_failed / trace_id_unparsed.
-func (l *logsExportLoop) lineMalformed() {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete("logs_export", l.sourceInstance, source.IncompleteLineUnparseable)
-	}
+	reporter  source.Reporter
+	now       func() time.Time
 }
 
 func (l *logsExportLoop) Cadence() time.Duration { return l.cadence }
@@ -251,7 +195,7 @@ func (l *logsExportLoop) Collect(ctx context.Context, since model.Watermark) (mo
 			// The next idle step counts the skipped span at the backfill floor.
 			// A first window has no committed frontier to trigger that check.
 			if since.Time.IsZero() {
-				l.backfillSkipped()
+				l.reporter.DataIncomplete(source.IncompleteBackfillSkipped)
 			}
 			return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
 		}
@@ -368,7 +312,7 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 		// above), so a long skip is alertable without counting every waiting tick. The scheduler's
 		// backfill_unstorable count is gated on LoopSpec.Window > 0, which this loop forces to 0, so it never
 		// fires here.
-		l.backfillSkipped()
+		l.reporter.DataIncomplete(source.IncompleteBackfillSkipped)
 	}
 	pages := total / l.pageSize
 	if total%l.pageSize != 0 {
@@ -390,7 +334,7 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 		slog.Error("portkey logs_export: window exceeds max_pages_per_window — parking (loud, no advance, no re-create) until `window` is shrunk",
 			"win_min", winMin.UTC().Format(time.RFC3339), "win_max", winMax.UTC().Format(time.RFC3339),
 			"pages", pages, "max_pages_per_window", l.maxPagesPerWindow, "source", l.sourceInstance)
-		l.jobFailed(source.IncompleteWindowOversize)
+		l.reporter.DataIncomplete(source.IncompleteWindowOversize)
 		cur := exportCursor{
 			Phase:  phaseBlocked,
 			WinMin: winMin.UTC().Format(time.RFC3339Nano), WinMax: winMax.UTC().Format(time.RFC3339Nano),
@@ -422,7 +366,7 @@ func (l *logsExportLoop) stepBlocked(since model.Watermark, cur exportCursor, no
 		if winMin, _, _, _ := source.PlanLogWindow(since.Time, now, l.backfillFloor(now), l.window, l.settle); winMin.After(curMin) {
 			slog.Warn("portkey logs_export: parked first window re-planned from a later start, skipping the span between",
 				"from", curMin.Format(time.RFC3339), "to", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
-			l.backfillSkipped()
+			l.reporter.DataIncomplete(source.IncompleteBackfillSkipped)
 		}
 	}
 	return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
@@ -541,7 +485,7 @@ func (l *logsExportLoop) stepPolling(ctx context.Context, since model.Watermark,
 	default: // failed, stopped, or unexpected
 		slog.Error("portkey logs_export: export job failed/stopped — restarting window",
 			"job", cur.JobID, "status", status, "source", l.sourceInstance)
-		l.jobFailed(source.IncompleteExportFailed)
+		l.reporter.DataIncomplete(source.IncompleteExportFailed)
 		return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
 	}
 }
@@ -599,7 +543,7 @@ func (l *logsExportLoop) stepDownloading(ctx context.Context, since model.Waterm
 func (l *logsExportLoop) restartLostJob(since model.Watermark, cur exportCursor) model.Batch {
 	slog.Error("portkey logs_export: export job unknown to the control plane — restarting window",
 		"job", cur.JobID, "phase", cur.Phase, "source", l.sourceInstance)
-	l.jobFailed(source.IncompleteExportFailed)
+	l.reporter.DataIncomplete(source.IncompleteExportFailed)
 	return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}
 }
 
@@ -607,7 +551,7 @@ func (l *logsExportLoop) restartLostJob(since model.Watermark, cur exportCursor)
 func (l *logsExportLoop) abandonStuckJob(ctx context.Context, since model.Watermark, cur exportCursor) model.Batch {
 	slog.Error("portkey logs_export: job exceeded job_poll_timeout — cancelling + restarting window",
 		"job", cur.JobID, "source", l.sourceInstance)
-	l.jobFailed(source.IncompleteExportStuck)
+	l.reporter.DataIncomplete(source.IncompleteExportStuck)
 	_ = l.cancelExport(ctx, cur.JobID) // best-effort
 	return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}
 }

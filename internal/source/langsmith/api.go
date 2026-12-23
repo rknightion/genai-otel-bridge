@@ -74,13 +74,13 @@ func (a api) do(ctx context.Context, r apiRequest, out any) (status int, snippet
 // statusError maps a non-200 status to the error that fails the Collect, so the watermark does not advance.
 // A 429 is the quota sentinel, because the ~10 req/10s budget is shared by the whole tenant (F3/F34, #101).
 // Anything else, a 404 included, is retryable and loud (window_lag grows), never an empty-data advance
-// (CP-R3), and a 401/403 also fires onAuthError as its own signal.
-func statusError(status int, msg, loop, instance string, onAuthError func(loop, source string)) error {
+// (CP-R3), and a 401/403 also fires its own signal.
+func statusError(status int, msg string, reporter source.Reporter) error {
 	if status == http.StatusTooManyRequests {
 		return source.ErrQuotaExceeded
 	}
-	if source.IsAuthStatus(status) && onAuthError != nil {
-		onAuthError(loop, instance)
+	if source.IsAuthStatus(status) {
+		reporter.AuthError()
 	}
 	return source.WrapAuth(status, errors.New(msg))
 }
@@ -137,10 +137,10 @@ func listProjects[P project](ctx context.Context, a api, q projectQuery) (projec
 
 // snapshotListFailure words a failed project list for the sessions and usage loops. Neither repeats the
 // reply. prefix starts the message.
-func snapshotListFailure(prefix, loop, instance string, onAuthError func(loop, source string)) func(int, int, string, error) error {
+func snapshotListFailure(prefix string, reporter source.Reporter) func(int, int, string, error) error {
 	return func(offset, status int, _ string, err error) error {
 		if err == nil {
-			return statusError(status, fmt.Sprintf("%s: sessions status %d", prefix, status), loop, instance, onAuthError)
+			return statusError(status, fmt.Sprintf("%s: sessions status %d", prefix, status), reporter)
 		}
 		if status == http.StatusOK {
 			err = fmt.Errorf("decode: %w", err)

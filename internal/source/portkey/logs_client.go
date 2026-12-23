@@ -69,9 +69,7 @@ func (l *logsExportLoop) createExport(ctx context.Context, winMin, winMax time.T
 		return "", 0, err
 	}
 	if out.ID == "" || out.Total == nil {
-		if l.onCapability != nil {
-			l.onCapability("logs_export", l.sourceInstance, "logs/exports", source.CapabilitySchemaChanged)
-		}
+		l.reporter.Capability("logs/exports", source.CapabilitySchemaChanged)
 		return "", 0, fmt.Errorf("portkey logs_export: create response missing id/total (schema changed?)")
 	}
 	if *out.Total < 0 {
@@ -162,8 +160,8 @@ func (l *logsExportLoop) lifecycle(ctx context.Context, method, path string, req
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// followup §9: a 401/403 on ANY lifecycle call (create/start/poll/download/cancel) is a credential
 		// failure → its own alertable signal. l.Key().Loop == "logs_export" (matches groups.go:295).
-		if source.IsAuthStatus(resp.StatusCode) && l.onAuthError != nil {
-			l.onAuthError(l.Key().Loop, l.sourceInstance)
+		if source.IsAuthStatus(resp.StatusCode) {
+			l.reporter.AuthError()
 		}
 		return &statusError{method: method, path: path, code: resp.StatusCode, snippet: httpx.ErrSnippet(resp)}
 	}

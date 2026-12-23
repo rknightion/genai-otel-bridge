@@ -49,8 +49,7 @@ type usageLoop struct {
 	pageLimit, maxSessions int
 	emitSpanCounts         bool
 	deriveCfg              usageDeriveConfig
-	onAuthError            func(loop, source string)
-	onDataIncomplete       func(loop, instance string, reason source.IncompleteReason)
+	reporter               source.Reporter
 	now                    func() time.Time
 }
 
@@ -145,7 +144,7 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 	sessions, capped, err := listProjects[usageSession](ctx, l.api, projectQuery{
 		params: params, filter: l.sessionFilter, pageLimit: l.pageLimit, maxSessions: l.maxSessions,
 		maxBytes: maxResponseBytes,
-		fail:     snapshotListFailure("langsmith usage", "usage", l.sourceInstance, l.onAuthError),
+		fail:     snapshotListFailure("langsmith usage", l.reporter),
 	})
 	if err != nil {
 		return model.Batch{}, err
@@ -153,9 +152,7 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 	if capped {
 		slog.Warn("langsmith usage sessions truncated at MaxSessions cap",
 			"source", l.sourceInstance, "max_sessions", l.maxSessions)
-		if l.onDataIncomplete != nil {
-			l.onDataIncomplete("usage", l.sourceInstance, source.IncompleteSessionsTruncated)
-		}
+		l.reporter.DataIncomplete(source.IncompleteSessionsTruncated)
 	}
 
 	var spans map[string]int
@@ -173,30 +170,24 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 				// abandoned remainder (this call included).
 				skipped += len(sessions) - i
 				lastStatus = code
-				if l.onDataIncomplete != nil {
-					l.onDataIncomplete("usage", l.sourceInstance, source.IncompleteSpanStatsUnavailable)
-				}
+				l.reporter.DataIncomplete(source.IncompleteSpanStatsUnavailable)
 				break fanout
 			}
 			if err != nil || code != http.StatusOK || n == nil {
 				// Never silent: a per-project span-call failure is COUNTED and that project's span metric is
 				// skipped; traces still flow (the loop always progresses). A 401/403 also fires the
 				// credential signal. spanFanoutBreaker consecutive failures stop the fan-out.
-				if source.IsAuthStatus(code) && l.onAuthError != nil {
-					l.onAuthError("usage", l.sourceInstance)
+				if source.IsAuthStatus(code) {
+					l.reporter.AuthError()
 				}
-				if l.onDataIncomplete != nil {
-					l.onDataIncomplete("usage", l.sourceInstance, source.IncompleteSpanStatsUnavailable)
-				}
+				l.reporter.DataIncomplete(source.IncompleteSpanStatsUnavailable)
 				skipped++
 				lastStatus, lastErr = code, err
 				consecutive++
 				if consecutive >= spanFanoutBreaker {
 					if rest := len(sessions) - i - 1; rest > 0 {
 						skipped += rest
-						if l.onDataIncomplete != nil { // once for the abandoned remainder
-							l.onDataIncomplete("usage", l.sourceInstance, source.IncompleteSpanStatsUnavailable)
-						}
+						l.reporter.DataIncomplete(source.IncompleteSpanStatsUnavailable) // once for the abandoned remainder
 					}
 					break fanout
 				}

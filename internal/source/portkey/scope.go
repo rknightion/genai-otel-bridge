@@ -37,7 +37,7 @@ const (
 // into one environment's metrics. Returns (result, detail, err): err != nil is a TRANSIENT probe failure
 // (unreachable / non-200 / decode) — the caller must RETRY, never treat it as a mismatch (no false alarm
 // on a Portkey blip). `detail` is the observed workspace set, for the mismatch log.
-func checkWorkspaceScope(ctx context.Context, api *apiClient, expected, loop, sourceInstance string, now time.Time, onAuthError func(loop, source string)) (workspaceScopeResult, string, error) {
+func checkWorkspaceScope(ctx context.Context, api *apiClient, expected string, now time.Time, reporter source.Reporter) (workspaceScopeResult, string, error) {
 	// The legacy check sends no workspace_slug: a source with expected_workspace has no scope (New refuses
 	// the two together), so its request is byte-identical to the one it sent before scopes existed.
 	gr, status, err := api.fetchWorkspaceGroups(ctx, "", now)
@@ -46,11 +46,11 @@ func checkWorkspaceScope(ctx context.Context, api *apiClient, expected, loop, so
 	}
 	if status != http.StatusOK {
 		// A 401/403 here is a credential failure (revoked/expired/misconfigured key), not a transient blip.
-		// The probe runs BEFORE the fetch path that carries the usual onAuthError instrumentation, so
+		// The probe runs BEFORE the fetch path that carries the usual auth-error instrumentation, so
 		// without firing it here a bad key with expected_workspace set never increments auth_errors_total
 		// while scope is unverified (fresh deploy / restart / failover / no-traffic re-probe) — #103.
-		if source.IsAuthStatus(status) && onAuthError != nil {
-			onAuthError(loop, sourceInstance)
+		if source.IsAuthStatus(status) {
+			reporter.AuthError()
 		}
 		return scopeUndeterminable, "", source.WrapAuth(status, fmt.Errorf("workspace scope probe: status %d", status))
 	}
@@ -190,8 +190,8 @@ var _ source.ScopeAsserter = (*scopedSource)(nil)
 //   - undeterminable (no traffic) ⇒ (false, nil): proceed unverified, re-check next tick (don't block a
 //     legitimately-quiet workspace).
 //   - transient probe failure     ⇒ (false, err) WITHOUT the hook: retryable, not a real mismatch.
-func verifyScopeForCollect(ctx context.Context, api *apiClient, expected, loop, sourceInstance string, now time.Time, onCapability func(loop, instance, graph string, state source.CapabilityState), onAuthError func(loop, source string)) (bool, error) {
-	res, detail, err := checkWorkspaceScope(ctx, api, expected, loop, sourceInstance, now, onAuthError)
+func verifyScopeForCollect(ctx context.Context, api *apiClient, expected, loop string, now time.Time, reporter source.Reporter) (bool, error) {
+	res, detail, err := checkWorkspaceScope(ctx, api, expected, now, reporter)
 	if err != nil {
 		return false, fmt.Errorf("portkey %s: workspace scope probe failed (transient; retrying): %w", loop, err)
 	}
@@ -203,9 +203,7 @@ func verifyScopeForCollect(ctx context.Context, api *apiClient, expected, loop, 
 			"loop", loop, "expected_workspace", expected)
 		return false, nil
 	default: // scopeMismatch
-		if onCapability != nil {
-			onCapability(loop, sourceInstance, "workspace_scope", source.CapabilityPermissionDenied)
-		}
+		reporter.Capability("workspace_scope", source.CapabilityPermissionDenied)
 		return false, fmt.Errorf("portkey %s: API key analytics scope is %q but expected_workspace=%q — refusing to emit (the key is too broad; use a workspace-scoped key)", loop, detail, expected)
 	}
 }

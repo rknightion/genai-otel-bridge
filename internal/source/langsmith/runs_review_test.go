@@ -81,11 +81,11 @@ func TestSessionDiscoveryTruncationCounted_M1(t *testing.T) {
 	lp := &runsLoop{
 		baseURL: srv.URL, authHdr: "x-api-key", authVal: "k", hc: runsTestClient(t),
 		sessionFilter: `eq(name,"x")`, maxSessions: 2, sessionRefresh: time.Hour,
-		onDataIncomplete: func(loop, _ string, reason source.IncompleteReason) {
+		reporter: source.Deps{OnDataIncomplete: func(loop, _ string, reason source.IncompleteReason) {
 			if loop == "runs" && reason == source.IncompleteSessionsTruncated {
 				atomic.AddInt32(&skipped, 1)
 			}
-		},
+		}}.Reporter("runs", ""),
 	}
 	got, err := lp.resolveSessions(context.Background(), time.Unix(0, 0).UTC(), false)
 	if err != nil || len(got) != 2 {

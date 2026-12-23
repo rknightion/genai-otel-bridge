@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // rawRecord parses a JSONL line into the tolerant map the strip consumes.
@@ -128,7 +130,8 @@ func TestStripDropsNullScalar(t *testing.T) {
 // TestStripExtraRecordFields: an operator can opt extra content-free fields into the RECORD allow-list;
 // the default content-free set is preserved and the message-body/PII fields are still dropped.
 func TestStripExtraRecordFields(t *testing.T) {
-	p := defaultLogFieldPolicy().withExtraRecordFields([]string{"cache_status", "mode"})
+	p := defaultLogFieldPolicy()
+	p.record = source.WithExtraLogFields(p.record, "cache_status", "mode")
 	lr := p.strip(rawRecord(t, `{"cache_status":"HIT","mode":"proxy","prompt":"ZZSECRETZZ","trace_id":"t","cost":0.5}`), time.Unix(0, 0).UTC())
 	if lr.RecordAttributes["cache_status"] != "HIT" || lr.RecordAttributes["mode"] != "proxy" {
 		t.Fatalf("opted-in fields should flow: %v", lr.RecordAttributes)
@@ -145,7 +148,8 @@ func TestStripExtraRecordFields(t *testing.T) {
 // INDEXED tier (IndexedAttributes → Loki stream-label candidate), not the RECORD tier; defaults and the
 // content drops are preserved.
 func TestStripExtraIndexedFields(t *testing.T) {
-	p := defaultLogFieldPolicy().withExtraIndexedFields([]string{"cache_status"})
+	p := defaultLogFieldPolicy()
+	p.indexed = source.WithExtraLogFields(p.indexed, "cache_status")
 	lr := p.strip(rawRecord(t, `{"cache_status":"HIT","ai_model":"m","prompt":"ZZSECRETZZ","trace_id":"t"}`), time.Unix(0, 0).UTC())
 	if lr.IndexedAttributes["cache_status"] != "HIT" {
 		t.Fatalf("cache_status should be promoted to IndexedAttributes, got indexed=%v record=%v", lr.IndexedAttributes, lr.RecordAttributes)

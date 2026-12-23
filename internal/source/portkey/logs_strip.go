@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
 
@@ -62,61 +61,11 @@ type fieldPolicy struct {
 // identity, and prompt_slug/prompt_id are higher cardinality than a stream label should carry.
 func defaultLogFieldPolicy() fieldPolicy {
 	return fieldPolicy{
-		indexed: set("ai_org", "ai_model", "response_status_code"),
-		record: set("id", "trace_id", "created_at", "response_time",
+		indexed: source.LogFieldSet("ai_org", "ai_model", "response_status_code"),
+		record: source.LogFieldSet("id", "trace_id", "created_at", "response_time",
 			"total_units", "req_units", "res_units", "cost",
 			"prompt_slug", "prompt_version_id", "prompt_id"),
 	}
-}
-
-func set(keys ...string) map[string]bool {
-	m := make(map[string]bool, len(keys))
-	for _, k := range keys {
-		m[k] = true
-	}
-	return m
-}
-
-// withExtraRecordFields returns a copy of the policy with operator-opted-in fields added to the RECORD
-// (structured-metadata) allow-list (settings.extra_record_fields). The content-free default set is
-// preserved; the extras layer on. (The INDEXED-tier opt-in is withExtraIndexedFields below.) Mirrors the
-// langsmith runs strip. NOTE: unlike the langsmith strip, this one does NOT render arrays as csv — no
-// Portkey export field is a scalar array worth opting in, and arrays under an allow-listed key stay
-// DROPPED (defensive: never flatten).
-func (p fieldPolicy) withExtraRecordFields(extra []string) fieldPolicy {
-	if len(extra) == 0 {
-		return p
-	}
-	rec := make(map[string]bool, len(p.record)+len(extra))
-	for k := range p.record {
-		rec[k] = true
-	}
-	for _, k := range extra {
-		rec[k] = true
-	}
-	p.record = rec
-	return p
-}
-
-// withExtraIndexedFields returns a copy with operator-opted-in fields added to the INDEXED (Loki
-// stream-label) allow-list (settings.extra_indexed_fields). The default set is preserved; the extras
-// layer on. strip checks `indexed` BEFORE `record`, so a key that is also a default record field is
-// routed to indexed. Callers validate the extras exclude hard-denied content fields; the composition root
-// auto-allow-lists these keys in the guard (so an indexed promotion can't be silently dropped). Enabled
-// now that the guard AllowLabelKeys is config-driven (Lane 3); still GS1-gated to be queryable as a label.
-func (p fieldPolicy) withExtraIndexedFields(extra []string) fieldPolicy {
-	if len(extra) == 0 {
-		return p
-	}
-	idx := make(map[string]bool, len(p.indexed)+len(extra))
-	for k := range p.indexed {
-		idx[k] = true
-	}
-	for _, k := range extra {
-		idx[k] = true
-	}
-	p.indexed = idx
-	return p
 }
 
 // withMetadataFields returns a copy of the policy that lifts named sub-keys out of the `metadata` object
@@ -153,12 +102,7 @@ func (p fieldPolicy) withTraceIDField(field string) fieldPolicy {
 	if field == "" {
 		return p
 	}
-	rec := make(map[string]bool, len(p.record)+1)
-	for k := range p.record {
-		rec[k] = true
-	}
-	rec[field] = true
-	p.record = rec
+	p.record = source.WithExtraLogFields(p.record, field)
 	p.traceIDField = field
 	return p
 }
@@ -192,9 +136,9 @@ func (p fieldPolicy) stripWithStats(raw map[string]json.RawMessage, fallbackTS t
 		default:
 			continue // default-deny: dropped (content/PII/unrecognised)
 		}
-		s, ok := scalarToString(v)
+		s, ok := source.LogScalarString(v)
 		if !ok {
-			continue // not a scalar (object/array/null) — skip, never stringify nested content
+			continue // Portkey drops all arrays as well as objects and nulls, even under allow-listed keys
 		}
 		if *dst == nil {
 			*dst = map[string]string{}
@@ -211,7 +155,7 @@ func (p fieldPolicy) stripWithStats(raw map[string]json.RawMessage, fallbackTS t
 			lr.Timestamp = ts
 		}
 	}
-	stampSource(&lr)
+	source.StampLogSource(&lr, sourceAttrValue)
 	stampUseCaseRecord(&lr, p.useCase)
 	p.liftMetadata(raw["metadata"], &lr, stats)
 	return lr
@@ -235,44 +179,7 @@ func parseTraceID(s string) ([]byte, bool) {
 	return b, true
 }
 
-// sourceAttrKey / sourceAttrValue: producer-identity record attribute stamped on every emitted log so
-// portkey vs langsmith data is distinguishable downstream (Loki structured metadata). Content-free
-// constant (the vendor type), not derived from record data. Mirrors the langsmith runs strip.
-const (
-	sourceAttrKey   = "source"
-	sourceAttrValue = "portkey"
-)
-
-func stampSource(lr *model.LogRecord) {
-	if lr.RecordAttributes == nil {
-		lr.RecordAttributes = map[string]string{}
-	}
-	lr.RecordAttributes[sourceAttrKey] = sourceAttrValue
-}
-
-// scalarToString renders a JSON scalar (string/number/bool) as a string. Non-scalars (object/array/
-// null) return ok=false so the caller skips them — a nested structure under an allow-listed key could
-// hide content, so it is never flattened into an attribute value.
-func scalarToString(raw json.RawMessage) (string, bool) {
-	// JSON null = absent → drop (unmarshalling null into a *string succeeds with "", so guard explicitly;
-	// otherwise a null allow-listed field — e.g. a sometimes-null opted-in field — would emit "").
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return "", false
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s, true
-	}
-	var f float64
-	if json.Unmarshal(raw, &f) == nil {
-		return strconv.FormatFloat(f, 'f', -1, 64), true
-	}
-	var b bool
-	if json.Unmarshal(raw, &b) == nil {
-		return strconv.FormatBool(b), true
-	}
-	return "", false
-}
+const sourceAttrValue = "portkey"
 
 // parseExportTime best-effort parses a Portkey created_at value. The control plane has been observed to
 // stamp both ISO-8601 (RFC3339) and a JS `Date.toString()` form ("Thu Jun 18 2026 14:23:45 GMT+0000

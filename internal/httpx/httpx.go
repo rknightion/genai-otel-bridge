@@ -200,6 +200,14 @@ func ErrSnippet(resp *http.Response) string {
 	return strings.Join(strings.Fields(string(b)), " ") // collapse whitespace/newlines to one line
 }
 
+// ErrBodySuffix prefixes a non-empty ErrSnippet with a separator for use in an error message.
+func ErrBodySuffix(snippet string) string {
+	if snippet == "" {
+		return ""
+	}
+	return ": " + snippet
+}
+
 // checkDest enforces the host allow-list and the SSRF egress guard on a destination URL. It runs for
 // the initial request AND every redirect hop, regardless of whether a proxy is in use. An IP-literal
 // host is checked directly; a hostname is resolved and EVERY resolved IP is checked (fail-closed if

@@ -6,11 +6,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/model"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // runTimeLayouts: LangSmith 0.13.5 stamps NAIVE timestamps (no tz) with or without fractional seconds
@@ -65,56 +65,11 @@ type runsFieldPolicy struct {
 // forbids high-card ids in IndexedAttributes). `name` is excluded (may embed content / ephemeral hashes).
 func defaultRunsFieldPolicy() runsFieldPolicy {
 	return runsFieldPolicy{
-		indexed: set("run_type", "status"),
-		record: set("id", "trace_id", "session_id", "parent_run_id", "start_time", "end_time",
+		indexed: source.LogFieldSet("run_type", "status"),
+		record: source.LogFieldSet("id", "trace_id", "session_id", "parent_run_id", "start_time", "end_time",
 			"first_token_time", "total_tokens", "prompt_tokens", "completion_tokens",
 			"total_cost", "prompt_cost", "completion_cost", "dotted_order", "thread_id"),
 	}
-}
-
-func set(keys ...string) map[string]bool {
-	m := make(map[string]bool, len(keys))
-	for _, k := range keys {
-		m[k] = true
-	}
-	return m
-}
-
-// withExtraRecordFields returns a copy of the policy with the operator-opted-in fields added to the
-// RECORD (structured-metadata) allow-list. The content-free default set is preserved; the extras layer
-// on. (The INDEXED-tier opt-in is withExtraIndexedFields below.)
-func (p runsFieldPolicy) withExtraRecordFields(extra []string) runsFieldPolicy {
-	if len(extra) == 0 {
-		return p
-	}
-	rec := make(map[string]bool, len(p.record)+len(extra))
-	for k := range p.record {
-		rec[k] = true
-	}
-	for _, k := range extra {
-		rec[k] = true
-	}
-	return runsFieldPolicy{indexed: p.indexed, record: rec}
-}
-
-// withExtraIndexedFields returns a copy with operator-opted-in fields added to the INDEXED (Loki
-// stream-label) allow-list (settings.extra_indexed_fields). The default set is preserved; the extras
-// layer on. strip checks `indexed` BEFORE `record`, so a key that is also a default record field is
-// routed to indexed. Callers validate the extras exclude hard-denied content fields; the composition root
-// auto-allow-lists these keys in the guard (so an indexed promotion can't be silently dropped). Now
-// enabled because the guard AllowLabelKeys is config-driven (Lane 3); still GS1-gated to be queryable.
-func (p runsFieldPolicy) withExtraIndexedFields(extra []string) runsFieldPolicy {
-	if len(extra) == 0 {
-		return p
-	}
-	idx := make(map[string]bool, len(p.indexed)+len(extra))
-	for k := range p.indexed {
-		idx[k] = true
-	}
-	for _, k := range extra {
-		idx[k] = true
-	}
-	return runsFieldPolicy{indexed: idx, record: p.record}
 }
 
 // selectKeys is the content-free projection sent to runs/query: all allow-listed keys (indexed∪record),
@@ -144,7 +99,7 @@ func (p runsFieldPolicy) selectKeys() []string {
 // opt-in outside it at config-load time (#65 — a typo would otherwise 422 every runs/query at runtime,
 // a whole-loop outage from a one-character config error). Other LangSmith versions may accept more —
 // refresh from a new 422 probe if the server changes.
-var validLangsmithSelectEnum = set(
+var validLangsmithSelectEnum = source.LogFieldSet(
 	"id", "name", "run_type", "start_time", "end_time", "status", "error", "extra", "events", "inputs",
 	"inputs_preview", "inputs_s3_urls", "inputs_or_signed_url", "outputs", "outputs_preview", "outputs_s3_urls",
 	"outputs_or_signed_url", "s3_urls", "error_or_signed_url", "events_or_signed_url", "extra_or_signed_url",
@@ -158,9 +113,8 @@ var validLangsmithSelectEnum = set(
 )
 
 // strip maps a raw run record to a content-free LogRecord. Body is NEVER set (FR10). Timestamp = parsed
-// start_time (naive UTC), else fallbackTS. Severity derived from status. Nested objects/arrays under an
-// allow-listed key (token/cost _details, feedback_stats, and any object/array value) are SKIPPED — never
-// stringified, so content hidden under an allow-listed key can't leak.
+// start_time (naive UTC), else fallbackTS. Severity is derived from status. Lists of scalars
+// under allow-listed keys are comma-joined; objects and nested lists are never stringified.
 func (p runsFieldPolicy) strip(raw map[string]json.RawMessage, fallbackTS time.Time) model.LogRecord {
 	lr := model.LogRecord{Timestamp: fallbackTS}
 	for k, v := range raw {
@@ -173,9 +127,9 @@ func (p runsFieldPolicy) strip(raw map[string]json.RawMessage, fallbackTS time.T
 		default:
 			continue // default-deny: dropped (content/PII/unrecognised)
 		}
-		s, ok := scalarToString(v)
+		s, ok := scalarOrListToString(v)
 		if !ok {
-			continue // object/array/null → skip, never flatten nested content
+			continue
 		}
 		if *dst == nil {
 			*dst = map[string]string{}
@@ -186,31 +140,18 @@ func (p runsFieldPolicy) strip(raw map[string]json.RawMessage, fallbackTS time.T
 		lr.Timestamp = ts
 	}
 	lr.Severity = severityFor(lr.IndexedAttributes["status"])
-	stampSource(&lr)
+	source.StampLogSource(&lr, sourceAttrValue)
 	return lr
 }
 
-// sourceAttrKey / sourceAttrValue: producer-identity record attribute stamped on every emitted log so
-// portkey vs langsmith data is distinguishable downstream (Loki structured metadata). Content-free
-// constant (the vendor type), not derived from record data. Mirrors the portkey logs_export strip.
-const (
-	sourceAttrKey   = "source"
-	sourceAttrValue = "langsmith"
-)
+const sourceAttrValue = "langsmith"
 
-func stampSource(lr *model.LogRecord) {
-	if lr.RecordAttributes == nil {
-		lr.RecordAttributes = map[string]string{}
-	}
-	lr.RecordAttributes[sourceAttrKey] = sourceAttrValue
-}
-
-// scalarToString renders an allow-listed value as a string. A JSON scalar (string/number/bool) renders
+// scalarOrListToString renders an allow-listed value as a string. A JSON scalar (string/number/bool) renders
 // directly; a JSON ARRAY OF SCALARS renders as a comma-joined string (so operational arrays like
 // tags/child_run_ids/parent_run_ids are opt-in-able via extra_record_fields). Anything else — a bare
 // object, an array carrying a non-scalar element (object/nested array/null), an empty array, or JSON
 // null — returns ok=false so the caller drops it: nested content is NEVER flattened into an attribute.
-func scalarToString(raw json.RawMessage) (string, bool) {
+func scalarOrListToString(raw json.RawMessage) (string, bool) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
 		var elems []json.RawMessage
@@ -219,7 +160,7 @@ func scalarToString(raw json.RawMessage) (string, bool) {
 		}
 		parts := make([]string, 0, len(elems))
 		for _, e := range elems {
-			s, ok := scalarValue(e)
+			s, ok := source.LogScalarString(e)
 			if !ok {
 				return "", false // a non-scalar element (object/nested array/null) → drop the WHOLE field
 			}
@@ -227,29 +168,5 @@ func scalarToString(raw json.RawMessage) (string, bool) {
 		}
 		return strings.Join(parts, ","), true
 	}
-	return scalarValue(trimmed)
-}
-
-// scalarValue renders a single JSON scalar (string/number/bool) as a string. `cost` returns as a number
-// OR a quoted string across versions — both are scalars here (we emit the raw string; logs need no
-// arithmetic, so no `money` parse). JSON null and any non-scalar (object/array) return ok=false.
-func scalarValue(raw json.RawMessage) (string, bool) {
-	// JSON null = absent → drop (unmarshalling null into a *string succeeds with "", so guard explicitly;
-	// otherwise a null end_time/first_token_time/cost — or a null array element — would emit an empty string).
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return "", false
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s, true
-	}
-	var f float64
-	if json.Unmarshal(raw, &f) == nil {
-		return strconv.FormatFloat(f, 'f', -1, 64), true
-	}
-	var b bool
-	if json.Unmarshal(raw, &b) == nil {
-		return strconv.FormatBool(b), true
-	}
-	return "", false
+	return source.LogScalarString(trimmed)
 }

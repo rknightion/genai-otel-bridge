@@ -184,7 +184,7 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 		return model.Batch{}, fmt.Errorf("langsmith runs: query: %w", err)
 	}
 	if status != http.StatusOK {
-		return model.Batch{}, statusError(status, fmt.Sprintf("langsmith runs: status %d%s", status, errBodySuffix(errBody)),
+		return model.Batch{}, statusError(status, fmt.Sprintf("langsmith runs: status %d%s", status, httpx.ErrBodySuffix(errBody)),
 			"runs", l.sourceInstance, l.onAuthError)
 	}
 

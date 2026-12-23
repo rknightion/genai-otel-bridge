@@ -42,7 +42,7 @@ type runsSettings struct {
 // pointers: `inputs_s3_urls`/`outputs_s3_urls` are SIGNED URLs to the raw input/output blobs in S3 — a
 // pointer to the message bodies plus a credential, strictly worse than the bodies; never opt-in-able.
 var hardDeniedRunsFields = func() map[string]bool {
-	m := set(source.AbsoluteNeverDenyKeys()...)
+	m := source.LogFieldSet(source.AbsoluteNeverDenyKeys()...)
 	m["inputs_s3_urls"] = true
 	m["outputs_s3_urls"] = true
 	return m
@@ -75,7 +75,7 @@ func applyRunsSettings(rs *runsSettings, s map[string]string) error {
 		var err error
 		switch k {
 		case "session_ids":
-			rs.sessionIDs = splitCSV(v)
+			rs.sessionIDs = source.SplitCSV(v)
 		case "session_filter":
 			rs.sessionFilter = v
 		case "max_sessions":
@@ -102,9 +102,9 @@ func applyRunsSettings(rs *runsSettings, s map[string]string) error {
 		case "run_type":
 			rs.runType = v
 		case "extra_record_fields":
-			rs.extraRecordFields = splitCSV(v)
+			rs.extraRecordFields = source.SplitCSV(v)
 		case "extra_indexed_fields":
-			rs.extraIndexedFields = splitCSV(v)
+			rs.extraIndexedFields = source.SplitCSV(v)
 		default:
 			slog.Warn("langsmith runs: ignoring unknown setting", "key", k)
 		}
@@ -225,7 +225,9 @@ func newRunsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.D
 	// The content-free default policy + any operator-opted-in record fields and indexed-tier promotions
 	// (both validated above to exclude hard-denied bodies). selectFields mirrors the ACTIVE allow-list
 	// (indexed∪record) so opted-in fields are requested from runs/query.
-	policy := defaultRunsFieldPolicy().withExtraRecordFields(rs.extraRecordFields).withExtraIndexedFields(rs.extraIndexedFields)
+	policy := defaultRunsFieldPolicy()
+	policy.record = source.WithExtraLogFields(policy.record, rs.extraRecordFields...)
+	policy.indexed = source.WithExtraLogFields(policy.indexed, rs.extraIndexedFields...)
 	return &runsLoop{
 		baseURL: cfg.BaseURL, authHdr: cfg.Auth.Header, authVal: cfg.Auth.Value, hc: hc,
 		sourceInstance: cfg.SourceInstance,

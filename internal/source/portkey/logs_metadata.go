@@ -112,7 +112,7 @@ func (ls logsSettings) validateMetadata() error {
 	}
 	// Reject ambiguous output names at startup, including fields that might
 	// be absent on a given row. Top-level fields must never provide metadata.
-	top := set(sourceAttrKey, useCaseLabelKey)
+	top := source.LogFieldSet(source.LogSourceKey, useCaseLabelKey)
 	for _, k := range mergeSortedUnique(defaultRequestedData(), ls.extraRecordFields, ls.extraIndexedFields,
 		[]string{ls.traceIDField}) {
 		name := metadataName(k)
@@ -121,7 +121,7 @@ func (ls logsSettings) validateMetadata() error {
 		}
 		top[name] = true
 	}
-	bare := set(ls.metadataRecordFields...)
+	bare := source.LogFieldSet(ls.metadataRecordFields...)
 	bare[ls.metadataTraceIDField] = true
 	declared := map[string]string{}
 	for _, k := range mergeSortedUnique(ls.metadataRecordFields, ls.metadataIndexedFields, []string{ls.metadataTraceIDField}) {

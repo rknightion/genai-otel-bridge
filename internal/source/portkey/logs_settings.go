@@ -63,7 +63,7 @@ type logsSettings struct {
 // (source.AbsoluteNeverDenyKeys — the SAME set the app guard denies, so the fail-fast mirror can't drift)
 // PLUS the Portkey content fields (contentRequestKeys: bare prompt + request/response/messages/…).
 var hardDeniedLogFields = func() map[string]bool {
-	m := set(source.AbsoluteNeverDenyKeys()...)
+	m := source.LogFieldSet(source.AbsoluteNeverDenyKeys()...)
 	for k := range contentRequestKeys {
 		m[k] = true
 	}
@@ -143,11 +143,11 @@ func applyLogsSettings(ls *logsSettings, s map[string]string) error {
 		case "chunk_max_records":
 			ls.chunkMaxRecords, err = parsePositiveInt("chunk_max_records", v)
 		case "requested_data":
-			ls.requestedData = splitCSV(v)
+			ls.requestedData = source.SplitCSV(v)
 		case "extra_record_fields":
-			ls.extraRecordFields = splitCSV(v)
+			ls.extraRecordFields = source.SplitCSV(v)
 		case "extra_indexed_fields":
-			ls.extraIndexedFields = splitCSV(v)
+			ls.extraIndexedFields = source.SplitCSV(v)
 		case "metadata_mode":
 			ls.metadataMode = strings.TrimSpace(v)
 		case "metadata_max_fields":
@@ -167,7 +167,7 @@ func applyLogsSettings(ls *logsSettings, s map[string]string) error {
 		case "trace_id_field":
 			ls.traceIDField = strings.TrimSpace(v)
 		case "signed_url_allow_hosts":
-			ls.signedURLAllowHosts = splitCSV(v)
+			ls.signedURLAllowHosts = source.SplitCSV(v)
 		case "workspace_id":
 			ls.workspaceID = strings.TrimSpace(v)
 		default:
@@ -338,8 +338,10 @@ func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps so
 		Limiter:  rate.NewLimiter(rate.Limit(cfg.RateLimit.RPS), cfg.RateLimit.Burst),
 		Observer: deps.UpstreamObserver,
 	})
-	policy := defaultLogFieldPolicy().withExtraRecordFields(ls.extraRecordFields).withExtraIndexedFields(ls.extraIndexedFields).
-		withTraceIDField(ls.traceIDField).withMetadataPolicy(ls)
+	policy := defaultLogFieldPolicy()
+	policy.record = source.WithExtraLogFields(policy.record, ls.extraRecordFields...)
+	policy.indexed = source.WithExtraLogFields(policy.indexed, ls.extraIndexedFields...)
+	policy = policy.withTraceIDField(ls.traceIDField).withMetadataPolicy(ls)
 	policy.useCase = uc.slug
 	// Portkey can omit metadata unless explicitly requested. Both selection
 	// modes need the whole column. Never send individual keys to the export API.

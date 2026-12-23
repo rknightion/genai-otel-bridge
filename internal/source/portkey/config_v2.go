@@ -10,6 +10,7 @@ import (
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
 	v2 "github.com/rknightion/genai-otel-bridge/internal/config/v2"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // analyticsDefaults keeps the commented example and the typed starter on
@@ -35,7 +36,7 @@ func ConfigV2() v2.Provider {
 	l := defaultLogsSettings()
 	enabled := v2.Field{Path: "enabled", Legacy: "enabled", Kind: "bool", Default: true, Apply: true,
 		Description: "Run this collection. Omit the block or set enabled to false to stop it."}
-	interval := v2.Field{Path: "interval", Legacy: "cadence", Kind: "duration", Default: humanDur(time.Duration(a.Cadence)), Apply: true,
+	interval := v2.Field{Path: "interval", Legacy: "cadence", Kind: "duration", Default: source.HumanDuration(time.Duration(a.Cadence)), Apply: true,
 		Description: "Time between polls, at least 10s."}
 	prefix := v2.Field{Path: "metric_prefix", Legacy: "metric_prefix", Kind: "string", Default: a.MetricPrefix,
 		Description: "Prefix for metric names. Changing it starts a new checkpoint."}
@@ -54,20 +55,20 @@ func ConfigV2() v2.Provider {
 				{Path: "graphs", Legacy: "graphs", Kind: "list", Enum: slices.Sorted(maps.Keys(metricSuffix)),
 					Default: a.Graphs, Apply: true,
 					Description: "Workspace graphs to collect in one-minute buckets."},
-				{Path: "window", Legacy: "window", Kind: "duration", Default: humanDur(time.Duration(a.Window)), Apply: true,
+				{Path: "window", Legacy: "window", Kind: "duration", Default: source.HumanDuration(time.Duration(a.Window)), Apply: true,
 					Description: "Time covered by each graph query, up to 55m to keep one-minute buckets."},
-				{Path: "settle_delay", Legacy: "bucket_settle", Kind: "duration", Default: humanDur(time.Duration(a.BucketSettle)),
+				{Path: "settle_delay", Legacy: "bucket_settle", Kind: "duration", Default: source.HumanDuration(time.Duration(a.BucketSettle)),
 					Description: "Wait this long after each bucket closes before emitting it."},
-				{Path: "bootstrap_lookback", Legacy: "bootstrap_lookback", Kind: "duration", Default: humanDur(time.Duration(a.BootstrapLookback)), Apply: true,
+				{Path: "bootstrap_lookback", Legacy: "bootstrap_lookback", Kind: "duration", Default: source.HumanDuration(time.Duration(a.BootstrapLookback)), Apply: true,
 					Description: "How far back to start without a checkpoint. Must fit within max_backfill."},
-				{Path: "max_backfill", Legacy: "max_backfill", Kind: "duration", Default: humanDur(time.Duration(a.MaxBackfill)), Apply: true,
+				{Path: "max_backfill", Legacy: "max_backfill", Kind: "duration", Default: source.HumanDuration(time.Duration(a.MaxBackfill)), Apply: true,
 					Description: "Oldest data to replay after an interruption. Match the destination's ingestion window."},
 			},
 			"groups": {
 				enabled, interval, prefix, workspace, keyIDs,
-				{Path: "window_span", Legacy: "settings.window_span", Kind: "duration", Default: humanDur(g.windowSpan),
+				{Path: "window_span", Legacy: "settings.window_span", Kind: "duration", Default: source.HumanDuration(g.windowSpan),
 					Description: "How far back each snapshot starts."},
-				{Path: "settle_delay", Legacy: "settings.settle", Kind: "duration", Default: humanDur(g.settle),
+				{Path: "settle_delay", Legacy: "settings.settle", Kind: "duration", Default: source.HumanDuration(g.settle),
 					Description: "Exclude recent activity from the snapshot. Must be shorter than window_span."},
 				{Path: "page_size", Legacy: "settings.page_size", Kind: "int", Min: 1, Max: maxGroupsPageSize, Default: g.pageSize,
 					Description: "Dimension rows to fetch per page."},
@@ -86,13 +87,13 @@ func ConfigV2() v2.Provider {
 					Description: "Required workspace ID for a standalone export. Tenant exports use the target's workspace ID instead."},
 				{Path: "download.allowed_hosts", Legacy: "settings.signed_url_allow_hosts", Kind: "list",
 					Description: "Required list of exact hostnames allowed for signed export downloads."},
-				{Path: "download.timeout", Legacy: "settings.download_timeout", Kind: "duration", Default: humanDur(l.downloadTimeout),
+				{Path: "download.timeout", Legacy: "settings.download_timeout", Kind: "duration", Default: source.HumanDuration(l.downloadTimeout),
 					Description: "Timeout for downloading an export page."},
-				{Path: "window", Legacy: "settings.window", Kind: "duration", Default: humanDur(l.window),
+				{Path: "window", Legacy: "settings.window", Kind: "duration", Default: source.HumanDuration(l.window),
 					Description: "Time covered by one export."},
-				{Path: "settle_delay", Legacy: "settings.settle", Kind: "duration", Default: humanDur(l.settle),
+				{Path: "settle_delay", Legacy: "settings.settle", Kind: "duration", Default: source.HumanDuration(l.settle),
 					Description: "Exclude recent activity from exports. Must be shorter than window and max_backfill."},
-				{Path: "max_backfill", Legacy: "settings.max_backfill", Kind: "duration", Default: humanDur(l.maxBackfill),
+				{Path: "max_backfill", Legacy: "settings.max_backfill", Kind: "duration", Default: source.HumanDuration(l.maxBackfill),
 					Description: "Skip older logs when catching up. Keep within the destination's ingestion window."},
 				{Path: "page_size", Legacy: "settings.page_size", Kind: "int", Min: 1, Max: portkeyPageSizeMax, Default: l.pageSize,
 					Description: "Records to request per export page."},
@@ -100,7 +101,7 @@ func ConfigV2() v2.Provider {
 					Description: "Stop without advancing the checkpoint if an export needs more pages."},
 				{Path: "chunk_max_records", Legacy: "settings.chunk_max_records", Kind: "int", Min: 1, Default: l.chunkMaxRecords,
 					Description: "Maximum records to emit in each chunk."},
-				{Path: "job_poll_timeout", Legacy: "settings.job_poll_timeout", Kind: "duration", Default: humanDur(l.jobPollTimeout),
+				{Path: "job_poll_timeout", Legacy: "settings.job_poll_timeout", Kind: "duration", Default: source.HumanDuration(l.jobPollTimeout),
 					Description: "How long to wait before cancelling and restarting a stalled export."},
 				{Path: "requested_data", Legacy: "settings.requested_data", Kind: "list", Default: l.requestedData,
 					Description: "Operational fields to request. The bridge adds the metadata column separately for all and named modes."},

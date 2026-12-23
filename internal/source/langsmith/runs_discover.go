@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 )
 
 // resolveSessions returns the project-UUID scope for runs/query. Static settings.session_ids wins; else
@@ -53,7 +55,7 @@ func (l *runsLoop) listSessionIDs(ctx context.Context) ([]string, error) {
 		fail: func(_, status int, snippet string, err error) error {
 			switch {
 			case err == nil:
-				return statusError(status, fmt.Sprintf("langsmith runs: discover sessions status %d%s", status, errBodySuffix(snippet)),
+				return statusError(status, fmt.Sprintf("langsmith runs: discover sessions status %d%s", status, httpx.ErrBodySuffix(snippet)),
 					"runs", l.sourceInstance, l.onAuthError)
 			case status == http.StatusOK:
 				return fmt.Errorf("langsmith runs: decode sessions: %w", err)

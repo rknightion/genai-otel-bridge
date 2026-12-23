@@ -150,9 +150,9 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 		if total, ok := contentRangeUnsatisfiedTotal(resp.Header.Get("Content-Range")); byteOffset > 0 && ok && total == byteOffset {
 			return nil, 0, byteOffset, true, nil
 		}
-		return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url download status %d%s", resp.StatusCode, errBodySuffix(httpx.ErrSnippet(resp)))
+		return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url download status %d%s", resp.StatusCode, httpx.ErrBodySuffix(httpx.ErrSnippet(resp)))
 	default:
-		return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url download status %d%s", resp.StatusCode, errBodySuffix(httpx.ErrSnippet(resp)))
+		return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url download status %d%s", resp.StatusCode, httpx.ErrBodySuffix(httpx.ErrSnippet(resp)))
 	}
 
 	// Read at most downloadMaxBytes+1 through a counting reader: if the count reaches downloadMaxBytes+1

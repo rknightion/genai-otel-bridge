@@ -17,16 +17,6 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
-// errBodySuffix appends ": <snippet>" when the captured upstream error body is non-empty, else "" — so a
-// "status N" error reads "status 4xx: {detail...}" without a dangling ": " when the body was empty. The
-// upstream error body is operational (a vendor error message), not user content. Shared across portkey.
-func errBodySuffix(snippet string) string {
-	if snippet == "" {
-		return ""
-	}
-	return ": " + snippet
-}
-
 // Export job status values (PoC §2 observed state machine: draft → queued → in_progress → success;
 // terminal alternatives failed, stopped). Anything unrecognised is treated as a terminal failure.
 const (
@@ -149,7 +139,7 @@ func (e *statusError) Is(target error) bool {
 }
 
 func (e *statusError) Error() string {
-	return fmt.Sprintf("portkey logs_export: %s %s status %d%s", e.method, e.path, e.code, errBodySuffix(e.snippet))
+	return fmt.Sprintf("portkey logs_export: %s %s status %d%s", e.method, e.path, e.code, httpx.ErrBodySuffix(e.snippet))
 }
 
 // isLostJob reports whether err says the export job id is unknown to the control plane: 404 Not Found or

@@ -208,6 +208,15 @@ func newAnalyticsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps sou
 	if prefix == "" {
 		prefix = "portkey_api"
 	}
+	// A misspelt key would silently remove the filter or the scope check, so name it. It is only a
+	// warning, as on the other loops: an older binary must still start on a newer config.
+	for k := range lpCfg.Settings {
+		switch k {
+		case "api_key_ids", "expected_workspace":
+		default:
+			slog.Warn("portkey analytics: ignoring unknown setting", "key", k)
+		}
+	}
 	graphs := append([]string(nil), lpCfg.Graphs...)
 	sort.Strings(graphs)
 	if len(graphs) == 0 {

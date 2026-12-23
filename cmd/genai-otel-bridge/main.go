@@ -143,11 +143,14 @@ func main() {
 		}
 	}
 
+	// Every error from here on may quote a config value: print it with -validate-config's redaction.
+	fatalRedacted := func(msg string, err error) { fatal(msg, app.RedactConfigError(cfg, err)) }
+
 	// Operational logs → STDOUT (logfmt by default), scraped by the k8s-monitoring collector → Loki;
 	// NOT pushed via OTLP. Set as the process default so every slog call downstream is structured.
 	logHandler, err := logging.NewHandler(cfg.Log.Format, cfg.Log.Level, os.Stdout)
 	if err != nil {
-		fatal("log handler", err)
+		fatalRedacted("log handler", err)
 	}
 	logger := slog.New(logHandler)
 	if *identity != "" {
@@ -160,7 +163,7 @@ func main() {
 	// exists. newSelfProvider keeps its own ValidateConfig call (a second run is harmless).
 	plan, err := app.Prepare(cfg)
 	if err != nil {
-		fatal("config", err)
+		fatalRedacted("config", err)
 	}
 
 	// Config-loaded summary: a one-line "what am I running" signal at startup (Info, so it shows at the
@@ -193,15 +196,15 @@ func main() {
 	// that gate too.
 	selfEP, _, err := selfOTLP(cfg)
 	if err != nil {
-		fatal("selfobs", err)
+		fatalRedacted("selfobs", err)
 	}
 	mp, mpShutdown, err := newSelfProvider(ctx, cfg, *identity)
 	if err != nil {
-		fatal("selfobs", err)
+		fatalRedacted("selfobs", err)
 	}
 	metrics, err := selfobs.NewMetrics(mp)
 	if err != nil {
-		fatal("selfobs metrics", err)
+		fatalRedacted("selfobs metrics", err)
 	}
 
 	// Opt-in self-profiling (default-off). Started before the coordinator so it runs on leader AND
@@ -219,7 +222,7 @@ func main() {
 		Instance:              *identity, // POD_NAME — per-replica
 	})
 	if err != nil {
-		fatal("selfobs profiling", err)
+		fatalRedacted("selfobs profiling", err)
 	}
 
 	// Opt-in self-APM tracing (default-off). Like profiling it observes our OWN pipeline, not the data
@@ -236,7 +239,7 @@ func main() {
 			Version:  version.String(), // [#91] service.version on the self trace resource
 		})
 		if err != nil {
-			fatal("selfobs tracing", err)
+			fatalRedacted("selfobs tracing", err)
 		}
 		otel.SetTracerProvider(tp)
 		tpShutdown = shutdown
@@ -262,13 +265,13 @@ func main() {
 		OnTenantBlocked: metrics.TenantBlocked,
 	})
 	if err != nil {
-		fatal("build", err)
+		fatalRedacted("build", err)
 	}
 	if err := a.Run(ctx, health.Handler(), *healthAddr, health.MarkReady, health.Beat, func(leader bool) {
 		health.SetLeader(leader)
 		metrics.SetLeader(leader)
 	}); err != nil && ctx.Err() == nil {
-		fatal("run", err)
+		fatalRedacted("run", err)
 	}
 	gracefulShutdown(stop, mpShutdown, tpShutdown, profStop)
 	slog.Info("genai-otel-bridge stopped")

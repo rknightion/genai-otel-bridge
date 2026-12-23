@@ -141,7 +141,7 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 	params := url.Values{}
 	params.Set("include_stats", "true")
 	params.Set("stats_start_time", statsStart.UTC().Format(time.RFC3339))
-	sessions, capped, err := listProjects[usageSession](ctx, l.api, projectQuery{
+	sessions, end, err := listProjects[usageSession](ctx, l.api, projectQuery{
 		params: params, filter: l.sessionFilter, pageLimit: l.pageLimit, maxSessions: l.maxSessions,
 		maxBytes: maxResponseBytes,
 		fail:     snapshotListFailure("langsmith usage", l.reporter),
@@ -149,9 +149,11 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 	if err != nil {
 		return model.Batch{}, err
 	}
-	if capped {
+	if end == projectListCapped {
 		slog.Warn("langsmith usage sessions truncated at MaxSessions cap",
 			"source", l.sourceInstance, "max_sessions", l.maxSessions)
+	}
+	if end != projectListExhausted {
 		l.reporter.DataIncomplete(source.IncompleteSessionsTruncated)
 	}
 

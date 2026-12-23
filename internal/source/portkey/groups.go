@@ -161,9 +161,7 @@ func newGroupsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source
 		expectedWorkspace: gs.expectedWS,
 		workspaceSlug:     cfg.Scope.Name,
 		passes:            passes,
-		onCapability:      deps.OnCapability,
-		onDataIncomplete:  deps.OnDataIncomplete,
-		onAuthError:       deps.OnAuthError,
+		reporter:          deps.Reporter("groups", cfg.SourceInstance),
 		now:               func() time.Time { return time.Now().UTC() },
 	}, nil
 }
@@ -189,12 +187,10 @@ type groupsLoop struct {
 	// passes is the set of filtered passes to run each Collect. Empty use-cases ⇒ a single pass with
 	// slug "" and the legacy settings.api_key_ids filter (backward compatible). Each pass stamps its slug.
 	// Key() is NOT folded with the slug — one instance, one watermark (M7 ownership invariant).
-	passes           []resolvedUseCase
-	scopeVerified    bool // caches a passing scope check (Collect is single-flight, no lock)
-	onCapability     func(loop, instance, graph string, state source.CapabilityState)
-	onDataIncomplete func(loop, instance string, reason source.IncompleteReason)
-	onAuthError      func(loop, source string)
-	now              func() time.Time
+	passes        []resolvedUseCase
+	scopeVerified bool // caches a passing scope check (Collect is single-flight, no lock)
+	reporter      source.Reporter
+	now           func() time.Time
 }
 
 func (l *groupsLoop) Cadence() time.Duration { return l.cadence }
@@ -291,7 +287,7 @@ func (l *groupsLoop) Collect(ctx context.Context, since model.Watermark) (model.
 		return model.Batch{Key: l.Key(), Watermark: wm}, nil
 	}
 	if l.expectedWorkspace != "" && !l.scopeVerified {
-		ok, err := verifyScopeForCollect(ctx, l.api, l.expectedWorkspace, l.Key().Loop, l.sourceInstance, now, l.onCapability, l.onAuthError)
+		ok, err := verifyScopeForCollect(ctx, l.api, l.expectedWorkspace, l.Key().Loop, now, l.reporter)
 		if err != nil {
 			return model.Batch{}, err // refuse to emit (mismatch) or retry (transient) — never silently advance
 		}
@@ -318,7 +314,7 @@ func (l *groupsLoop) Collect(ctx context.Context, since model.Watermark) (model.
 				// After a 429 the rest of the poll is skipped (the budget is shared; more calls only deepen
 				// the contention). Each skipped endpoint is still counted, never silent.
 				skipped++
-				l.fireIncomplete(source.IncompleteEndpointUnavailable)
+				l.reporter.DataIncomplete(source.IncompleteEndpointUnavailable)
 				continue
 			}
 			rows, ok, quotaHit, stop := l.collectEndpoint(ctx, ep, from, until, p.apiKeyIDsCSV)
@@ -360,7 +356,7 @@ func (l *groupsLoop) collectEndpoint(ctx context.Context, ep groupsEndpoint, fro
 	// failing dimension is alertable while a sibling endpoint keeps the loop green. quota reports a quota
 	// failure (HTTP 429 or is_quota_exceeded); stop reports an HTTP 429, after which the poll stops calling.
 	fail := func() ([]groupRow, bool, bool, bool) {
-		l.fireIncomplete(source.IncompleteEndpointUnavailable)
+		l.reporter.DataIncomplete(source.IncompleteEndpointUnavailable)
 		return nil, false, quota, stop
 	}
 	seen := map[string]bool{}
@@ -376,9 +372,7 @@ func (l *groupsLoop) collectEndpoint(ctx context.Context, ep groupsEndpoint, fro
 		if ok && dupDropped > 0 {
 			slog.Warn("portkey groups: dropped duplicate-dimension rows in cross-page dedup (possible dim-value collapse to \"\", or an offset-ignoring server)",
 				"endpoint", ep.label, "dropped", dupDropped, "source", l.sourceInstance)
-			if l.onDataIncomplete != nil {
-				l.onDataIncomplete(l.Key().Loop, l.sourceInstance, source.IncompleteDuplicateDimension)
-			}
+			l.reporter.DataIncomplete(source.IncompleteDuplicateDimension)
 		}
 	}()
 	// [review-M1] Hard page cap = ceil(maxGroups/pageSize): the infinite-loop backstop for a server that
@@ -398,18 +392,14 @@ func (l *groupsLoop) collectEndpoint(ctx context.Context, ep groupsEndpoint, fro
 			// proceed
 		case http.StatusNotFound:
 			slog.Warn("portkey groups endpoint unavailable (capability)", "endpoint", ep.label, "source", l.sourceInstance)
-			if l.onCapability != nil {
-				l.onCapability(l.Key().Loop, l.sourceInstance, ep.label, source.CapabilityTransient404)
-			}
+			l.reporter.Capability(ep.label, source.CapabilityTransient404)
 			return nil, false, false, false
 		default:
 			// 401/403/429/5xx: discard this endpoint's batch this poll (no shared watermark to advance).
 			slog.Warn("portkey groups endpoint status", "endpoint", ep.label, "status", code, "source", l.sourceInstance)
 			if source.IsAuthStatus(code) {
-				l.authFailed = true // read by Collect when every endpoint failed [#537]
-				if l.onAuthError != nil {
-					l.onAuthError(l.Key().Loop, l.sourceInstance) // followup §9: credential failure = own signal
-				}
+				l.authFailed = true    // read by Collect when every endpoint failed [#537]
+				l.reporter.AuthError() // followup §9: credential failure = own signal
 			}
 			if code == http.StatusTooManyRequests {
 				quota, stop = true, true
@@ -435,7 +425,7 @@ func (l *groupsLoop) collectEndpoint(ctx context.Context, ep groupsEndpoint, fro
 			rows = append(rows, r)
 			if len(rows) >= l.maxGroups {
 				slog.Warn("portkey groups truncated at max_groups cap", "endpoint", ep.label, "max_groups", l.maxGroups, "source", l.sourceInstance)
-				l.fireIncomplete(source.IncompleteWindowTruncated)
+				l.reporter.DataIncomplete(source.IncompleteWindowTruncated)
 				return rows, true, false, false // bounded coverage — a success, just capped (counted and logged)
 			}
 		}
@@ -444,18 +434,11 @@ func (l *groupsLoop) collectEndpoint(ctx context.Context, ep groupsEndpoint, fro
 		}
 		if page+1 >= maxPages {
 			slog.Warn("portkey groups hit page cap (server may be ignoring current_page)", "endpoint", ep.label, "max_pages", maxPages, "source", l.sourceInstance)
-			l.fireIncomplete(source.IncompleteWindowTruncated)
+			l.reporter.DataIncomplete(source.IncompleteWindowTruncated)
 			break
 		}
 	}
 	return rows, true, false, false
-}
-
-// fireIncomplete reports a data-incomplete reason for this loop (nil-safe).
-func (l *groupsLoop) fireIncomplete(r source.IncompleteReason) {
-	if l.onDataIncomplete != nil {
-		l.onDataIncomplete(l.Key().Loop, l.sourceInstance, r)
-	}
 }
 
 // fetchPage issues a single paginated request for the given groups endpoint path. apiKeyIDs is the

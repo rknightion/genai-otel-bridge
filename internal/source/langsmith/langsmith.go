@@ -110,8 +110,7 @@ func New(sc config.SourceConfig, deps source.Deps) (source.Source, error) {
 		if err != nil {
 			return nil, err
 		}
-		lp.onAuthError = deps.OnAuthError // followup §9: 401/403 → own alertable signal
-		lp.onDataIncomplete = deps.OnDataIncomplete
+		lp.reporter = deps.Reporter("sessions", cfg.SourceInstance)
 		loops = append(loops, lp)
 	}
 	if enR {
@@ -138,8 +137,7 @@ func New(sc config.SourceConfig, deps source.Deps) (source.Source, error) {
 		if err != nil {
 			return nil, err
 		}
-		lp.onAuthError = deps.OnAuthError
-		lp.onDataIncomplete = deps.OnDataIncomplete
+		lp.reporter = deps.Reporter("usage", ucfg.SourceInstance)
 		loops = append(loops, lp)
 	}
 	return &sessionsSource{loops: loops}, nil
@@ -219,8 +217,7 @@ type sessionsLoop struct {
 	sessionFilter          string
 	pageLimit, maxSessions int
 	deriveCfg              deriveConfig
-	onAuthError            func(loop, source string)
-	onDataIncomplete       func(loop, instance string, reason source.IncompleteReason)
+	reporter               source.Reporter
 	now                    func() time.Time
 }
 
@@ -275,7 +272,7 @@ func (l *sessionsLoop) Collect(ctx context.Context, since model.Watermark) (mode
 	sessions, capped, err := listProjects[tracerSession](ctx, l.api, projectQuery{
 		params: params, filter: l.sessionFilter, pageLimit: l.pageLimit, maxSessions: l.maxSessions,
 		maxBytes: maxResponseBytes,
-		fail:     snapshotListFailure("langsmith", "sessions", l.sourceInstance, l.onAuthError),
+		fail:     snapshotListFailure("langsmith", l.reporter),
 	})
 	if err != nil {
 		return model.Batch{}, err
@@ -285,9 +282,7 @@ func (l *sessionsLoop) Collect(ctx context.Context, since model.Watermark) (mode
 		// MaxSessions vs a growing session population is observable (operationally honest).
 		slog.Warn("langsmith sessions truncated at MaxSessions cap",
 			"source", l.sourceInstance, "max_sessions", l.maxSessions)
-		if l.onDataIncomplete != nil {
-			l.onDataIncomplete("sessions", l.sourceInstance, source.IncompleteSessionsTruncated)
-		}
+		l.reporter.DataIncomplete(source.IncompleteSessionsTruncated)
 	}
 
 	samples := derive(sessions, l.deriveCfg, now)

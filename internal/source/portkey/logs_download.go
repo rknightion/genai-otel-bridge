@@ -220,7 +220,7 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 			// never parsed/stringified (they may be content-bearing). Counted so it is alertable, not silent.
 			slog.Warn("portkey logs_export: skipping over-long export line (exceeds max_log_line_bytes)",
 				"source", l.sourceInstance, "line", skip+linesRead, "cap_bytes", lineCap)
-			l.lineOversize()
+			l.reporter.DataIncomplete(source.IncompleteLineOversize)
 			continue
 		}
 		var raw map[string]json.RawMessage
@@ -232,7 +232,7 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 			// otherwise complete the window silently. Counted → rate(line_unparseable)>0 is alertable.
 			slog.Warn("portkey logs_export: skipping unparseable export line",
 				"source", l.sourceInstance, "line", skip+linesRead)
-			l.lineMalformed()
+			l.reporter.DataIncomplete(source.IncompleteLineUnparseable)
 			continue
 		}
 		if l.workspaceFromScope {
@@ -245,7 +245,7 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 		// attr) but did not parse to a UUID, the OTLP trace_id mapping was lost — count it so a systematically
 		// broken upstream format is alertable (the log record itself is unaffected).
 		if f := l.policy.traceIDAttrKey(); f != "" && len(rec.TraceID) == 0 && rec.RecordAttributes[f] != "" {
-			l.traceIDUnparsed()
+			l.reporter.DataIncomplete(source.IncompleteTraceIDUnparsed)
 		}
 		recs = append(recs, rec)
 	}
@@ -266,8 +266,8 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 			eof = true
 		}
 	}
-	if l.onMetadata != nil && linesRead > 0 {
-		l.onMetadata("logs_export", l.sourceInstance, stats)
+	if linesRead > 0 {
+		l.reporter.Metadata(stats)
 	}
 	return recs, linesRead, base + consumed, eof, nil
 }

@@ -262,9 +262,7 @@ func newAnalyticsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps sou
 		// settle covers the chosen late-arrival horizon, the equal margin gives a couple of polls'
 		// slack to actually see (and stop re-counting) the change before it ages out. Detection only —
 		// never re-emits. nil hook ⇒ history still tracks but no signal is raised (cheap, harmless).
-		onBucketRevised: deps.OnBucketRevised,
-		onCapability:    deps.OnCapability,
-		onAuthError:     deps.OnAuthError,
+		reporter: deps.Reporter("analytics", cfg.SourceInstance),
 		// Optional key-scope guardrail (analytics/groups are bound to the key's workspace, not request-
 		// targetable — followup §4). Empty ⇒ no check (backward compatible).
 		expectedWorkspace: strings.TrimSpace(lpCfg.Settings["expected_workspace"]),
@@ -302,9 +300,7 @@ type analyticsLoop struct {
 	// first poll(s) after failover re-learn the trailing band and cannot flag a revision that
 	// happened across the handoff. Accepted blind spot (the metric is a drift indicator, not a
 	// correctness gate).
-	onBucketRevised func(loop, instance string, age time.Duration)
-	onCapability    func(loop, instance, graph string, state source.CapabilityState)
-	onAuthError     func(loop, source string)
+	reporter source.Reporter
 	// expectedWorkspace, if set (settings.expected_workspace), asserts the key's analytics scope is exactly
 	// that workspace before emitting (a too-broad key would emit cross-workspace aggregates). scopeVerified
 	// caches a passing check (Collect is single-flight, no lock). See scope.go.
@@ -346,7 +342,7 @@ func (l *analyticsLoop) Key() model.CheckpointKey {
 func (l *analyticsLoop) Collect(ctx context.Context, since model.Watermark) (model.Batch, error) {
 	now := l.now()
 	if l.expectedWorkspace != "" && !l.scopeVerified {
-		ok, err := verifyScopeForCollect(ctx, l.api, l.expectedWorkspace, l.Key().Loop, l.sourceInstance, now, l.onCapability, l.onAuthError)
+		ok, err := verifyScopeForCollect(ctx, l.api, l.expectedWorkspace, l.Key().Loop, now, l.reporter)
 		if err != nil {
 			return model.Batch{}, err // refuse to emit (mismatch) or retry (transient) — never silently advance
 		}
@@ -416,19 +412,17 @@ func (l *analyticsLoop) collectPass(ctx context.Context, p resolvedUseCase, star
 		}
 		if code == http.StatusNotFound {
 			slog.Warn("portkey graph unavailable (capability)", "graph", g, "source", l.sourceInstance)
-			if l.onCapability != nil {
-				// round3-#4: make the (otherwise silent) per-graph skip observable. Fires per skipped
-				// graph — including when ALL graphs 404 (which ALSO errors loudly below).
-				l.onCapability(l.Key().Loop, l.sourceInstance, g, source.CapabilityTransient404)
-			}
+			// round3-#4: make the (otherwise silent) per-graph skip observable. Fires per skipped
+			// graph — including when ALL graphs 404 (which ALSO errors loudly below).
+			l.reporter.Capability(g, source.CapabilityTransient404)
 			continue // capability detection (F5): derive from the rest
 		}
 		if code != http.StatusOK {
 			// 401/403/429/5xx: surface as a retryable Collect error (no silent empty-data drop,
 			// no false advance). The scheduler counts it and re-pulls next tick (F1/F2). A
 			// persistent 401/403 keeps the loop erroring + window_lag rising (loud), never a crash.
-			if source.IsAuthStatus(code) && l.onAuthError != nil {
-				l.onAuthError(l.Key().Loop, l.sourceInstance) // followup §9: credential failure = own signal
+			if source.IsAuthStatus(code) {
+				l.reporter.AuthError() // followup §9: credential failure = own signal
 			}
 			return nil, source.WrapAuth(code, fmt.Errorf("portkey: %s status %d", g, code))
 		}
@@ -452,13 +446,9 @@ func (l *analyticsLoop) collectPass(ctx context.Context, p resolvedUseCase, star
 	// [settle-exceedance] Detection pass — does NOT affect emit/watermark (DESIGN §3.3/F6).
 	if h := l.histories[p.slug]; h != nil {
 		if settled, derr := derive(resp, l.prefix, fetchStart, until, granularity, l.startSemantics); derr == nil {
-			if l.onBucketRevised != nil {
-				for _, bucketEnd := range h.observe(settled, until) {
-					// age = how late the revision is (now − bucketEnd); always ≥ settle by construction.
-					l.onBucketRevised("analytics", l.sourceInstance, now.Sub(bucketEnd))
-				}
-			} else {
-				h.observe(settled, until) // keep history current even with no hook wired
+			for _, bucketEnd := range h.observe(settled, until) {
+				// age = how late the revision is (now − bucketEnd); always ≥ settle by construction.
+				l.reporter.BucketRevised(now.Sub(bucketEnd))
 			}
 		}
 	}

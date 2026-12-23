@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/httpx"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // resolveSessions returns the project-UUID scope for runs/query. Static settings.session_ids wins; else
@@ -55,8 +56,7 @@ func (l *runsLoop) listSessionIDs(ctx context.Context) ([]string, error) {
 		fail: func(_, status int, snippet string, err error) error {
 			switch {
 			case err == nil:
-				return statusError(status, fmt.Sprintf("langsmith runs: discover sessions status %d%s", status, httpx.ErrBodySuffix(snippet)),
-					"runs", l.sourceInstance, l.onAuthError)
+				return statusError(status, fmt.Sprintf("langsmith runs: discover sessions status %d%s", status, httpx.ErrBodySuffix(snippet)), l.reporter)
 			case status == http.StatusOK:
 				return fmt.Errorf("langsmith runs: decode sessions: %w", err)
 			default:
@@ -70,7 +70,7 @@ func (l *runsLoop) listSessionIDs(ctx context.Context) ([]string, error) {
 	if capped {
 		slog.Warn("langsmith runs: session discovery truncated at max_sessions cap",
 			"max_sessions", l.maxSessions, "source", l.sourceInstance)
-		l.sessionsTruncated() // [adversarial-review M1] counted + alertable, not just logged
+		l.reporter.DataIncomplete(source.IncompleteSessionsTruncated) // [adversarial-review M1] counted + alertable, not just logged
 	}
 	ids := make([]string, len(projects))
 	for i, p := range projects {

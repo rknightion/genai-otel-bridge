@@ -108,8 +108,8 @@ func TestCheckWorkspaceScope(t *testing.T) {
 			srv := wsServer(t, tc.status, tc.workspaces...)
 			defer srv.Close()
 			var auth [][2]string
-			res, detail, err := checkWorkspaceScope(context.Background(), scopeTestClient(srv.URL, "x-portkey-api-key"), tc.expected, "analytics", "pk-test", now,
-				func(loop, s string) { auth = append(auth, [2]string{loop, s}) })
+			deps := source.Deps{OnAuthError: func(loop, s string) { auth = append(auth, [2]string{loop, s}) }}
+			res, detail, err := checkWorkspaceScope(context.Background(), scopeTestClient(srv.URL, "x-portkey-api-key"), tc.expected, now, deps.Reporter("analytics", "pk-test"))
 			if tc.wantErr != (err != nil) {
 				t.Fatalf("err=%v wantErr=%v", err, tc.wantErr)
 			}
@@ -217,7 +217,8 @@ func TestVerifyScopeForCollect(t *testing.T) {
 		srv := wsServer(t, 200, "ws-acme-001")
 		defer srv.Close()
 		var hookFired bool
-		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "analytics", "pk-test", now, func(string, string, string, source.CapabilityState) { hookFired = true }, nil)
+		deps := source.Deps{OnCapability: func(string, string, string, source.CapabilityState) { hookFired = true }}
+		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "analytics", now, deps.Reporter("analytics", "pk-test"))
 		if !ok || err != nil || hookFired {
 			t.Fatalf("match: ok=%v err=%v hook=%v", ok, err, hookFired)
 		}
@@ -227,9 +228,10 @@ func TestVerifyScopeForCollect(t *testing.T) {
 		defer srv.Close()
 		var gotLoop, gotInstance, gotGraph string
 		var gotState source.CapabilityState
-		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "analytics", "pk-test", now, func(l, instance, g string, state source.CapabilityState) {
+		deps := source.Deps{OnCapability: func(l, instance, g string, state source.CapabilityState) {
 			gotLoop, gotInstance, gotGraph, gotState = l, instance, g, state
-		}, nil)
+		}}
+		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "analytics", now, deps.Reporter("analytics", "pk-test"))
 		if ok || err == nil {
 			t.Fatalf("mismatch must refuse: ok=%v err=%v", ok, err)
 		}
@@ -241,7 +243,8 @@ func TestVerifyScopeForCollect(t *testing.T) {
 		srv := wsServer(t, 200)
 		defer srv.Close()
 		var hookFired bool
-		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "groups", "pk-test", now, func(string, string, string, source.CapabilityState) { hookFired = true }, nil)
+		deps := source.Deps{OnCapability: func(string, string, string, source.CapabilityState) { hookFired = true }}
+		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "groups", now, deps.Reporter("groups", "pk-test"))
 		if ok || err != nil || hookFired {
 			t.Fatalf("undeterminable: want (false,nil,no-hook), got ok=%v err=%v hook=%v", ok, err, hookFired)
 		}
@@ -250,7 +253,8 @@ func TestVerifyScopeForCollect(t *testing.T) {
 		srv := wsServer(t, 503)
 		defer srv.Close()
 		var hookFired bool
-		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "groups", "pk-test", now, func(string, string, string, source.CapabilityState) { hookFired = true }, nil)
+		deps := source.Deps{OnCapability: func(string, string, string, source.CapabilityState) { hookFired = true }}
+		ok, err := verifyScopeForCollect(context.Background(), scopeTestClient(srv.URL, "h"), "ws-acme-001", "groups", now, deps.Reporter("groups", "pk-test"))
 		if ok || err == nil || hookFired {
 			t.Fatalf("transient: want (false,err,no-hook), got ok=%v err=%v hook=%v", ok, err, hookFired)
 		}

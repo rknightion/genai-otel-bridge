@@ -178,11 +178,11 @@ func TestRunsCollectWindowPlanning(t *testing.T) {
 			defer srv.Close()
 			lp := newTestRunsLoop(t, srv.URL, now, map[string]string{"window": "1h", "settle": "10m", "max_backfill": tc.backfill})
 			skipped := 0
-			lp.onDataIncomplete = func(_, _ string, reason source.IncompleteReason) {
+			lp.reporter = source.Deps{OnDataIncomplete: func(_, _ string, reason source.IncompleteReason) {
 				if reason == source.IncompleteBackfillSkipped {
 					skipped++
 				}
-			}
+			}}.Reporter("runs", lp.sourceInstance)
 			since := model.Watermark{Time: tc.since}
 			batch, err := lp.Collect(t.Context(), since)
 			if err != nil {
@@ -270,11 +270,11 @@ func TestRunsCollectBackfillFloorCounted(t *testing.T) {
 	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
 	lp := newTestRunsLoop(t, srv.URL, now, map[string]string{"window": "10m", "settle": "1m", "max_backfill": "1h"})
 	var skipped int32
-	lp.onDataIncomplete = func(loop, _ string, reason source.IncompleteReason) {
+	lp.reporter = source.Deps{OnDataIncomplete: func(loop, _ string, reason source.IncompleteReason) {
 		if loop == "runs" && reason == source.IncompleteBackfillSkipped {
 			atomic.AddInt32(&skipped, 1)
 		}
-	}
+	}}.Reporter("runs", lp.sourceInstance)
 	// since.Time = now-3h, older than the now-1h max_backfill floor ⇒ winMin must clamp to the floor.
 	since := model.Watermark{Time: now.Add(-3 * time.Hour)}
 	if _, err := lp.Collect(context.Background(), since); err != nil {
@@ -297,11 +297,11 @@ func TestRunsCollectMaxPagesTruncation(t *testing.T) {
 	now := time.Date(2026, 6, 20, 2, 0, 0, 0, time.UTC)
 	lp := newTestRunsLoop(t, srv.URL, now, map[string]string{"window": "1h", "settle": "10m", "max_pages_per_window": "1"})
 	var skipped int32
-	lp.onDataIncomplete = func(loop, _ string, reason source.IncompleteReason) {
+	lp.reporter = source.Deps{OnDataIncomplete: func(loop, _ string, reason source.IncompleteReason) {
 		if loop == "runs" && reason == source.IncompleteWindowTruncated {
 			atomic.AddInt32(&skipped, 1)
 		}
-	}
+	}}.Reporter("runs", lp.sourceInstance)
 	b, err := lp.Collect(context.Background(), model.Watermark{})
 	if err != nil || len(b.Logs) != 1 {
 		t.Fatalf("truncation: err=%v logs=%d", err, len(b.Logs))

@@ -41,6 +41,8 @@ type tracerSession struct {
 	FeedbackStats map[string]feedbackStat `json:"feedback_stats"`
 }
 
+func (s tracerSession) projectID() string { return s.ID }
+
 // feedbackStat decodes ONLY the numeric aggregate of a feedback key. The `values` map (raw category
 // values — where ids like user_id / request_id / portkey_trace_id live), `type`, `stdev`, `errors`,
 // and `contains_thread_feedback` are DELIBERATELY ABSENT, so the JSON decoder skips them and those

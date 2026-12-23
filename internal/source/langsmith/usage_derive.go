@@ -30,6 +30,8 @@ type usageSession struct {
 	TraceTier string `json:"trace_tier"` // longlived|shortlived; "" ⇒ emitted as retention_tier="unknown"
 }
 
+func (s usageSession) projectID() string { return s.ID }
+
 // label returns the per-session dimension value: id (default, bounded) or name (human, but ephemeral/
 // high-card — same caveat as the sessions loop). Mirrors tracerSession.label.
 func (s usageSession) label(useName bool) string {

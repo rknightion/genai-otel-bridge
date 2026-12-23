@@ -4,9 +4,7 @@ package langsmith
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -44,17 +42,16 @@ type usageConfig struct {
 // optional spans (storage driver, from runs/stats) — each tagged with the retention tier. Aggregate-now
 // snapshot, mirroring the sessions loop. See usage_derive.go for the emitted metrics.
 type usageLoop struct {
-	baseURL, authHdr, authVal string
-	hc                        *httpx.Client
-	prefix, sourceInstance    string
-	cadence, statsWindow      time.Duration
-	sessionFilter             string
-	pageLimit, maxSessions    int
-	emitSpanCounts            bool
-	deriveCfg                 usageDeriveConfig
-	onAuthError               func(loop, source string)
-	onDataIncomplete          func(loop, instance string, reason source.IncompleteReason)
-	now                       func() time.Time
+	api                    api
+	prefix, sourceInstance string
+	cadence, statsWindow   time.Duration
+	sessionFilter          string
+	pageLimit, maxSessions int
+	emitSpanCounts         bool
+	deriveCfg              usageDeriveConfig
+	onAuthError            func(loop, source string)
+	onDataIncomplete       func(loop, instance string, reason source.IncompleteReason)
+	now                    func() time.Time
 }
 
 // newUsageLoop builds the usage loop from the package-local config + a (possibly shared) client,
@@ -93,8 +90,8 @@ func newUsageLoop(cfg usageConfig, hc *httpx.Client) (*usageLoop, error) {
 			"source", cfg.SourceInstance, "max_sessions", cfg.MaxSessions)
 	}
 	return &usageLoop{
-		baseURL: cfg.BaseURL, authHdr: cfg.AuthHeader, authVal: cfg.AuthValue,
-		hc: hc, prefix: cfg.Prefix, sourceInstance: cfg.SourceInstance,
+		api:    api{baseURL: cfg.BaseURL, authHdr: cfg.AuthHeader, authVal: cfg.AuthValue, hc: hc},
+		prefix: cfg.Prefix, sourceInstance: cfg.SourceInstance,
 		cadence: cfg.Cadence, statsWindow: cfg.StatsWindow,
 		sessionFilter: cfg.SessionFilter, pageLimit: cfg.PageLimit, maxSessions: cfg.MaxSessions,
 		emitSpanCounts: cfg.EmitSpanCounts,
@@ -142,41 +139,16 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 	}
 	statsStart := now.Add(-l.statsWindow)
 
-	var sessions []usageSession
-	seen := map[string]bool{}
-	capped := false
-	for offset := 0; ; offset += l.pageLimit {
-		page, code, err := l.fetchPage(ctx, statsStart, offset)
-		if err != nil {
-			return model.Batch{}, fmt.Errorf("langsmith usage: fetch sessions (offset %d): %w", offset, err)
-		}
-		switch code {
-		case http.StatusOK:
-			// proceed
-		case http.StatusTooManyRequests:
-			return model.Batch{}, source.ErrQuotaExceeded // discard, no advance, back off (F3/F34)
-		default:
-			if source.IsAuthStatus(code) && l.onAuthError != nil {
-				l.onAuthError("usage", l.sourceInstance)
-			}
-			return model.Batch{}, source.WrapAuth(code, fmt.Errorf("langsmith usage: sessions status %d", code))
-		}
-		added := 0
-		for _, s := range page {
-			if seen[s.ID] {
-				continue
-			}
-			seen[s.ID] = true
-			sessions = append(sessions, s)
-			added++
-			if len(sessions) >= l.maxSessions {
-				capped = true
-				break
-			}
-		}
-		if capped || len(page) < l.pageLimit || added == 0 {
-			break
-		}
+	params := url.Values{}
+	params.Set("include_stats", "true")
+	params.Set("stats_start_time", statsStart.UTC().Format(time.RFC3339))
+	sessions, capped, err := listProjects[usageSession](ctx, l.api, projectQuery{
+		params: params, filter: l.sessionFilter, pageLimit: l.pageLimit, maxSessions: l.maxSessions,
+		maxBytes: maxResponseBytes,
+		fail:     snapshotListFailure("langsmith usage", "usage", l.sourceInstance, l.onAuthError),
+	})
+	if err != nil {
+		return model.Batch{}, err
 	}
 	if capped {
 		slog.Warn("langsmith usage sessions truncated at MaxSessions cap",
@@ -243,41 +215,6 @@ func (l *usageLoop) Collect(ctx context.Context, since model.Watermark) (model.B
 	wm := since
 	wm.Time = now
 	return model.Batch{Key: l.Key(), Samples: samples, Watermark: wm}, nil
-}
-
-// fetchPage GETs one offset/limit page of /sessions with include_stats, decoding only the usage fields.
-// Shares the sessions/discovery /sessions query shape via setSessionsPageQuery (sort_by=start_time is
-// required — a bare offset 403s on the real Cloudflare-fronted instance, live-probed; #54).
-func (l *usageLoop) fetchPage(ctx context.Context, statsStart time.Time, offset int) ([]usageSession, int, error) {
-	u, err := url.Parse(l.baseURL + "/sessions")
-	if err != nil {
-		return nil, 0, err
-	}
-	q := url.Values{}
-	q.Set("include_stats", "true")
-	q.Set("stats_start_time", statsStart.UTC().Format(time.RFC3339))
-	setSessionsPageQuery(q, l.pageLimit, offset, l.sessionFilter)
-	u.RawQuery = q.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set(l.authHdr, l.authVal)
-	resp, err := l.hc.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
-		return nil, resp.StatusCode, nil
-	}
-	var page []usageSession
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&page); err != nil {
-		return nil, resp.StatusCode, fmt.Errorf("decode: %w", err)
-	}
-	return page, resp.StatusCode, nil
 }
 
 var _ source.Loop = (*usageLoop)(nil)

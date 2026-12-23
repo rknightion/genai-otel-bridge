@@ -1,6 +1,49 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [7.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v6.0.0...v7.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* take the shared exporter names from the Weaver registry ([#803](https://github.com/rknightion/genai-otel-bridge/issues/803))
+
+### Features
+
+* take the shared exporter names from the Weaver registry ([#803](https://github.com/rknightion/genai-otel-bridge/issues/803)) ([1c3f06a](https://github.com/rknightion/genai-otel-bridge/commit/1c3f06a2f98ff58f4be2b4b8f647b3eef0511118))
+
+
+### Bug Fixes
+
+* **deps:** update go modules (non-major) ([#744](https://github.com/rknightion/genai-otel-bridge/issues/744)) ([71d6759](https://github.com/rknightion/genai-otel-bridge/commit/71d6759dc123a67543952c0cf5ff352b4070e310))
+* **deps:** update go modules (non-major) ([#746](https://github.com/rknightion/genai-otel-bridge/issues/746)) ([857ae3e](https://github.com/rknightion/genai-otel-bridge/commit/857ae3ed3e0055b66120047af56607e58ca9193d))
+* **deps:** update go modules (non-major) ([#798](https://github.com/rknightion/genai-otel-bridge/issues/798)) ([9b4ba89](https://github.com/rknightion/genai-otel-bridge/commit/9b4ba892e737146eacfe223abf88ccb7c385eeda))
+* **langsmith:** label a project with no name by its ID in the sessions loop ([#820](https://github.com/rknightion/genai-otel-bridge/issues/820)) ([05ada86](https://github.com/rknightion/genai-otel-bridge/commit/05ada868a83d0cbcd6743d22de5c67ad61040fd7))
+* **portkey:** keep a parked log window with a saved position to one export job ([#823](https://github.com/rknightion/genai-otel-bridge/issues/823)) ([1735edc](https://github.com/rknightion/genai-otel-bridge/commit/1735edc29947c352891b1faed558575e95e31496))
+* **portkey:** make one export job for an oversize first log window ([#817](https://github.com/rknightion/genai-otel-bridge/issues/817)) ([82a4f56](https://github.com/rknightion/genai-otel-bridge/commit/82a4f560bfa0b4ec820e50f5c047f48a7f7a6c19))
+* **schedule:** report a refused checkpoint write when the reload fails ([#815](https://github.com/rknightion/genai-otel-bridge/issues/815)) ([0cc4edc](https://github.com/rknightion/genai-otel-bridge/commit/0cc4edc706554c7d34c322ea8ebd74c9d06c606c))
+
+
+### Refactor
+
+* **langsmith:** use one start-up path, request function and project pager ([#816](https://github.com/rknightion/genai-otel-bridge/issues/816)) ([6970aea](https://github.com/rknightion/genai-otel-bridge/commit/6970aea76d93c112d05538651fbbd3b1664ab823))
+
+
+### Documentation
+
+* give every page a kind and a reader, and check them in CI ([#822](https://github.com/rknightion/genai-otel-bridge/issues/822)) ([c728c48](https://github.com/rknightion/genai-otel-bridge/commit/c728c481635564bc8a6162657aad8156822356c6))
+* optimise README and visuals for GitHub discoverability ([#758](https://github.com/rknightion/genai-otel-bridge/issues/758)) ([7ff57b6](https://github.com/rknightion/genai-otel-bridge/commit/7ff57b6311c3bb7cb508f9c90c3bcb4bcc6b5aa1))
+* refresh documentation for changes since ca1e6edb451a ([#807](https://github.com/rknightion/genai-otel-bridge/issues/807)) ([e05df57](https://github.com/rknightion/genai-otel-bridge/commit/e05df57a88f1a963f9d267f9d8d586e55ad0e0dc))
+* refresh documentation for changes since d67fff66bcd4 ([#764](https://github.com/rknightion/genai-otel-bridge/issues/764)) ([ca1e6ed](https://github.com/rknightion/genai-otel-bridge/commit/ca1e6edb451ab2849970e3ae35367279f7c64b15))
+* refresh documentation for changes since da15d5bd751d ([#825](https://github.com/rknightion/genai-otel-bridge/issues/825)) ([86dcdea](https://github.com/rknightion/genai-otel-bridge/commit/86dcdea3e6bdef81ec641ff840994e18e1e99b36))
+* refresh documentation for changes since e05df57a88f1 ([#821](https://github.com/rknightion/genai-otel-bridge/issues/821)) ([da15d5b](https://github.com/rknightion/genai-otel-bridge/commit/da15d5bd751d81134349f7ec7e1f2674c097982f))
+
+
+### Build & CI
+
+* give the test and race jobs their own Go build caches ([#795](https://github.com/rknightion/genai-otel-bridge/issues/795)) ([d0d5270](https://github.com/rknightion/genai-otel-bridge/commit/d0d527086c912c3b9a5aa6a0160d7bfdf8fc7964))
+* run focused tests on a pushed ref ([#749](https://github.com/rknightion/genai-otel-bridge/issues/749)) ([f4a1545](https://github.com/rknightion/genai-otel-bridge/commit/f4a1545b5957e7b23f90c119af6ff0a337c36288))
+
 ## [6.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v5.0.1...v6.0.0) (2026-12-17)
 
 

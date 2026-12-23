@@ -57,18 +57,31 @@ func fakeLangSmith(t *testing.T, all []json.RawMessage) *httptest.Server {
 	}))
 }
 
-func testConfig(srv *httptest.Server) Config {
-	return Config{
-		BaseURL: srv.URL, AuthHeader: "x-api-key", AuthValue: "k", SourceInstance: "ls-test",
-		Prefix: "langsmith", Cadence: time.Minute, RPS: 1000, Burst: 1000, AllowPrivate: true,
-		StatsWindow: time.Hour, SessionLabelKey: "session", SessionLabelValue: "id",
-		PageLimit: 100, MaxSessions: 1000, EmitFeedback: true,
+func testConfig(srv *httptest.Server) config.SourceConfig {
+	return config.SourceConfig{
+		Type: "langsmith", Enabled: true, BaseURL: srv.URL, SourceInstance: "ls-test",
+		Auth:      config.AuthConfig{Header: "x-api-key", Value: "k"},
+		RateLimit: config.RateLimitConfig{RPS: 1000, Burst: 1000},
+		HTTP:      config.HTTPConfig{AllowPrivate: true},
+		Loops: map[string]config.LoopConfig{"sessions": {
+			Enabled: true, Cadence: config.Duration(time.Minute), MetricPrefix: "langsmith",
+			Settings: map[string]string{
+				"stats_window": "1h", "session_label_value": "id",
+				"page_limit": "100", "max_sessions": "1000", "emit_feedback": "true",
+			},
+		}},
 	}
 }
 
-func mkLoop(t *testing.T, cfg Config, now time.Time) *sessionsLoop {
+func mkLoop(t *testing.T, sc config.SourceConfig, now time.Time) *sessionsLoop {
 	t.Helper()
-	src, err := newSource(cfg, source.Deps{})
+	return mkLoopWithDeps(t, sc, source.Deps{}, now)
+}
+
+// mkLoopWithDeps builds the sessions loop through New, so the wiring of deps is under test too.
+func mkLoopWithDeps(t *testing.T, sc config.SourceConfig, deps source.Deps, now time.Time) *sessionsLoop {
+	t.Helper()
+	src, err := New(sc, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +166,7 @@ func TestCollectPaginates(t *testing.T) {
 	srv := fakeLangSmith(t, loadFixture(t, "sessions_with_stats.json"))
 	defer srv.Close()
 	cfg := testConfig(srv)
-	cfg.PageLimit = 1 // force multi-page walk (one session per page)
+	cfg.Loops["sessions"].Settings["page_limit"] = "1" // force multi-page walk (one session per page)
 	lp := mkLoop(t, cfg, now)
 
 	b, err := lp.Collect(context.Background(), model.Watermark{})
@@ -173,10 +186,11 @@ func TestCollectMaxSessionsCapBounds(t *testing.T) {
 	srv := fakeLangSmith(t, loadFixture(t, "sessions_with_stats.json"))
 	defer srv.Close()
 	cfg := testConfig(srv)
-	cfg.MaxSessions = 1 // cap below the population
-	lp := mkLoop(t, cfg, now)
+	cfg.Loops["sessions"].Settings["max_sessions"] = "1" // cap below the population
 	var events []string
-	lp.onDataIncomplete = func(loop, _ string, r source.IncompleteReason) { events = append(events, loop+":"+string(r)) }
+	lp := mkLoopWithDeps(t, cfg, source.Deps{OnDataIncomplete: func(loop, _ string, r source.IncompleteReason) {
+		events = append(events, loop+":"+string(r))
+	}}, now)
 
 	b, err := lp.Collect(context.Background(), model.Watermark{})
 	if err != nil {
@@ -199,9 +213,10 @@ func TestCollectBelowMaxSessionsFiresNoSignal(t *testing.T) {
 	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
 	srv := fakeLangSmith(t, loadFixture(t, "sessions_with_stats.json"))
 	defer srv.Close()
-	lp := mkLoop(t, testConfig(srv), now)
 	var events []string
-	lp.onDataIncomplete = func(loop, _ string, r source.IncompleteReason) { events = append(events, loop+":"+string(r)) }
+	lp := mkLoopWithDeps(t, testConfig(srv), source.Deps{OnDataIncomplete: func(loop, _ string, r source.IncompleteReason) {
+		events = append(events, loop+":"+string(r))
+	}}, now)
 	if _, err := lp.Collect(context.Background(), model.Watermark{}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +235,7 @@ func TestCollectTerminatesOnOffsetIgnoringServer(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := testConfig(srv)
-	cfg.PageLimit = 1 // would loop forever without the no-progress break
+	cfg.Loops["sessions"].Settings["page_limit"] = "1" // would loop forever without the no-progress break
 	lp := mkLoop(t, cfg, now)
 
 	b, err := lp.Collect(context.Background(), model.Watermark{})
@@ -276,12 +291,7 @@ func TestSessionsAuthErrorFiresHook(t *testing.T) {
 	defer srv.Close()
 	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
 	var auth [][2]string
-	src, err := newSource(testConfig(srv), source.Deps{OnAuthError: func(loop, s string) { auth = append(auth, [2]string{loop, s}) }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	lp := src.Loops()[0].(*sessionsLoop)
-	lp.now = func() time.Time { return now }
+	lp := mkLoopWithDeps(t, testConfig(srv), source.Deps{OnAuthError: func(loop, s string) { auth = append(auth, [2]string{loop, s}) }}, now)
 	if _, err := lp.Collect(context.Background(), model.Watermark{}); err == nil {
 		t.Fatal("a 401 must surface as a retryable error")
 	} else if !errors.Is(err, source.ErrAuth) {
@@ -309,7 +319,7 @@ func TestCollectNeverLeaksContent(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := testConfig(srv)
-	cfg.PageLimit = 100
+	cfg.Loops["sessions"].Settings["page_limit"] = "100"
 	lp := mkLoop(t, cfg, now)
 
 	b, err := lp.Collect(context.Background(), model.Watermark{})
@@ -335,7 +345,7 @@ func TestCollectNeverLeaksContent(t *testing.T) {
 func TestSetLoopClockForTest(t *testing.T) {
 	srv := fakeLangSmith(t, loadFixture(t, "sessions_with_stats.json"))
 	defer srv.Close()
-	src, err := newSource(testConfig(srv), source.Deps{})
+	src, err := New(testConfig(srv), source.Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +436,7 @@ func TestSessionsWireFieldsFromFixture(t *testing.T) {
 	srv := fakeLangSmith(t, loadFixture(t, "sessions_with_stats.json"))
 	defer srv.Close()
 	cfg := testConfig(srv)
-	cfg.SessionLabelValue = "name"
+	cfg.Loops["sessions"].Settings["session_label_value"] = "name"
 	lp := mkLoop(t, cfg, now)
 	b, err := lp.Collect(context.Background(), model.Watermark{})
 	if err != nil {

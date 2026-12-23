@@ -42,11 +42,6 @@ type Config struct {
 	SourceInstance string
 	Prefix         string
 	Cadence        time.Duration
-	RPS            float64
-	Burst          int
-	AllowHosts     []string
-	AllowPrivate   bool
-	UserAgent      string
 
 	// LangSmith-specific settings (defaults are applied below; each loop's settings block can override them).
 	StatsWindow       time.Duration // stats_start_time = now - StatsWindow (rolling aggregate window)
@@ -105,8 +100,6 @@ func New(sc config.SourceConfig, deps source.Deps) (source.Source, error) {
 			BaseURL: sc.BaseURL, AuthHeader: sc.Auth.Header, AuthValue: sc.Auth.Value,
 			SourceInstance: sc.SourceInstance, Prefix: sessCfg.MetricPrefix,
 			Cadence: time.Duration(sessCfg.Cadence),
-			RPS:     sc.RateLimit.RPS, Burst: sc.RateLimit.Burst,
-			AllowHosts: sc.HTTP.AllowHosts, AllowPrivate: sc.HTTP.AllowPrivate, UserAgent: sc.HTTP.UserAgent,
 			// LangSmith-specific defaults derived from defaultSessionsSettings() — single source of truth
 			// shared with ExampleSource(). The decoupled per-loop `settings` map then overlays any
 			// operator-set knobs (a malformed value fails fast).
@@ -169,28 +162,6 @@ func newClient(sc config.SourceConfig, deps source.Deps) *httpx.Client {
 		Limiter:  rate.NewLimiter(rate.Limit(sc.RateLimit.RPS), sc.RateLimit.Burst),
 		Observer: deps.UpstreamObserver,
 	})
-}
-
-// newSource builds a sessions-only source from the package-local Config (the path tests use directly).
-// It builds its OWN client; New shares one client across loops via newClient + newSessionsLoop.
-func newSource(cfg Config, deps source.Deps) (source.Source, error) {
-	ua := cfg.UserAgent
-	if ua == "" {
-		ua = "genai-otel-bridge/0.1"
-	}
-	hc := httpx.New(httpx.Config{
-		UserAgent: ua, Timeout: httpTimeout,
-		AllowHosts: cfg.AllowHosts, AllowPrivate: cfg.AllowPrivate,
-		Limiter:  rate.NewLimiter(rate.Limit(cfg.RPS), cfg.Burst),
-		Observer: deps.UpstreamObserver,
-	})
-	lp, err := newSessionsLoop(cfg, hc)
-	if err != nil {
-		return nil, err
-	}
-	lp.onAuthError = deps.OnAuthError // followup §9: 401/403 → own alertable signal
-	lp.onDataIncomplete = deps.OnDataIncomplete
-	return &sessionsSource{loops: []source.Loop{lp}}, nil
 }
 
 // newSessionsLoop builds the sessions loop from the package-local Config + a (possibly shared) client.

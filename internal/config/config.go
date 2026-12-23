@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1175,19 +1176,19 @@ func (c *Config) validateTenantShape(known map[string]struct{}) []error {
 	if c.HA.Coordinator != "lease" || c.HA.Checkpoint != "configmap" {
 		errs = append(errs, fmt.Errorf("ha.coordinator must be lease and ha.checkpoint must be configmap in the tenant shape, got %q and %q", c.HA.Coordinator, c.HA.Checkpoint))
 	}
-	for _, typ := range sortedKeys(c.Defaults) {
+	for _, typ := range slices.Sorted(maps.Keys(c.Defaults)) {
 		if _, ok := known[typ]; !ok {
 			errs = append(errs, fmt.Errorf("defaults.%s: unknown source type %q", typ, typ))
 		}
 		loops := c.Defaults[typ].Loops
-		for _, name := range sortedKeys(loops) {
+		for _, name := range slices.Sorted(maps.Keys(loops)) {
 			errs = append(errs, validateLoop("defaults."+typ+".loops."+name, loops[name])...)
 		}
 	}
 	// A scope belongs to one tenant: the first tenant (in id order) to name a scope name or id owns it.
 	scopeNameOwner := map[string]string{}
 	scopeIDOwner := map[string]string{}
-	for _, id := range sortedKeys(c.Tenants) {
+	for _, id := range slices.Sorted(maps.Keys(c.Tenants)) {
 		tc := c.Tenants[id]
 		p := "tenants." + id
 		if !tenantNameRe.MatchString(id) {
@@ -1200,7 +1201,7 @@ func (c *Config) validateTenantShape(known map[string]struct{}) []error {
 			errs = append(errs, fmt.Errorf("%s: at least one target is required", p))
 		}
 		errs = append(errs, c.validateOverrides(p, tc)...)
-		for _, dn := range sortedKeys(tc.Destinations) {
+		for _, dn := range slices.Sorted(maps.Keys(tc.Destinations)) {
 			dp := p + ".destinations." + dn + ".otlp"
 			if !tenantNameRe.MatchString(dn) {
 				errs = append(errs, fmt.Errorf("%s: destination name %q must match %s", p, dn, tenantNamePattern))
@@ -1217,7 +1218,7 @@ func (c *Config) validateTenantShape(known map[string]struct{}) []error {
 			}
 			errs = append(errs, bareSecretFileName(dp+".token_file", o.TokenFile)...)
 		}
-		for _, tn := range sortedKeys(tc.Targets) {
+		for _, tn := range slices.Sorted(maps.Keys(tc.Targets)) {
 			tg := tc.Targets[tn]
 			tp := p + ".targets." + tn
 			if !tenantNameRe.MatchString(tn) {
@@ -1304,15 +1305,6 @@ func bareSecretFileName(field, name string) []error {
 	return nil
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // validateEmitEndpoint enforces the [CP-M7] cleartext-credential gate for one OTLP emit endpoint
 // (telemetry or self). https or genuine loopback is always accepted. An http NON-loopback endpoint is
 // rejected unless allow_insecure is set, and even then only token-less (no credential rides cleartext —
@@ -1390,7 +1382,7 @@ func (c *Config) validateOverrides(path string, tc TenantConfig) []error {
 		used[target.Source.Type] = true
 	}
 	var errs []error
-	for _, typ := range sortedKeys(tc.Overrides) {
+	for _, typ := range slices.Sorted(maps.Keys(tc.Overrides)) {
 		base, ok := c.Defaults[typ]
 		p := path + ".overrides." + typ
 		if !ok || !used[typ] {
@@ -1398,7 +1390,7 @@ func (c *Config) validateOverrides(path string, tc TenantConfig) []error {
 			continue
 		}
 		loops := tc.Overrides[typ].Loops
-		for _, name := range sortedKeys(loops) {
+		for _, name := range slices.Sorted(maps.Keys(loops)) {
 			lp, ok := base.Loops[name]
 			field := p + ".loops." + name
 			if !ok {

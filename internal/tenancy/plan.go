@@ -114,14 +114,14 @@ const tenantInstancePrefix = "mt."
 // names (AuthValueFile, TokenFile); Source.Auth.Value and Destination.Token stay empty.
 func resolveTenants(cfg *config.Config) (Plan, error) {
 	var errs []error
-	ids := sortedKeys(cfg.Tenants)
+	ids := slices.Sorted(maps.Keys(cfg.Tenants))
 
 	// Two tenants on one stack, over every declared destination: the first tenant in id order to
 	// declare a stack owns it.
 	stackOwner := map[string]string{}
 	for _, id := range ids {
 		dests := cfg.Tenants[id].Destinations
-		for _, dn := range sortedKeys(dests) {
+		for _, dn := range slices.Sorted(maps.Keys(dests)) {
 			o := dests[dn].OTLP
 			k := StackKey(o.Endpoint, o.InstanceID)
 			if owner, ok := stackOwner[k]; !ok {
@@ -137,7 +137,7 @@ func resolveTenants(cfg *config.Config) (Plan, error) {
 	scopeOwner := map[string]map[string]string{"name": {}, "id": {}}
 	for _, id := range ids {
 		targets := cfg.Tenants[id].Targets
-		for _, tn := range sortedKeys(targets) {
+		for _, tn := range slices.Sorted(maps.Keys(targets)) {
 			sc := targets[tn].Scope
 			for _, f := range []struct{ field, value string }{{"name", sc.Name}, {"id", sc.ID}} {
 				if f.value == "" {
@@ -167,7 +167,7 @@ func resolveTenants(cfg *config.Config) (Plan, error) {
 	for _, id := range ids {
 		tc := cfg.Tenants[id]
 		seen := map[string]string{} // stack and identity -> the first target of this tenant on them
-		for _, tn := range sortedKeys(tc.Targets) {
+		for _, tn := range slices.Sorted(maps.Keys(tc.Targets)) {
 			tg := tc.Targets[tn]
 			tp := "tenants." + id + ".targets." + tn
 			dest, ok := tc.Destinations[tg.Destination]
@@ -241,22 +241,13 @@ func copyLoops(in map[string]config.LoopConfig, overrides map[string]config.Loop
 // sorted by key.
 func identityKey(id map[string]string) string {
 	var b strings.Builder
-	for _, k := range sortedKeys(id) {
+	for _, k := range slices.Sorted(maps.Keys(id)) {
 		b.WriteString(strconv.Quote(k))
 		b.WriteByte('=')
 		b.WriteString(strconv.Quote(id[k]))
 		b.WriteByte(',')
 	}
 	return b.String()
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // PipelineID is a tenant-shape row's pipeline id.
@@ -365,13 +356,8 @@ func displayURL(raw string) string {
 }
 
 func identityCell(id map[string]string) string {
-	keys := make([]string, 0, len(id))
-	for k := range id {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
+	parts := make([]string, 0, len(id))
+	for _, k := range slices.Sorted(maps.Keys(id)) {
 		parts = append(parts, k+"="+id[k])
 	}
 	return strings.Join(parts, ",")

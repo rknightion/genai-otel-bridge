@@ -100,11 +100,7 @@ func validateConfig(raw []byte) (*validatedConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Constructors can quote resolved values, including a credential used
-	// accidentally in another field. Never send that value to the CLI.
-	safeError := func(err error) error {
-		return errors.New(redactConnectionValues(err.Error(), cfg))
-	}
+	safeError := func(err error) error { return RedactConfigError(cfg, err) }
 	if err := cfg.Validate(knownSourceTypes()); err != nil {
 		return nil, safeError(err)
 	}
@@ -118,6 +114,13 @@ func validateConfig(raw []byte) (*validatedConfig, error) {
 		return nil, safeError(err)
 	}
 	return &validatedConfig{cfg, plan, a}, nil
+}
+
+// RedactConfigError removes cfg's connection values from err's text. Config checks and constructors
+// can quote a resolved value, including a credential used accidentally in another field, so both
+// -validate-config and start-up pass their errors through here before printing them.
+func RedactConfigError(cfg *config.Config, err error) error {
+	return errors.New(redactConnectionValues(err.Error(), cfg))
 }
 
 // A reference can be reused in an otherwise printable field, even embedded

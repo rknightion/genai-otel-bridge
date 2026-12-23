@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
@@ -39,10 +37,10 @@ const (
 // into one environment's metrics. Returns (result, detail, err): err != nil is a TRANSIENT probe failure
 // (unreachable / non-200 / decode) — the caller must RETRY, never treat it as a mismatch (no false alarm
 // on a Portkey blip). `detail` is the observed workspace set, for the mismatch log.
-func checkWorkspaceScope(ctx context.Context, hc *httpx.Client, baseURL, authHdr, authVal, expected, loop, sourceInstance string, now time.Time, onAuthError func(loop, source string)) (workspaceScopeResult, string, error) {
+func checkWorkspaceScope(ctx context.Context, api *apiClient, expected, loop, sourceInstance string, now time.Time, onAuthError func(loop, source string)) (workspaceScopeResult, string, error) {
 	// The legacy check sends no workspace_slug: a source with expected_workspace has no scope (New refuses
 	// the two together), so its request is byte-identical to the one it sent before scopes existed.
-	gr, status, err := fetchWorkspaceGroups(ctx, hc, baseURL, authHdr, authVal, "", now)
+	gr, status, err := api.fetchWorkspaceGroups(ctx, "", now)
 	if err != nil {
 		return scopeUndeterminable, "", err
 	}
@@ -88,11 +86,7 @@ func checkWorkspaceScope(ctx context.Context, hc *httpx.Client, baseURL, authHdr
 // every analytics and groups request). A non-200 answer returns its status with the body drained and no
 // error, so each caller reads the status its own way. A 200 whose body does not decode is an error
 // prefixed "workspace scope probe: decode:".
-func fetchWorkspaceGroups(ctx context.Context, hc *httpx.Client, baseURL, authHdr, authVal, slug string, now time.Time) (groupsResponse, int, error) {
-	u, err := url.Parse(baseURL + "/analytics/groups/workspace")
-	if err != nil {
-		return groupsResponse{}, 0, err
-	}
+func (c *apiClient) fetchWorkspaceGroups(ctx context.Context, slug string, now time.Time) (groupsResponse, int, error) {
 	q := url.Values{}
 	q.Set("time_of_generation_min", now.Add(-scopeProbeWindow).UTC().Format(time.RFC3339))
 	q.Set("time_of_generation_max", now.UTC().Format(time.RFC3339))
@@ -101,27 +95,11 @@ func fetchWorkspaceGroups(ctx context.Context, hc *httpx.Client, baseURL, authHd
 	if slug != "" {
 		q.Set("workspace_slug", slug)
 	}
-	u.RawQuery = q.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return groupsResponse{}, 0, err
+	gr, status, err := getAnalytics[groupsResponse](ctx, c, "/analytics/groups/workspace", q)
+	if status == http.StatusOK && err != nil {
+		err = fmt.Errorf("workspace scope probe: %w", err)
 	}
-	req.Header.Set(authHdr, authVal)
-	resp, err := hc.Do(req)
-	if err != nil {
-		return groupsResponse{}, 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
-		return groupsResponse{}, resp.StatusCode, nil
-	}
-	var gr groupsResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&gr); err != nil {
-		return groupsResponse{}, resp.StatusCode, fmt.Errorf("workspace scope probe: decode: %w", err)
-	}
-	return gr, resp.StatusCode, nil
+	return gr, status, err
 }
 
 // scopeMaxLookback is the longest lookback a loop may have when its source has a scope: one day inside
@@ -139,8 +117,8 @@ const scopeMaxLookback = 6 * 24 * time.Hour
 // not a string. Unlike the legacy check it never calls Deps.OnAuthError (the scheduler raises the
 // auth-error signal for a gate's call), and no error or log line carries the API key or a workspace
 // name the response returned.
-func assertWorkspaceScope(ctx context.Context, hc *httpx.Client, baseURL, authHdr, authVal, name, sourceInstance string, now time.Time) (source.ScopeResult, error) {
-	gr, status, err := fetchWorkspaceGroups(ctx, hc, baseURL, authHdr, authVal, name, now)
+func assertWorkspaceScope(ctx context.Context, api *apiClient, name, sourceInstance string, now time.Time) (source.ScopeResult, error) {
+	gr, status, err := api.fetchWorkspaceGroups(ctx, name, now)
 	if err != nil {
 		return 0, fmt.Errorf("portkey: scope assertion: %w", err)
 	}
@@ -190,15 +168,15 @@ func assertWorkspaceScope(ctx context.Context, hc *httpx.Client, baseURL, authHd
 // source.ScopeAsserter and assembly gives it no gate.
 type scopedSource struct {
 	*portkeySource
-	hc                                        *httpx.Client
-	baseURL, authHdr, authVal, name, instance string
-	now                                       func() time.Time
+	api            *apiClient
+	name, instance string
+	now            func() time.Time
 }
 
 // AssertScope reports what the source's API key reads, from the workspace grouping over the last
 // scopeProbeWindow, sent as the loops send theirs (same client, auth and slug). See assertWorkspaceScope.
 func (s *scopedSource) AssertScope(ctx context.Context) (source.ScopeResult, error) {
-	return assertWorkspaceScope(ctx, s.hc, s.baseURL, s.authHdr, s.authVal, s.name, s.instance, s.now())
+	return assertWorkspaceScope(ctx, s.api, s.name, s.instance, s.now())
 }
 
 var _ source.ScopeAsserter = (*scopedSource)(nil)
@@ -212,8 +190,8 @@ var _ source.ScopeAsserter = (*scopedSource)(nil)
 //   - undeterminable (no traffic) ⇒ (false, nil): proceed unverified, re-check next tick (don't block a
 //     legitimately-quiet workspace).
 //   - transient probe failure     ⇒ (false, err) WITHOUT the hook: retryable, not a real mismatch.
-func verifyScopeForCollect(ctx context.Context, hc *httpx.Client, baseURL, authHdr, authVal, expected, loop, sourceInstance string, now time.Time, onCapability func(loop, instance, graph string, state source.CapabilityState), onAuthError func(loop, source string)) (bool, error) {
-	res, detail, err := checkWorkspaceScope(ctx, hc, baseURL, authHdr, authVal, expected, loop, sourceInstance, now, onAuthError)
+func verifyScopeForCollect(ctx context.Context, api *apiClient, expected, loop, sourceInstance string, now time.Time, onCapability func(loop, instance, graph string, state source.CapabilityState), onAuthError func(loop, source string)) (bool, error) {
+	res, detail, err := checkWorkspaceScope(ctx, api, expected, loop, sourceInstance, now, onAuthError)
 	if err != nil {
 		return false, fmt.Errorf("portkey %s: workspace scope probe failed (transient; retrying): %w", loop, err)
 	}

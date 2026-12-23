@@ -311,7 +311,7 @@ func parsePositiveInt(name, v string) (int, error) {
 //
 // uc is the resolved use-case for this fan-out instance. Zero value (uc == resolvedUseCase{}) ⇒ the
 // legacy unlabelled path: no api_key_use_case record attr, no api_key_ids filter, unchanged Key().
-func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.Deps, hc *httpx.Client, uc resolvedUseCase) (*logsExportLoop, error) {
+func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.Deps, api *apiClient, uc resolvedUseCase) (*logsExportLoop, error) {
 	// [final-review MEDIUM] The logs loop is SNAPSHOT-scheduled: it relies on LoopConfig.Window==0 so the
 	// scheduler does not accelerate its ticks or count backfill_unstorable (the real per-export window is
 	// settings.window). A stray non-zero LoopConfig.Window (e.g. copied from an analytics block) would
@@ -349,8 +349,7 @@ func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps so
 	}
 	requested := mergeSortedUnique(ls.requestedData, ls.extraRecordFields, ls.extraIndexedFields, columns)
 	return &logsExportLoop{
-		baseURL: cfg.BaseURL, authHdr: cfg.Auth.Header, authVal: cfg.Auth.Value,
-		hc: hc, dlClient: dl, sourceInstance: cfg.SourceInstance, workspaceID: ls.workspaceID,
+		api: api, dlClient: dl, sourceInstance: cfg.SourceInstance, workspaceID: ls.workspaceID,
 		cadence: cadence, window: ls.window, settle: ls.settle, maxBackfill: ls.maxBackfill,
 		pageSize: ls.pageSize, maxPagesPerWindow: ls.maxPagesPerWindow, chunkMaxRecords: ls.chunkMaxRecords,
 		jobPollTimeout: ls.jobPollTimeout, requestedData: requested, signedURLAllowHosts: ls.signedURLAllowHosts,

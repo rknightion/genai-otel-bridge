@@ -11,9 +11,7 @@ package portkey
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -22,17 +20,12 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/time/rate"
-
 	"github.com/rknightion/genai-otel-bridge/internal/config"
-	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 const granularity = time.Minute // the 1-min regime we pin via the ≤55m window clamp (H5)
-
-const maxResponseBytes = 1 << 20 // [AR-L-body] cap the analytics decode (~55 points; cheap guard)
 
 type portkeySource struct{ loops []source.Loop }
 
@@ -60,7 +53,8 @@ func New(cfg config.SourceConfig, deps source.Deps) (source.Source, error) {
 			return nil, err
 		}
 	}
-	src, hc, err := newLoops(cfg, deps)
+	api := newAPIClient(cfg, deps)
+	src, err := newLoops(cfg, deps, api)
 	if err != nil {
 		return nil, err
 	}
@@ -70,12 +64,8 @@ func New(cfg config.SourceConfig, deps source.Deps) (source.Source, error) {
 	if err := refuseScopedLookback(src); err != nil {
 		return nil, err
 	}
-	if hc == nil { // no loop is enabled; the assertion still needs the client
-		hc = newClient(cfg, deps)
-	}
 	return &scopedSource{
-		portkeySource: src, hc: hc,
-		baseURL: cfg.BaseURL, authHdr: cfg.Auth.Header, authVal: cfg.Auth.Value,
+		portkeySource: src, api: api,
 		name: cfg.Scope.Name, instance: cfg.SourceInstance,
 		now: func() time.Time { return time.Now().UTC() },
 	}, nil
@@ -124,8 +114,8 @@ func refuseScopedLookback(src *portkeySource) error {
 	return nil
 }
 
-// newLoops builds the enabled loops. The client is nil when no loop is enabled.
-func newLoops(cfg config.SourceConfig, deps source.Deps) (*portkeySource, *httpx.Client, error) {
+// newLoops builds the enabled loops with the shared API client.
+func newLoops(cfg config.SourceConfig, deps source.Deps, api *apiClient) (*portkeySource, error) {
 	analyticsCfg, hasA := cfg.Loops["analytics"]
 	groupsConf, hasG := cfg.Loops["groups"]
 	logsConf, hasL := cfg.Loops["logs_export"]
@@ -133,26 +123,25 @@ func newLoops(cfg config.SourceConfig, deps source.Deps) (*portkeySource, *httpx
 	enG := hasG && groupsConf.Enabled
 	enL := hasL && logsConf.Enabled
 	if !enA && !enG && !enL {
-		return &portkeySource{}, nil, nil // nothing enabled
+		return &portkeySource{}, nil // nothing enabled
 	}
 	// Resolve use-cases once; all loops share the same resolved set.
 	ucs, err := resolveUseCases(cfg)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	hc := newClient(cfg, deps)
 	var loops []source.Loop
 	if enA {
-		lp, err := newAnalyticsLoop(cfg, analyticsCfg, deps, hc, ucs)
+		lp, err := newAnalyticsLoop(cfg, analyticsCfg, deps, api, ucs)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		loops = append(loops, lp)
 	}
 	if enG {
-		lp, err := newGroupsLoop(cfg, groupsConf, deps, hc, ucs)
+		lp, err := newGroupsLoop(cfg, groupsConf, deps, api, ucs)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		loops = append(loops, lp)
 	}
@@ -163,7 +152,7 @@ func newLoops(cfg config.SourceConfig, deps source.Deps) (*portkeySource, *httpx
 		bindWorkspace := cfg.Scope.Name != "" && !staticWorkspace
 		if bindWorkspace {
 			if strings.TrimSpace(cfg.Scope.ID) == "" || strings.TrimSpace(cfg.Scope.Name) == "" {
-				return nil, nil, fmt.Errorf("portkey logs_export: a scoped export requires scope.name and scope.id")
+				return nil, fmt.Errorf("portkey logs_export: a scoped export requires scope.name and scope.id")
 			}
 			settings := map[string]string{"workspace_id": cfg.Scope.ID}
 			maps.Copy(settings, logsConf.Settings)
@@ -177,33 +166,19 @@ func newLoops(cfg config.SourceConfig, deps source.Deps) (*portkeySource, *httpx
 			logsPasses = []resolvedUseCase{{}}
 		}
 		for _, uc := range logsPasses {
-			lp, err := newLogsExportLoop(cfg, logsConf, deps, hc, uc)
+			lp, err := newLogsExportLoop(cfg, logsConf, deps, api, uc)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			lp.scope = cfg.Scope
 			lp.workspaceFromScope = bindWorkspace
 			loops = append(loops, lp)
 		}
 	}
-	return &portkeySource{loops: loops}, hc, nil
+	return &portkeySource{loops: loops}, nil
 }
 
-// newClient builds the hardened outbound client shared by all portkey loops (one rate limiter).
-func newClient(cfg config.SourceConfig, deps source.Deps) *httpx.Client {
-	ua := cfg.HTTP.UserAgent
-	if ua == "" {
-		ua = "genai-otel-bridge/0.1"
-	}
-	return httpx.New(httpx.Config{
-		UserAgent: ua, Timeout: 10 * time.Second,
-		AllowHosts: cfg.HTTP.AllowHosts, AllowPrivate: cfg.HTTP.AllowPrivate,
-		Limiter:  rate.NewLimiter(rate.Limit(cfg.RateLimit.RPS), cfg.RateLimit.Burst),
-		Observer: deps.UpstreamObserver, // self-obs upstream-request histogram (nil ⇒ off)
-	})
-}
-
-func newAnalyticsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.Deps, hc *httpx.Client, ucs []resolvedUseCase) (*analyticsLoop, error) {
+func newAnalyticsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.Deps, api *apiClient, ucs []resolvedUseCase) (*analyticsLoop, error) {
 	prefix := lpCfg.MetricPrefix
 	if prefix == "" {
 		prefix = "portkey_api"
@@ -275,8 +250,7 @@ func newAnalyticsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps sou
 		histories[p.slug] = newRevisionHistory(band)
 	}
 	return &analyticsLoop{
-		baseURL: cfg.BaseURL, authHdr: cfg.Auth.Header, authVal: cfg.Auth.Value,
-		hc: hc, prefix: prefix, graphs: graphs, sourceInstance: cfg.SourceInstance,
+		api: api, prefix: prefix, graphs: graphs, sourceInstance: cfg.SourceInstance,
 		window: window, settle: settle,
 		bootstrap: time.Duration(lpCfg.BootstrapLookback), maxBackfill: time.Duration(lpCfg.MaxBackfill),
 		cadence:        time.Duration(lpCfg.Cadence),
@@ -316,8 +290,7 @@ func detectionBand(settle time.Duration) time.Duration {
 }
 
 type analyticsLoop struct {
-	baseURL, authHdr, authVal string
-	hc                        *httpx.Client
+	api                       *apiClient
 	prefix, sourceInstance    string
 	graphs                    []string
 	window, settle, bootstrap time.Duration
@@ -373,7 +346,7 @@ func (l *analyticsLoop) Key() model.CheckpointKey {
 func (l *analyticsLoop) Collect(ctx context.Context, since model.Watermark) (model.Batch, error) {
 	now := l.now()
 	if l.expectedWorkspace != "" && !l.scopeVerified {
-		ok, err := verifyScopeForCollect(ctx, l.hc, l.baseURL, l.authHdr, l.authVal, l.expectedWorkspace, l.Key().Loop, l.sourceInstance, now, l.onCapability, l.onAuthError)
+		ok, err := verifyScopeForCollect(ctx, l.api, l.expectedWorkspace, l.Key().Loop, l.sourceInstance, now, l.onCapability, l.onAuthError)
 		if err != nil {
 			return model.Batch{}, err // refuse to emit (mismatch) or retry (transient) — never silently advance
 		}
@@ -495,35 +468,17 @@ func (l *analyticsLoop) collectPass(ctx context.Context, p resolvedUseCase, star
 }
 
 func (l *analyticsLoop) fetch(ctx context.Context, graph string, start, until time.Time, apiKeyIDs string) (graphResponse, int, error) {
-	url := fmt.Sprintf("%s/analytics/graphs/%s?time_of_generation_min=%s&time_of_generation_max=%s",
-		l.baseURL, graph, start.UTC().Format(time.RFC3339), until.UTC().Format(time.RFC3339))
+	path := fmt.Sprintf("/analytics/graphs/%s?time_of_generation_min=%s&time_of_generation_max=%s",
+		graph, start.UTC().Format(time.RFC3339), until.UTC().Format(time.RFC3339))
 	if apiKeyIDs != "" {
-		url += "&api_key_ids=" + neturl.QueryEscape(apiKeyIDs)
+		path += "&api_key_ids=" + neturl.QueryEscape(apiKeyIDs)
 	}
 	// Appended by hand, after api_key_ids: url.Values.Encode would sort the keys and escape the timestamps'
 	// colons, changing every legacy URL. With no scope the URL is exactly the one sent before scopes.
 	if l.workspaceSlug != "" {
-		url += "&workspace_slug=" + neturl.QueryEscape(l.workspaceSlug)
+		path += "&workspace_slug=" + neturl.QueryEscape(l.workspaceSlug)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return graphResponse{}, 0, err
-	}
-	req.Header.Set(l.authHdr, l.authVal)
-	resp, err := l.hc.Do(req)
-	if err != nil {
-		return graphResponse{}, 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
-		return graphResponse{}, resp.StatusCode, nil
-	}
-	var gr graphResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&gr); err != nil {
-		return graphResponse{}, resp.StatusCode, fmt.Errorf("decode: %w", err)
-	}
-	return gr, resp.StatusCode, nil
+	return getAnalytics[graphResponse](ctx, l.api, path, nil)
 }
 
 var _ source.Loop = (*analyticsLoop)(nil)

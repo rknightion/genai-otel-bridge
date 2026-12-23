@@ -87,26 +87,25 @@ func (c exportCursor) encode() string {
 // change restarts the window from page 0 and may re-emit an already-emitted page — Loki tolerates
 // duplicate operational records, and a completed window (Time advanced) is never re-pulled.
 type logsExportLoop struct {
-	baseURL, authHdr, authVal string
-	hc                        *httpx.Client // control-plane lifecycle calls (shared limiter w/ the other loops)
-	dlClient                  *httpx.Client // signed-URL object download (AllowHosts = signedURLAllowHosts)
-	sourceInstance            string
-	workspaceID               string
-	scope                     config.ScopeConfig
-	workspaceFromScope        bool
-	cadence                   time.Duration
-	window, settle            time.Duration
-	maxBackfill               time.Duration
-	pageSize                  int
-	maxPagesPerWindow         int
-	chunkMaxRecords           int
-	downloadMaxBytes          int64 // 0 ⇒ defaultDownloadMaxBytes; a loop field so the truncation path is testable
-	maxLineBytes              int   // 0 ⇒ maxLogLineBytes; a loop field so the oversize-line skip path is testable without a multi-MiB fixture
-	allowPrivate              bool  // mirrors cfg.HTTP.AllowPrivate: gates the http:// signed-URL carve-out (#139) — https-only unless an in-VPC/self-hosted deployment opted into private/cleartext
-	jobPollTimeout            time.Duration
-	requestedData             []string
-	signedURLAllowHosts       []string
-	policy                    fieldPolicy
+	api                 *apiClient    // lifecycle calls (shared limiter with the other loops)
+	dlClient            *httpx.Client // signed-URL object download (AllowHosts = signedURLAllowHosts)
+	sourceInstance      string
+	workspaceID         string
+	scope               config.ScopeConfig
+	workspaceFromScope  bool
+	cadence             time.Duration
+	window, settle      time.Duration
+	maxBackfill         time.Duration
+	pageSize            int
+	maxPagesPerWindow   int
+	chunkMaxRecords     int
+	downloadMaxBytes    int64 // 0 ⇒ defaultDownloadMaxBytes; a loop field so the truncation path is testable
+	maxLineBytes        int   // 0 ⇒ maxLogLineBytes; a loop field so the oversize-line skip path is testable without a multi-MiB fixture
+	allowPrivate        bool  // mirrors cfg.HTTP.AllowPrivate: gates the http:// signed-URL carve-out (#139) — https-only unless an in-VPC/self-hosted deployment opted into private/cleartext
+	jobPollTimeout      time.Duration
+	requestedData       []string
+	signedURLAllowHosts []string
+	policy              fieldPolicy
 	// useCase is the resolved api_key_use_case slug for this fan-out instance (empty ⇒ legacy/unlabelled).
 	// apiKeyIDs is the comma-separated list of API key UUIDs to scope the export filter (empty ⇒ all keys).
 	useCase   string
@@ -207,7 +206,7 @@ func (l *logsExportLoop) Key() model.CheckpointKey {
 	if l.workspaceFromScope {
 		// Keep the legacy key and self-metric labels stable. Scope and endpoint
 		// changes must never resume the previous target's in-flight export.
-		naming += fmt.Sprintf(",endpoint=%q,workspace=%q,id=%q", l.baseURL, l.scope.Name, l.scope.ID)
+		naming += fmt.Sprintf(",endpoint=%q,workspace=%q,id=%q", l.api.baseURL, l.scope.Name, l.scope.ID)
 	}
 	return model.CheckpointKey{
 		SourceInstance:    l.sourceInstance,

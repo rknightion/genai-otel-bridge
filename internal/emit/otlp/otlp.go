@@ -136,9 +136,10 @@ func emitRecords[T any](ctx context.Context, e *Emitter, url string, records []T
 	// [CP-C11] Split oversized payloads before transmit where possible. Otherwise post and
 	// split only on a 413. A single record always posts and cannot be split further.
 	if len(records) <= 1 || e.cfg.MaxBytes <= 0 || len(gz) <= e.cfg.MaxBytes {
-		err := e.post(ctx, url, gz)
+		rejected, err := e.post(ctx, url, gz)
 		var reject *emit.RejectError
 		if len(records) <= 1 || !errors.As(err, &reject) || reject.Reason != emit.ReasonPayloadTooLarge {
+			emit.RecordChunk(ctx, len(records), rejected, err)
 			return err
 		}
 	}
@@ -167,8 +168,8 @@ func splitResult(first error, second func() error) error {
 	return first
 }
 
-// post runs the retry loop and classifies the terminal outcome.
-func (e *Emitter) post(ctx context.Context, url string, gz []byte) error {
+// post returns the partial rejection count on success or the terminal error after retries.
+func (e *Emitter) post(ctx context.Context, url string, gz []byte) (int64, error) {
 	p := e.cfg.Retry
 	delay := p.InitialDelay
 	deadline := e.now().Add(p.MaxElapsed)
@@ -192,16 +193,15 @@ func (e *Emitter) post(ctx context.Context, url string, gz []byte) error {
 			// same as before); it only restores operational honesty for a form the reject taxonomy can't
 			// see. Decode from the RAW (pre-redaction) bytes so byte offsets are intact; redact only the
 			// extracted message.
-			if e.cfg.OnPartialReject != nil {
-				if n, msg := decodePartialSuccess([]byte(rawBody)); n > 0 {
-					plane := "metrics"
-					if url == e.logsURL {
-						plane = "logs"
-					}
-					e.cfg.OnPartialReject(plane, n, e.redactSecrets(msg))
+			n, msg := decodePartialSuccess([]byte(rawBody))
+			if n > 0 && e.cfg.OnPartialReject != nil {
+				plane := "metrics"
+				if url == e.logsURL {
+					plane = "logs"
 				}
+				e.cfg.OnPartialReject(plane, n, e.redactSecrets(msg))
 			}
-			return nil
+			return n, nil
 		case status >= 400 && status < 500 && status != 429:
 			// [ext-review-12] Any non-429 4xx is a terminal request-level reject — 400/413 (classified
 			// to the sample-reject taxonomy) AND auth/permission/not-found/unprocessable (401/403/404/
@@ -209,15 +209,15 @@ func (e *Emitter) post(ctx context.Context, url string, gz []byte) error {
 			// halts+degrades+backs off — instead of treating it as retryable and re-pulling the SAME
 			// window every tick forever (a persistent bad token would never degrade). 429 = rate limit
 			// (retryable, below); 5xx = transient (retryable).
-			return classify(status, respBody)
+			return 0, classify(status, respBody)
 		case isRetryable(status, err):
 			// fallthrough to backoff
 		default: // 5xx not in the retryable set (e.g. 500/501) — re-pull next cadence, no inline retry
-			return &emit.RetryableError{Status: status, Err: fmt.Errorf("non-retryable-inline status %d", status)}
+			return 0, &emit.RetryableError{Status: status, Err: fmt.Errorf("non-retryable-inline status %d", status)}
 		}
 		now := e.now()
 		if now.After(deadline) {
-			return &emit.RetryableError{Status: lastStatus, Err: fmt.Errorf("retry budget exhausted: %w", lastErr)}
+			return 0, &emit.RetryableError{Status: lastStatus, Err: fmt.Errorf("retry budget exhausted: %w", lastErr)}
 		}
 		sleep := jittered(delay, p.Jitter)
 		// [#122] Honour a 429 Retry-After: retry no sooner than the gateway's advertised throttle window
@@ -232,14 +232,14 @@ func (e *Emitter) post(ctx context.Context, url string, gz []byte) error {
 		// `After` is strict.)
 		if status == 429 && retryAfter > 0 {
 			if remaining := deadline.Sub(now); retryAfter > remaining {
-				return &emit.RetryableError{Status: lastStatus, Err: fmt.Errorf("429 Retry-After %v exceeds remaining retry budget %v", retryAfter, remaining)}
+				return 0, &emit.RetryableError{Status: lastStatus, Err: fmt.Errorf("429 Retry-After %v exceeds remaining retry budget %v", retryAfter, remaining)}
 			}
 			if retryAfter > sleep {
 				sleep = retryAfter
 			}
 		}
 		if err := e.sleep(ctx, sleep); err != nil { // ctx cancelled mid-wait
-			return &emit.RetryableError{Status: lastStatus, Err: err}
+			return 0, &emit.RetryableError{Status: lastStatus, Err: err}
 		}
 		if delay = time.Duration(float64(delay) * p.Multiplier); delay > p.MaxDelay {
 			delay = p.MaxDelay

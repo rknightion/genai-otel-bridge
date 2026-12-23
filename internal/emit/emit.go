@@ -17,6 +17,60 @@ type Emitter interface {
 	Emit(ctx context.Context, b model.Batch) error
 }
 
+// Delivery separates records accepted by the gateway from the decision to advance a
+// bucket or page. A rejection only becomes a skipped gap if that unit advances.
+type Delivery struct {
+	Outcome Outcome
+	Reason  string
+	Emitted int
+	Skipped map[string]int
+}
+
+type deliveryKey struct{}
+
+// Deliver tracks the final chunks of one plane synchronously within Emit. Emitters
+// that don't split report the whole unit through their return value alone.
+func Deliver(ctx context.Context, em Emitter, b model.Batch) Delivery {
+	total := len(b.Samples) + len(b.Logs)
+	var d Delivery
+	split := false
+	record := func(n int, rejected int64, err error) {
+		if n == total {
+			return // unsplit: preserve whole-request accounting
+		}
+		split = true
+		switch outcome, reason := OutcomeOf(err); outcome {
+		case Delivered:
+			d.Emitted += n - int(min(rejected, int64(n)))
+		case AdvancePast:
+			if d.Skipped == nil {
+				d.Skipped = make(map[string]int)
+			}
+			d.Skipped[reason] += n
+		}
+	}
+	d.Outcome, d.Reason = OutcomeOf(em.Emit(context.WithValue(ctx, deliveryKey{}, record), b))
+	if !split {
+		switch d.Outcome {
+		case Delivered:
+			d.Emitted = total
+		case AdvancePast:
+			d.Skipped = map[string]int{d.Reason: total}
+		}
+	} else if d.Outcome != AdvancePast {
+		d.Skipped = nil // a retry or halt leaves this unit pending
+	}
+	return d
+}
+
+// RecordChunk reports one final request during Deliver, excluding attempts retried
+// or split again. A 2xx partial rejection has its own counter, not a skip reason.
+func RecordChunk(ctx context.Context, n int, rejected int64, err error) {
+	if record, ok := ctx.Value(deliveryKey{}).(func(int, int64, error)); ok {
+		record(n, rejected, err)
+	}
+}
+
 type RejectReason int
 
 const (

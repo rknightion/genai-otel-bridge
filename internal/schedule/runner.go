@@ -292,15 +292,8 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 			frontier, advanced = bucketTime, true // [AR-C3] whole bucket guard-dropped → advance past (counted)
 			continue
 		}
-		switch outcome, reason := emit.OutcomeOf(r.em.Emit(leaderCtx, sub)); outcome {
-		case emit.Delivered:
-			frontier, advanced = bucketTime, true
-			r.m.EmittedSamples(r.id, len(sub.Samples))
-		case emit.AdvancePast:
-			r.m.SamplesSkipped(r.id, reason, len(sub.Samples))
-			if r.lim.Allow("skip:" + r.name + ":" + reason) {
-				slog.Warn("samples skipped (advancing past, counted gap)", r.logArgs("loop", r.name, "reason", reason, "count", len(sub.Samples))...)
-			}
+		switch outcome, reason := r.deliver(leaderCtx, sub); outcome {
+		case emit.Delivered, emit.AdvancePast:
 			frontier, advanced = bucketTime, true
 		case emit.Halt: // [CP-C7/C8] degrade without advancing past the rejected bucket
 			r.m.EmitError(r.id, reason)
@@ -352,6 +345,26 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 	}
 }
 
+// deliver accounts for the records in one metric bucket or log page before the
+// caller applies its checkpoint policy to the overall outcome.
+func (r *LoopRunner) deliver(ctx context.Context, b model.Batch) (emit.Outcome, string) {
+	d := emit.Deliver(ctx, r.em, b)
+	emitted, message := r.m.EmittedSamples, "samples skipped (advancing past, counted gap)"
+	if len(b.Logs) > 0 {
+		emitted, message = r.m.EmittedLogs, "log records skipped (advancing past, counted gap)"
+	}
+	if d.Emitted > 0 {
+		emitted(r.id, d.Emitted)
+	}
+	for reason, n := range d.Skipped {
+		r.m.SamplesSkipped(r.id, reason, n)
+		if r.lim.Allow("skip:" + r.name + ":" + reason) {
+			slog.Warn(message, r.logArgs("loop", r.name, "reason", reason, "count", n)...)
+		}
+	}
+	return d.Outcome, d.Reason
+}
+
 // processLogs sanitises + emits a logs chunk (the logs-export loop emits Logs, never Samples). Returns
 // true to PROCEED to the shared commit (a clean emit, an all-dropped chunk, or a known skip-with-gap
 // reject), false to ABORT without advancing (a terminal-halt degrades the loop; a retryable failure
@@ -367,19 +380,11 @@ func (r *LoopRunner) processLogs(leaderCtx context.Context, b model.Batch) bool 
 	if len(kept) == 0 {
 		return true // nothing to emit (all guard-dropped / empty) — still commit the cursor/time
 	}
-	err := r.em.Emit(leaderCtx, model.Batch{Key: b.Key, Logs: kept})
-	switch outcome, reason := emit.OutcomeOf(err); outcome {
-	case emit.Delivered:
-		r.m.EmittedLogs(r.id, len(kept))
+	switch outcome, reason := r.deliver(leaderCtx, model.Batch{Key: b.Key, Logs: kept}); outcome {
+	case emit.Delivered, emit.AdvancePast:
 		// [self-obs] last_success for the logs loops (logs_export, runs) is stamped at the shared commit in
 		// ProcessBatch [#371], only at a non-zero window Time, so they feed scrape_healthy and the
 		// poller-stale/leader-absent alerts. Stamping here as well would land before the commit did.
-		return true
-	case emit.AdvancePast:
-		r.m.SamplesSkipped(r.id, reason, len(kept))
-		if r.lim.Allow("skip:" + r.name + ":" + reason) {
-			slog.Warn("log records skipped (advancing past, counted gap)", r.logArgs("loop", r.name, "reason", reason, "count", len(kept))...)
-		}
 		return true
 	case emit.Halt: // [CP-C7/C8] degrade without advancing the cursor
 		r.m.EmitError(r.id, reason)

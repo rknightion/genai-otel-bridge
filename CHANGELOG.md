@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [7.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v7.0.0...v7.0.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* warn on unknown analytics settings and redact start-up errors ([#831](https://github.com/rknightion/genai-otel-bridge/issues/831)) ([6be81e6](https://github.com/rknightion/genai-otel-bridge/commit/6be81e6f508e51e386caaaa8a2a2a729ebc042d9))
+
 ## [7.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v6.0.0...v7.0.0) (2026-12-23)
 
 

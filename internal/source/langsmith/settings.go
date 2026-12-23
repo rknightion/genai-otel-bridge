@@ -75,6 +75,14 @@ func validateSessionLabelValue(v string) error {
 	return nil
 }
 
+func parsePositivePagingInt(v string) (int, error) {
+	n, err := strconv.Atoi(v)
+	if err == nil && n <= 0 {
+		err = fmt.Errorf("must be > 0")
+	}
+	return n, err
+}
+
 // applyUsageSettings overlays the decoupled per-loop `settings` map onto the usage config. Mirrors
 // applySettings: unknown key ⇒ warn (forward-compatible); malformed known value ⇒ hard error.
 func applyUsageSettings(cfg *usageConfig, s map[string]string) error {
@@ -90,13 +98,9 @@ func applyUsageSettings(cfg *usageConfig, s map[string]string) error {
 				cfg.SessionLabelValue = v
 			}
 		case "page_limit":
-			if cfg.PageLimit, err = strconv.Atoi(v); err == nil && cfg.PageLimit <= 0 {
-				err = fmt.Errorf("must be > 0")
-			}
+			cfg.PageLimit, err = parsePositivePagingInt(v)
 		case "max_sessions":
-			if cfg.MaxSessions, err = strconv.Atoi(v); err == nil && cfg.MaxSessions <= 0 {
-				err = fmt.Errorf("must be > 0")
-			}
+			cfg.MaxSessions, err = parsePositivePagingInt(v)
 		case "emit_span_counts":
 			cfg.EmitSpanCounts, err = strconv.ParseBool(v)
 		default:
@@ -133,13 +137,9 @@ func applySettings(cfg *Config, s map[string]string) error {
 				cfg.SessionLabelValue = v
 			}
 		case "page_limit":
-			if cfg.PageLimit, err = strconv.Atoi(v); err == nil && cfg.PageLimit <= 0 {
-				err = fmt.Errorf("must be > 0")
-			}
+			cfg.PageLimit, err = parsePositivePagingInt(v)
 		case "max_sessions":
-			if cfg.MaxSessions, err = strconv.Atoi(v); err == nil && cfg.MaxSessions <= 0 {
-				err = fmt.Errorf("must be > 0")
-			}
+			cfg.MaxSessions, err = parsePositivePagingInt(v)
 		case "emit_feedback":
 			cfg.EmitFeedback, err = strconv.ParseBool(v)
 		case "feedback_keys":

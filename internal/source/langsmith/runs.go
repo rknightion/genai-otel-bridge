@@ -211,17 +211,9 @@ func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Ba
 	if err != nil {
 		return model.Batch{}, fmt.Errorf("langsmith runs: query: %w", err)
 	}
-	switch status {
-	case http.StatusOK:
-		// proceed
-	case http.StatusTooManyRequests:
-		return model.Batch{}, source.ErrQuotaExceeded // discard, no advance, back off (F34)
-	default:
-		// 401/403/5xx/other: retryable error, no advance — loud (window_lag grows), never a silent advance.
-		if source.IsAuthStatus(status) && l.onAuthError != nil {
-			l.onAuthError("runs", l.sourceInstance) // followup §9: credential failure = own signal
-		}
-		return model.Batch{}, source.WrapAuth(status, fmt.Errorf("langsmith runs: status %d%s", status, errBodySuffix(errBody)))
+	if status != http.StatusOK {
+		return model.Batch{}, statusError(status, fmt.Sprintf("langsmith runs: status %d%s", status, errBodySuffix(errBody)),
+			"runs", l.sourceInstance, l.onAuthError)
 	}
 
 	logs := make([]model.LogRecord, 0, len(runs))

@@ -3,15 +3,11 @@
 package langsmith
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
-
-	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 )
 
 // defaultRunsResponseBytes is the per-page decode cap (DoS backstop). [adversarial-review M3] kept
@@ -50,31 +46,21 @@ func (l *runsLoop) queryRuns(ctx context.Context, sessions []string, winMin, win
 	if l.runType != "" { // optional single run_type filter
 		body["run_type"] = l.runType
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return nil, "", 0, "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.baseURL+"/runs/query", bytes.NewReader(b))
-	if err != nil {
-		return nil, "", 0, "", err
-	}
-	req.Header.Set(l.authHdr, l.authVal)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := l.hc.Do(req)
-	if err != nil {
-		return nil, "", 0, "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		// Capture a bounded prefix of the error body so a non-2xx self-diagnoses (the 422 select outage):
-		// the caller folds it into the Collect error → the loop.tick trace exception + the warn log.
-		return nil, "", resp.StatusCode, httpx.ErrSnippet(resp), nil
-	}
 	var out runsQueryResp
-	if err := json.NewDecoder(io.LimitReader(resp.Body, l.respCap())).Decode(&out); err != nil {
-		return nil, "", resp.StatusCode, "", fmt.Errorf("langsmith runs: decode page (lower page_size if oversize): %w", err)
+	status, snippet, err := l.api().do(ctx, apiRequest{
+		method: http.MethodPost, path: "/runs/query", body: body, maxBytes: l.respCap(),
+	}, &out)
+	if err != nil {
+		if status == http.StatusOK {
+			err = fmt.Errorf("langsmith runs: decode page (lower page_size if oversize): %w", err)
+		}
+		return nil, "", status, "", err
 	}
-	return out.Runs, out.Cursors.Next, resp.StatusCode, "", nil
+	return out.Runs, out.Cursors.Next, status, snippet, nil
+}
+
+func (l *runsLoop) api() api {
+	return api{baseURL: l.baseURL, authHdr: l.authHdr, authVal: l.authVal, hc: l.hc}
 }
 
 // errBodySuffix appends ": <snippet>" when the captured upstream error body is non-empty, else "" —

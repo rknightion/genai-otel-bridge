@@ -3,6 +3,9 @@
 Eval-platform source (`sessions`, `runs`, `usage` loops), sharing one `httpx` client under LangSmith's
 ~10 req/10s tenant-wide budget. Paths are relative to `base_url` (`/api/v1`).
 
+`api.go` is the only place that sends a request (`api.do`), pages `GET /sessions` (`listProjects`) or maps
+a failed status (`statusError`). Each loop passes in its own narrow struct, limits and error wording.
+
 ## Snapshot loops (`sessions`, `usage`)
 
 - **Rolling snapshot, not time-bucketed:** samples stamp `now.Truncate(1m)`. Backend rejects changed

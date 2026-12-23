@@ -323,6 +323,12 @@ still bounds the request rate), `chunk_max_records` (records per download step, 
 per step) and a shorter `cadence`. Shrinking `window` or raising `max_pages_per_window` does not
 raise the ceiling.
 
+On a resumed download, the bridge checks that a partial response starts at the saved byte offset
+and covers the rest of the object when its length is known. If a partial response ends early, or a
+server that ignores the range reaches the end before the saved line count, the download fails and the
+loop retries from its saved position. Check the export object and download service if these errors
+persist; the window cannot advance until the download succeeds.
+
 ---
 
 ## Content governance

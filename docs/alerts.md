@@ -378,11 +378,14 @@ unit `1`, so the gateway exposes it as `genai_otel_bridge_loop_degraded_ratio` (
 
 **Fires when:** `sum by (plane) (increase(genai_otel_bridge_emit_partial_success_rejected_total[10m])) > 0`.
 The OTLP gateway answered 200 but rejected some data points or log records through a `partial_success`
-response. The emit call returned success, so the loop advanced and the 4xx reject handling never saw it;
-this counter is the only signal. The `plane` label says whether metrics or logs were rejected.
+response. The request returned success, so the 4xx reject handling never saw it; this counter is the
+alertable signal. The `plane` label says whether metrics or logs were rejected.
 
 **What to check:** the gateway's limits (series cardinality, label length, sample age) and the pod logs
-for the rejection message the gateway returned. Rejected records are not stored and are not re-sent.
+for the rejection message the gateway returned. Rejected records are not stored. The loop advances past
+them if the rest of the bucket or page is delivered or skipped; a later retryable failure can cause the
+whole unit to be retried.
+See [delivery counts](telemetry.md#delivery-counts).
 
 ---
 

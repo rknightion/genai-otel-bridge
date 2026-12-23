@@ -350,20 +350,13 @@ func (c exportCursor) lifecycleSpanContext() (trace.SpanContext, bool) {
 // max_pages_per_window is a mis-sized window: error loudly (no silent tail-drop) so the operator shrinks
 // `window`. Time is unchanged on the created transition (the window isn't done yet).
 func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, now time.Time) (model.Batch, error) {
-	// [backfill floor] A watermark older than now-maxBackfill is unstorable — its logs would be rejected
-	// by the Loki accept horizon (too-old), so creating an export for it is wasted work. windowBoundsFor
-	// clamps winMin to the floor; we log the skipped span here (loud), mirroring the analytics loop's
-	// max_backfill clamp (F25). The abandoned span is honestly logged; downstream too-old rejects would
-	// otherwise count it.
-	skippedBackfill := false
-	if raw := since.Time; !raw.IsZero() {
-		if floor := l.backfillFloor(now); raw.Before(floor) {
-			skippedBackfill = true
-			slog.Warn("portkey logs_export: watermark older than max_backfill — skipping the unstorable span",
-				"from", raw.UTC().Format(time.RFC3339), "floor", floor.UTC().Format(time.RFC3339), "source", l.sourceInstance)
-		}
+	winMin, winMax, requestedStart, settled := source.PlanLogWindow(since.Time, now, l.backfillFloor(now), l.window, l.settle)
+	// Only a saved frontier represents logs owed by this idle step, not the first-start lookback.
+	skippedBackfill := !since.Time.IsZero() && requestedStart.Before(winMin)
+	if skippedBackfill {
+		slog.Warn("portkey logs_export: watermark older than max_backfill — skipping the unstorable span",
+			"from", requestedStart.UTC().Format(time.RFC3339), "floor", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
 	}
-	winMin, winMax, settled := l.windowBoundsFor(since.Time, now)
 	if !settled {
 		return model.Batch{Key: l.Key(), Watermark: since}, nil // nothing settled yet — empty, no advance
 	}
@@ -414,31 +407,12 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 	return model.Batch{Key: l.Key(), Watermark: l.advanceCursor(since.Time, cur)}, nil
 }
 
-// windowBoundsFor computes the [winMin, winMax] export window for the last-emitted watermark time and now:
-// the bootstrap (zero → one window back), the max_backfill floor clamp, and the settled upper-bound clamp
-// (now-settle). settled=false ⇒ nothing has settled yet (winMax ≤ winMin). Shared by stepIdle and
-// blockStands so the check of a parked first window sees the IDENTICAL window math.
-func (l *logsExportLoop) windowBoundsFor(sinceTime, now time.Time) (winMin, winMax time.Time, settled bool) {
-	winMin = sinceTime
-	if winMin.IsZero() {
-		winMin = now.Add(-l.window)
-	}
-	if floor := l.backfillFloor(now); winMin.Before(floor) {
-		winMin = floor
-	}
-	winMax = winMin.Add(l.window)
-	if cutoff := now.Add(-l.settle); winMax.After(cutoff) {
-		winMax = cutoff
-	}
-	return winMin, winMax, winMax.After(winMin)
-}
-
 // stepBlocked re-surfaces a window-exceeds-max_pages_per_window stall each tick WITHOUT re-creating the
 // export draft (the orphan-spam fix, #141): it re-raises the loud error with no advance, so window_lag
 // grows. Once a setting changes the window (see blockStands) it drops the block and restarts from idle, so
 // the new window is created and sized afresh next tick.
 func (l *logsExportLoop) stepBlocked(since model.Watermark, cur exportCursor, now time.Time) (model.Batch, error) {
-	curMin, curMax, ok := cur.windowBounds()
+	curMin, curMax, ok := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 	if ok && l.blockStands(since.Time, curMin, curMax, now) {
 		return model.Batch{}, fmt.Errorf("portkey logs_export: window [%s..%s] needs %d pages > max_pages_per_window %d — shrink `window` below %s",
 			curMin.Format(time.RFC3339), curMax.Format(time.RFC3339), cur.Pages, l.maxPagesPerWindow, curMax.Sub(curMin))
@@ -446,7 +420,7 @@ func (l *logsExportLoop) stepBlocked(since model.Watermark, cur exportCursor, no
 	if ok && since.Time.IsZero() {
 		// A first window is planned again from the clock, so it can start later than the parked one. Count the
 		// logs in between. With a saved position stepIdle resumes there and counts any clamp itself.
-		if winMin, _, _ := l.windowBoundsFor(since.Time, now); winMin.After(curMin) {
+		if winMin, _, _, _ := source.PlanLogWindow(since.Time, now, l.backfillFloor(now), l.window, l.settle); winMin.After(curMin) {
 			slog.Warn("portkey logs_export: parked first window re-planned from a later start, skipping the span between",
 				"from", curMin.Format(time.RFC3339), "to", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
 			l.backfillSkipped()
@@ -462,7 +436,8 @@ func (l *logsExportLoop) blockStands(sinceTime, curMin, curMax, now time.Time) b
 	if sinceTime.IsZero() {
 		// Both bounds came from the clock and the window ended at now-settle, so go back to the time it was
 		// planned: the bounds then differ only if the settings changed.
-		winMin, winMax, settled := l.windowBoundsFor(sinceTime, curMax.Add(l.settle))
+		plannedAt := curMax.Add(l.settle)
+		winMin, winMax, _, settled := source.PlanLogWindow(sinceTime, plannedAt, l.backfillFloor(plannedAt), l.window, l.settle)
 		return settled && winMin.Equal(curMin) && winMax.Equal(curMax)
 	}
 	// The window may have been cut short by the settle cutoff, so its length is at most the `window` it was
@@ -481,7 +456,7 @@ func (l *logsExportLoop) blockStands(sinceTime, curMin, curMax, now time.Time) b
 // Otherwise start the existing draft and move to `polling`, stamping the abandon deadline.
 func (l *logsExportLoop) stepCreated(ctx context.Context, since model.Watermark, cur exportCursor) (model.Batch, error) {
 	if cur.JobID == "" {
-		winMin, winMax, ok := cur.windowBounds()
+		winMin, winMax, ok := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 		if !ok {
 			return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
 		}
@@ -502,7 +477,7 @@ func (l *logsExportLoop) stepCreated(ctx context.Context, since model.Watermark,
 			return model.Batch{}, err
 		}
 		if cur.TotalRecords == 0 && cur.Pages == 0 {
-			_, end, _ := cur.windowBounds() // validated by scopedResume
+			end, _ := source.ParseCursorTime(cur.WinMax) // validated by scopedResume
 			return model.Batch{Key: l.Key(), Watermark: model.Watermark{Time: end}}, nil
 		}
 	}
@@ -543,7 +518,7 @@ func (l *logsExportLoop) stepPolling(ctx context.Context, since model.Watermark,
 		}
 		// A legacy poll that keeps failing must still be bounded by job_poll_timeout, or a persistent 5xx would
 		// retry for ever with no export_stuck count. Before the deadline the error is returned as before.
-		if deadline, ok := parseCursorTime(cur.PollDeadline); ok && now.After(deadline) {
+		if deadline, ok := source.ParseCursorTime(cur.PollDeadline); ok && now.After(deadline) {
 			return l.abandonStuckJob(ctx, since, cur), nil
 		}
 		return model.Batch{}, err
@@ -560,7 +535,7 @@ func (l *logsExportLoop) stepPolling(ctx context.Context, since model.Watermark,
 		// PollDeadline is the WRITING leader's wall clock; a new leader compares it against its own clock,
 		// so NTP skew can abandon a hair early/late — but the restart is loud + idempotent (re-create is
 		// free), so the blast radius is wasted work, never loss. job_poll_timeout (30m) >> realistic skew.
-		if deadline, ok := parseCursorTime(cur.PollDeadline); ok && now.After(deadline) {
+		if deadline, ok := source.ParseCursorTime(cur.PollDeadline); ok && now.After(deadline) {
 			return l.abandonStuckJob(ctx, since, cur), nil
 		}
 		return model.Batch{Key: l.Key(), Watermark: since}, nil // still running — no advance, cursor unchanged
@@ -579,7 +554,7 @@ func (l *logsExportLoop) stepPolling(ctx context.Context, since model.Watermark,
 //     CREATED next tick, so a failed chunk-emit here never orphans a job), Time unchanged;
 //   - last page done ⇒ advance Watermark.Time = winMax, clear the cursor (back to idle next tick).
 func (l *logsExportLoop) stepDownloading(ctx context.Context, since model.Watermark, cur exportCursor) (model.Batch, error) {
-	_, winMax, ok := cur.windowBounds()
+	_, winMax, ok := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 	if !ok {
 		return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
 	}
@@ -652,24 +627,6 @@ func (l *logsExportLoop) advanceCursor(t time.Time, c exportCursor) model.Waterm
 // — abandoning a dead job so the next tick re-creates rather than re-polling the failed job forever.
 func (l *logsExportLoop) resetIdle(t time.Time) model.Watermark {
 	return model.Watermark{Time: t, Cursor: exportCursor{Phase: phaseIdle}.encode()}
-}
-
-// windowBounds parses the cursor's RFC3339Nano window edges; ok=false on a corrupt cursor (→ resetIdle).
-func (c exportCursor) windowBounds() (winMin, winMax time.Time, ok bool) {
-	winMin, ok1 := parseCursorTime(c.WinMin)
-	winMax, ok2 := parseCursorTime(c.WinMax)
-	return winMin, winMax, ok1 && ok2
-}
-
-func parseCursorTime(s string) (time.Time, bool) {
-	if s == "" {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return t.UTC(), true
 }
 
 var (

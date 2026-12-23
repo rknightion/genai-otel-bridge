@@ -46,23 +46,6 @@ func (c runsCursor) encode() string {
 	return string(b)
 }
 
-func (c runsCursor) windowBounds() (winMin, winMax time.Time, ok bool) {
-	a, ok1 := parseCursorTime(c.WinMin)
-	b, ok2 := parseCursorTime(c.WinMax)
-	return a, b, ok1 && ok2
-}
-
-func parseCursorTime(s string) (time.Time, bool) {
-	if s == "" {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return t.UTC(), true
-}
-
 // runsLoop is the forward-only windowed log pull (the LangSmith analogue of Portkey logs_export, minus
 // the export-job lifecycle: runs/query is a synchronous paginated POST). One cursor page per Collect;
 // window/cursor state rides Watermark.Cursor; Watermark.Time advances only on whole-window completion.
@@ -171,32 +154,21 @@ func (l *runsLoop) backfillSkipped() {
 func (l *runsLoop) Collect(ctx context.Context, since model.Watermark) (model.Batch, error) {
 	now := l.now()
 	cur := decodeRunsCursor(since.Cursor)
-	var winMin, winMax time.Time
+	winMin, winMax, draining := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 	var resume string
 	var page int
-	draining := false
-	if cur.WinMax != "" {
-		if a, b, ok := cur.windowBounds(); ok {
-			winMin, winMax, resume, page, draining = a, b, cur.Next, cur.Page, true
-		}
-		// else: corrupt window edges → fall through to idle (start a fresh window from since.Time)
-	}
-	if !draining {
-		winMin = since.Time
-		if winMin.IsZero() {
-			winMin = now.Add(-l.window) // bootstrap: the most recent one window back
-		}
-		if floor := now.Add(-l.maxBackfill); winMin.Before(floor) {
+	if draining {
+		resume, page = cur.Next, cur.Page
+	} else {
+		var requestedStart time.Time
+		var settled bool
+		winMin, winMax, requestedStart, settled = source.PlanLogWindow(since.Time, now, now.Add(-l.maxBackfill), l.window, l.settle)
+		if requestedStart.Before(winMin) {
 			slog.Warn("langsmith runs: watermark older than max_backfill — skipping the unstorable span",
-				"from", winMin.UTC().Format(time.RFC3339), "floor", floor.UTC().Format(time.RFC3339), "source", l.sourceInstance)
-			winMin = floor
+				"from", requestedStart.UTC().Format(time.RFC3339), "floor", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
 			l.backfillSkipped() // counted + alertable (#53) — not only slog.Warn
 		}
-		winMax = winMin.Add(l.window)
-		if cutoff := now.Add(-l.settle); winMax.After(cutoff) {
-			winMax = cutoff
-		}
-		if !winMax.After(winMin) {
+		if !settled {
 			return model.Batch{Key: l.Key(), Watermark: since}, nil // nothing settled yet — empty, no advance (no query/discovery)
 		}
 	}

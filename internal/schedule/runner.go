@@ -153,12 +153,9 @@ func (r *LoopRunner) BackfillUnstorableMinutes(wm, floor time.Time) int {
 func (r *LoopRunner) Reset() {
 	r.discardQueued()
 	r.mu.Lock()
-	if r.degraded { // [#120] zero the degraded gauge on (re-)election so a new leadership starts clean
-		r.m.LoopDegraded(r.id, r.degradeReason, false)
-		r.degradeReason = ""
-	}
+	r.clearDegradedLocked() // [#120] a new leadership starts clean
 	r.busy, r.hasFront, r.frontier = false, false, model.Watermark{}
-	r.saveFails, r.degraded = 0, false
+	r.saveFails = 0
 	r.firstOK = false                                                      // a new leadership re-announces its first successful commit (liveness signal)
 	r.backfillCountedWm, r.backfillCountedFloor = time.Time{}, time.Time{} // [#94] re-arm span-abandonment counting for the new leadership
 	r.mu.Unlock()
@@ -434,9 +431,7 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 			}
 			r.saveFails++
 			r.m.EmitError(r.id, "checkpoint_save")
-			if r.saveFails >= checkpointFailThreshold && !r.degraded {
-				r.degraded, r.degradeReason = true, "checkpoint-save failures"
-				r.m.LoopDegraded(r.id, r.degradeReason, true) // [#120] this path sets degraded directly, so route the gauge too
+			if r.saveFails >= checkpointFailThreshold && r.setDegradedLocked("checkpoint-save failures") {
 				slog.Error("loop degraded: repeated checkpoint-save failures", r.logArgs("loop", r.name, "fails", r.saveFails)...)
 			} else if r.lim.Allow("save:" + r.name) {
 				slog.Warn("checkpoint save failed", r.logArgs("loop", r.name, "fails", r.saveFails)...)
@@ -460,14 +455,9 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 				slog.Warn("checkpoint forward-write fenced (stale-epoch or concurrent leader); not advancing",
 					r.logArgs("loop", r.name, "attempted", w.Time, "durable", stored.Time, "epoch", epoch, "durable_epoch", stored.Epoch)...)
 				// [#367] A fenced loop is stuck until the epoch situation changes, so back off instead of
-				// re-collecting and re-emitting the same window at full cadence. commit holds r.mu, so set the
-				// state directly (as the checkpoint-save-failures path does). A later successful commit clears
+				// re-collecting and re-emitting the same window at full cadence. A later successful commit clears
 				// it; Reset on re-election clears it too.
-				if !r.degraded {
-					r.degraded, r.degradeReason = true, "checkpoint fenced"
-					r.m.LoopDegraded(r.id, r.degradeReason, true)
-					slog.Error("loop degraded (loud halt, scheduler will back off)", r.logArgs("loop", r.name, "reason", r.degradeReason)...)
-				}
+				r.enterDegradedLocked("checkpoint fenced")
 			}
 			r.frontier, r.hasFront = stored, true
 		} else {
@@ -487,11 +477,7 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 	}
 	span.SetAttributes(semconv.OutcomeKey.String("committed"))
 	r.saveFails = 0
-	if r.degraded { // [#120] zero the gauge on the SAME {loop,reason} series before clearing (no stuck-at-1)
-		r.m.LoopDegraded(r.id, r.degradeReason, false)
-		r.degradeReason = ""
-	}
-	r.degraded = false // a successful save clears a transient (e.g. ConfigMap-outage) degrade
+	r.clearDegradedLocked() // a successful save clears a transient (e.g. ConfigMap-outage) degrade
 	if !r.firstOK {
 		// First durable advance this leadership — a positive "leader is alive and emitting" signal on
 		// stdout (commit already logs under r.mu, so this is consistent). Uniform across samples + logs
@@ -531,11 +517,35 @@ func (r *LoopRunner) Degrade(reason string) { r.enterDegraded(reason) }
 func (r *LoopRunner) enterDegraded(reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.degraded {
-		r.degraded, r.degradeReason = true, reason
-		r.m.LoopDegraded(r.id, reason, true) // [#120] queryable non-flapping state gauge
+	r.enterDegradedLocked(reason)
+}
+
+// enterDegradedLocked degrades the loop and logs the loud halt once per transition. Caller holds r.mu.
+func (r *LoopRunner) enterDegradedLocked(reason string) {
+	if r.setDegradedLocked(reason) {
 		slog.Error("loop degraded (loud halt, scheduler will back off)", r.logArgs("loop", r.name, "reason", reason)...)
 	}
+}
+
+// setDegradedLocked sets the flag, reason and gauge [#120], and reports whether the loop was healthy
+// before. An already degraded loop keeps its first reason. Caller holds r.mu and logs the transition.
+func (r *LoopRunner) setDegradedLocked(reason string) bool {
+	if r.degraded {
+		return false
+	}
+	r.degraded, r.degradeReason = true, reason
+	r.m.LoopDegraded(r.id, reason, true)
+	return true
+}
+
+// clearDegradedLocked undoes setDegradedLocked, zeroing the gauge on the SAME {loop, reason} series so it
+// cannot stick at 1 [#120]. Caller holds r.mu.
+func (r *LoopRunner) clearDegradedLocked() {
+	if !r.degraded {
+		return
+	}
+	r.m.LoopDegraded(r.id, r.degradeReason, false)
+	r.degraded, r.degradeReason = false, ""
 }
 
 // splitByBucket groups samples by timestamp, ascending — one sub-batch per bucket (per-bucket

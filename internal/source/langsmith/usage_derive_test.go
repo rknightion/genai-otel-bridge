@@ -90,3 +90,17 @@ func TestUsageDeriveUseName(t *testing.T) {
 		t.Fatalf("useName: session label=%q want proj-a", got[0].Labels["session"])
 	}
 }
+
+func TestUsageDeriveUnnamedProjectUsesID(t *testing.T) {
+	now := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+	sessions := []usageSession{{ID: "s1", RunCount: new(3), TraceTier: "longlived"}}
+
+	got := usageDerive(sessions, nil, usageDeriveConfig{prefix: "langsmith", sessionLabelKey: "session", useName: true}, now)
+
+	if len(got) != 1 {
+		t.Fatalf("samples=%d want 1", len(got))
+	}
+	if got[0].Labels["session"] != "s1" {
+		t.Fatalf("unnamed project: session label=%q want s1 (id)", got[0].Labels["session"])
+	}
+}

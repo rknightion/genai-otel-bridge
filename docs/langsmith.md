@@ -61,6 +61,7 @@ label governance model — see [Content Governance](./governance.md).
 
 LangSmith session names can be ephemeral (per-experiment hashes). The `session_label_value`
 setting controls whether the `session` label carries the session name or its ID (default: `id`).
+A project with no name is labelled by its ID.
 Use `session_filter` in production to bound the number of sessions in scope and prevent
 unbounded cardinality growth.
 

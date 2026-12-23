@@ -124,16 +124,6 @@ func applyGroupsSettings(g *groupsSettings, s map[string]string) error {
 	return nil
 }
 
-func splitCSV(s string) []string {
-	var out []string
-	for p := range strings.SplitSeq(s, ",") {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // defaultGroupsSettings returns the pre-overlay default knobs for the groups loop (mirrors
 // defaultLogsSettings / defaultRunsSettings so ExampleSource can derive drift-proof defaults).
 func defaultGroupsSettings() groupsSettings {

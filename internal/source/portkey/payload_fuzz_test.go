@@ -42,8 +42,8 @@ func FuzzPortkeyLogsStrip(f *testing.F) {
 			if lr.Timestamp.IsZero() {
 				t.Fatalf("strip returned zero Timestamp")
 			}
-			if lr.RecordAttributes[sourceAttrKey] != sourceAttrValue {
-				t.Fatalf("source attr = %q, want %q", lr.RecordAttributes[sourceAttrKey], sourceAttrValue)
+			if lr.RecordAttributes[source.LogSourceKey] != sourceAttrValue {
+				t.Fatalf("source attr = %q, want %q", lr.RecordAttributes[source.LogSourceKey], sourceAttrValue)
 			}
 			for k := range lr.IndexedAttributes {
 				if !pol.indexed[k] {
@@ -54,7 +54,7 @@ func FuzzPortkeyLogsStrip(f *testing.F) {
 				}
 			}
 			for k := range lr.RecordAttributes {
-				if k == sourceAttrKey {
+				if k == source.LogSourceKey {
 					continue
 				}
 				if !pol.record[k] && !pol.metadataRecord[k] {
@@ -135,7 +135,7 @@ func FuzzPortkeyExportParsers(f *testing.F) {
 			}
 		}
 		_, _ = parseExportTime(json.RawMessage(stream))
-		_, _ = scalarToString(json.RawMessage(stream))
+		_, _ = source.LogScalarString(json.RawMessage(stream))
 
 		br := bufio.NewReaderSize(bytes.NewReader(stream), 32)
 		var totalConsumed int

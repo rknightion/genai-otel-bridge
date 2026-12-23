@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // sessionsDefaults holds the package-canonical defaults for the sessions loop — the single source of
@@ -143,7 +143,7 @@ func applySettings(cfg *Config, s map[string]string) error {
 		case "emit_feedback":
 			cfg.EmitFeedback, err = strconv.ParseBool(v)
 		case "feedback_keys":
-			cfg.FeedbackKeys = splitCSV(v)
+			cfg.FeedbackKeys = source.SplitCSV(v)
 		default:
 			// Unknown key: don't fail (a newer chart/config may carry keys an older binary doesn't know),
 			// but WARN — a silently-ignored key is usually a typo (e.g. max_session vs max_sessions), and
@@ -155,38 +155,6 @@ func applySettings(cfg *Config, s map[string]string) error {
 		}
 	}
 	return nil
-}
-
-// splitCSV trims and drops empties; returns nil for an all-empty input (so the zero value means "all").
-func splitCSV(v string) []string {
-	var out []string
-	for _, p := range strings.Split(v, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// humanDur formats a duration as a compact human string ("24h", "5m", "1h30m") for chart examples —
-// time.Duration.String() emits "24h0m0s", ugly and inconsistent with the chart's "24h"/"10m" style.
-func humanDur(d time.Duration) string {
-	if d == 0 {
-		return "0s"
-	}
-	var b strings.Builder
-	if h := d / time.Hour; h > 0 {
-		fmt.Fprintf(&b, "%dh", h)
-		d -= h * time.Hour
-	}
-	if m := d / time.Minute; m > 0 {
-		fmt.Fprintf(&b, "%dm", m)
-		d -= m * time.Minute
-	}
-	if s := d / time.Second; s > 0 {
-		fmt.Fprintf(&b, "%ds", s)
-	}
-	return b.String()
 }
 
 // ExampleSource returns a documented, buildable example LangSmith source for the Helm chart generator
@@ -214,7 +182,7 @@ func ExampleSource() config.SourceConfig {
 				Cadence:      config.Duration(time.Minute),
 				MetricPrefix: "langsmith",
 				Settings: map[string]string{
-					"stats_window":        humanDur(sd.StatsWindow),
+					"stats_window":        source.HumanDuration(sd.StatsWindow),
 					"use_approx_stats":    fmt.Sprintf("%v", sd.UseApproxStats),
 					"session_filter":      `eq(name, "my-project")`,
 					"session_label_value": sd.SessionLabelValue,
@@ -235,10 +203,10 @@ func ExampleSource() config.SourceConfig {
 					"session_ids":          "<project-uuid-1>,<project-uuid-2>",
 					"session_filter":       `eq(name, "my-project")`,
 					"max_sessions":         fmt.Sprintf("%d", d.maxSessions),
-					"window":               humanDur(d.window),
-					"settle":               humanDur(d.settle),
-					"max_backfill":         humanDur(d.maxBackfill),
-					"session_refresh":      humanDur(d.sessionRefresh),
+					"window":               source.HumanDuration(d.window),
+					"settle":               source.HumanDuration(d.settle),
+					"max_backfill":         source.HumanDuration(d.maxBackfill),
+					"session_refresh":      source.HumanDuration(d.sessionRefresh),
 					"page_size":            fmt.Sprintf("%d", d.pageSize),
 					"max_pages_per_window": fmt.Sprintf("%d", d.maxPagesPerWindow),
 					"max_response_bytes":   fmt.Sprintf("%d", d.maxResponseBytes),
@@ -261,7 +229,7 @@ func ExampleSource() config.SourceConfig {
 				Cadence:      config.Duration(ud.StatsWindow),
 				MetricPrefix: "langsmith",
 				Settings: map[string]string{
-					"stats_window":        humanDur(ud.StatsWindow),
+					"stats_window":        source.HumanDuration(ud.StatsWindow),
 					"session_filter":      `eq(name, "my-project")`,
 					"session_label_value": ud.SessionLabelValue,
 					"page_limit":          fmt.Sprintf("%d", ud.PageLimit),

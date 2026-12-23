@@ -19,11 +19,12 @@ func FuzzLangSmithRunsStrip(f *testing.F) {
 	f.Add([]byte(`not json`))
 
 	fallback := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
-	policies := []runsFieldPolicy{
-		defaultRunsFieldPolicy(),
-		defaultRunsFieldPolicy().withExtraRecordFields([]string{"tags"}),
-		defaultRunsFieldPolicy().withExtraIndexedFields([]string{"trace_tier"}),
-	}
+	defaults := defaultRunsFieldPolicy()
+	withRecord := defaults
+	withRecord.record = source.WithExtraLogFields(withRecord.record, "tags")
+	withIndexed := defaults
+	withIndexed.indexed = source.WithExtraLogFields(withIndexed.indexed, "trace_tier")
+	policies := []runsFieldPolicy{defaults, withRecord, withIndexed}
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var raw map[string]json.RawMessage
@@ -41,8 +42,8 @@ func FuzzLangSmithRunsStrip(f *testing.F) {
 			if lr.Severity != "INFO" && lr.Severity != "ERROR" {
 				t.Fatalf("unexpected Severity %q", lr.Severity)
 			}
-			if lr.RecordAttributes[sourceAttrKey] != sourceAttrValue {
-				t.Fatalf("source attr = %q, want %q", lr.RecordAttributes[sourceAttrKey], sourceAttrValue)
+			if lr.RecordAttributes[source.LogSourceKey] != sourceAttrValue {
+				t.Fatalf("source attr = %q, want %q", lr.RecordAttributes[source.LogSourceKey], sourceAttrValue)
 			}
 			for k := range lr.IndexedAttributes {
 				if !pol.indexed[k] {
@@ -53,7 +54,7 @@ func FuzzLangSmithRunsStrip(f *testing.F) {
 				}
 			}
 			for k := range lr.RecordAttributes {
-				if k == sourceAttrKey {
+				if k == source.LogSourceKey {
 					continue
 				}
 				if !pol.record[k] {

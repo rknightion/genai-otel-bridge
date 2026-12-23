@@ -8,30 +8,8 @@ import (
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
-
-// humanDur formats a duration as a compact human string ("24h", "5m", "1h30m") for chart examples.
-// time.Duration.String() emits "24h0m0s" — ugly and inconsistent with the chart's "24h"/"10m" style.
-// Copied verbatim from internal/source/langsmith/settings.go (each vendor package owns its copy,
-// same as splitCSV).
-func humanDur(d time.Duration) string {
-	if d == 0 {
-		return "0s"
-	}
-	var b strings.Builder
-	if h := d / time.Hour; h > 0 {
-		fmt.Fprintf(&b, "%dh", h)
-		d -= h * time.Hour
-	}
-	if m := d / time.Minute; m > 0 {
-		fmt.Fprintf(&b, "%dm", m)
-		d -= m * time.Minute
-	}
-	if s := d / time.Second; s > 0 {
-		fmt.Fprintf(&b, "%ds", s)
-	}
-	return b.String()
-}
 
 // ExampleSource returns a documented, buildable example Portkey source for the Helm chart generator
 // to render. It lives here (not in internal/config) so the vendor-specific loop keys and settings
@@ -59,8 +37,8 @@ func ExampleSource() config.SourceConfig {
 				Enabled: true,
 				Cadence: config.Duration(time.Minute),
 				Settings: map[string]string{
-					"window_span":        humanDur(g.windowSpan),
-					"settle":             humanDur(g.settle),
+					"window_span":        source.HumanDuration(g.windowSpan),
+					"settle":             source.HumanDuration(g.settle),
 					"page_size":          fmt.Sprintf("%d", g.pageSize),
 					"max_groups":         fmt.Sprintf("%d", g.maxGroups),
 					"metadata_keys":      "",
@@ -78,13 +56,13 @@ func ExampleSource() config.SourceConfig {
 				Cadence: config.Duration(time.Minute),
 				Settings: map[string]string{
 					"window":                   "1h",
-					"settle":                   humanDur(l.settle),
-					"max_backfill":             humanDur(l.maxBackfill),
+					"settle":                   source.HumanDuration(l.settle),
+					"max_backfill":             source.HumanDuration(l.maxBackfill),
 					"page_size":                fmt.Sprintf("%d", l.pageSize),
 					"max_pages_per_window":     fmt.Sprintf("%d", l.maxPagesPerWindow),
 					"chunk_max_records":        fmt.Sprintf("%d", l.chunkMaxRecords),
-					"job_poll_timeout":         humanDur(l.jobPollTimeout),
-					"download_timeout":         humanDur(l.downloadTimeout),
+					"job_poll_timeout":         source.HumanDuration(l.jobPollTimeout),
+					"download_timeout":         source.HumanDuration(l.downloadTimeout),
 					"requested_data":           strings.Join(defaultRequestedData(), ","),
 					"extra_record_fields":      "cache_status",
 					"extra_indexed_fields":     "",

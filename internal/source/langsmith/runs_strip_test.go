@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 func TestParseRunTime(t *testing.T) {
@@ -52,10 +54,15 @@ func TestSeverityFor(t *testing.T) {
 // TestRunsSelectFieldsAreValidServerEnum guards against a select projection field the server rejects:
 // any such field 422s the entire runs/query (regression guard for the execution_order outage, 2026-06-21).
 func TestRunsSelectFieldsAreValidServerEnum(t *testing.T) {
+	defaults := defaultRunsFieldPolicy()
+	withRecord := defaults
+	withRecord.record = source.WithExtraLogFields(withRecord.record, "tags", "child_run_ids", "app_path")
+	withIndexed := defaults
+	withIndexed.indexed = source.WithExtraLogFields(withIndexed.indexed, "app_path")
 	policies := map[string]runsFieldPolicy{
-		"default":            defaultRunsFieldPolicy(),
-		"with_extra_record":  defaultRunsFieldPolicy().withExtraRecordFields([]string{"tags", "child_run_ids", "app_path"}),
-		"with_extra_indexed": defaultRunsFieldPolicy().withExtraIndexedFields([]string{"app_path"}),
+		"default":            defaults,
+		"with_extra_record":  withRecord,
+		"with_extra_indexed": withIndexed,
 	}
 	for name, p := range policies {
 		for _, f := range p.selectKeys() {
@@ -82,7 +89,8 @@ func fmtAttrs(m map[string]string) string {
 // IndexedAttributes (not RecordAttributes) by the strip — the indexed-tier promotion. app_path is not in
 // the default sets, so absent the opt-in it would be dropped; with it, it lands indexed.
 func TestRunsWithExtraIndexedFields(t *testing.T) {
-	p := defaultRunsFieldPolicy().withExtraIndexedFields([]string{"app_path"})
+	p := defaultRunsFieldPolicy()
+	p.indexed = source.WithExtraLogFields(p.indexed, "app_path")
 	raw := map[string]json.RawMessage{
 		"run_type":   json.RawMessage(`"llm"`),
 		"app_path":   json.RawMessage(`"/team/app"`),
@@ -193,8 +201,8 @@ func TestRunsStripCostVariants(t *testing.T) {
 // array, or a bare object is DROPPED — nested content is never flattened into an attribute.
 func TestRunsStripArrayToCSV(t *testing.T) {
 	p := runsFieldPolicy{
-		indexed: set("run_type"),
-		record:  set("tags", "child_run_ids", "scores", "flags", "mixed", "empty", "nested", "withnull"),
+		indexed: source.LogFieldSet("run_type"),
+		record:  source.LogFieldSet("tags", "child_run_ids", "scores", "flags", "mixed", "empty", "nested", "withnull"),
 	}
 	raw := map[string]json.RawMessage{
 		"run_type":      json.RawMessage(`"llm"`),

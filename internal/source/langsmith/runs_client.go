@@ -63,15 +63,6 @@ func (l *runsLoop) api() api {
 	return api{baseURL: l.baseURL, authHdr: l.authHdr, authVal: l.authVal, hc: l.hc}
 }
 
-// errBodySuffix appends ": <snippet>" when the captured upstream error body is non-empty, else "" —
-// so a "status N" error reads "status 422: {detail...}" without a dangling ": " when the body was empty.
-func errBodySuffix(snippet string) string {
-	if snippet == "" {
-		return ""
-	}
-	return ": " + snippet
-}
-
 // respCap is the per-response decode cap (settings.max_response_bytes, or the generous default).
 func (l *runsLoop) respCap() int64 {
 	if l.maxResponseBytes > 0 {

@@ -143,7 +143,7 @@ cycle, the loop errors loudly and does not advance its watermark.
 2. For `workspace_scope` permission denial, compare the credential's workspace scope with the configured expectation.
 3. For export failure or a stuck export, inspect the export-job status plus retry/backoff behaviour.
 4. For `window_truncated` (LangSmith `runs` only), increase `settings.max_pages_per_window` or reduce `settings.window`.
-5. For `window_oversize` (Portkey `logs_export`), the window is parked until a setting changes it: shrink `logs_export.window` in v2 or `settings.window` in unversioned configuration to less than the length given in the error. The parked logs keep ageing, and on recovery any older than `max_backfill` are skipped and counted as `backfill_skipped`.
+5. For `window_oversize` (Portkey `logs_export`), follow the [parked window runbook](alerts.md#genaiotelbridgeexportpipelinedataincomplete).
 
 ---
 
@@ -193,10 +193,8 @@ windows per cycle.
 
 The Portkey `logs_export` loop never emits `window_truncated`. When a window needs more pages than
 `max_pages_per_window` it parks the window (`reason="window_oversize"`, alerting through
-`GenaiOtelBridgeExportPipelineDataIncomplete`) and stops advancing until a setting changes the window. The
-parked logs keep ageing, and on recovery any older than `max_backfill` are skipped and counted as
-`backfill_skipped`. **Fix:** shrink `logs_export.window` in Portkey v2 or `settings.window` in unversioned
-configuration to less than the length given in the error.
+`GenaiOtelBridgeExportPipelineDataIncomplete`) and stops advancing. **Fix:** follow the
+[parked window runbook](alerts.md#genaiotelbridgeexportpipelinedataincomplete).
 
 ---
 

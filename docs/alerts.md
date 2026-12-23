@@ -208,7 +208,11 @@ produce the target's data. `window_oversize` means a Portkey `logs_export` windo
 than `logs_export.max_pages_per_window` in Portkey v2 or `settings.max_pages_per_window` in
 unversioned configuration: the loop fires the counter once, parks the window and stops
 advancing until a setting changes the window. The parked logs keep ageing. On recovery, logs older than
-`max_backfill` are skipped and counted as `backfill_skipped`.
+`max_backfill` are skipped and reported as `backfill_skipped`. If the first window is parked, there is
+no saved position: recovery plans a new window from the current time and also reports the span before
+its new start as `backfill_skipped`, even if that span is within `max_backfill`.
+With a saved position, raising `max_backfill` can also clear a block if it brings an earlier start
+within reach. The new window can still exceed the page limit.
 
 **Query:** see the [bundled incomplete-export rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml).
 It groups by tenant, pipeline, source, loop and reason. A metadata field omitted by
@@ -220,9 +224,10 @@ policy or a byte limit does not fire this alert. Use the
 
 For `reason=window_oversize`, shrink `logs_export.window` in Portkey v2 or `settings.window`
 on the unversioned `logs_export` loop to less than the length given in the error. Raising
-`max_pages_per_window` is not the remedy here. Act before the parked logs pass `max_backfill`, because
-older logs are skipped on recovery and counted as `backfill_skipped`. The counter fires once per park, so use
-`GenaiOtelBridgePollerStale` for the lasting signal that the loop is not advancing.
+`max_pages_per_window` is not the remedy here. If the reported length is no greater than `settle`, also
+reduce `settle` to less than the new `window`, or validation rejects the configuration. A shorter settle
+delay can miss late-arriving logs. The counter fires once per park, so use `GenaiOtelBridgePollerStale`
+for the lasting signal that the loop is not advancing.
 
 ---
 

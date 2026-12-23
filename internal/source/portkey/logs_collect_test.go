@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type fakeExport struct {
 	downloadStatusCode int    // when non-zero, GET /logs/exports/<id>/download returns this HTTP status
 	signedURLHost      string
 	pageBody           func(page int) string // JSONL body for a page
+	serveObject        http.HandlerFunc      // optional override for the object response
 	createBodies       []map[string]json.RawMessage
 	downloadHits       int // count of S3 object GETs (re-download observability)
 }
@@ -121,6 +123,10 @@ func (f *fakeExport) handle(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/s3/"):
 		f.downloadHits++
+		if f.serveObject != nil {
+			f.serveObject(w, r)
+			return
+		}
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/s3/"), ".jsonl")
 		j := f.jobs[id]
 		page := 0
@@ -738,6 +744,78 @@ func TestLogsCollectTruncatedDownloadErrors(t *testing.T) {
 	}
 	if lastErr == nil || !strings.Contains(lastErr.Error(), "truncated") {
 		t.Fatalf("a truncated download must error loudly, got %v", lastErr)
+	}
+}
+
+func TestLogsCollectRejectsShortResume(t *testing.T) {
+	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+	first := exportLine(0, "m")
+	prefix := first + exportLine(1, "m")
+	tailHead := exportLine(2, "m")
+	full := prefix + tailHead + exportLine(3, "m")
+	for _, tc := range []struct {
+		name               string
+		partial, shortBody bool
+	}{
+		{name: "short_200"},
+		{name: "incomplete_206", partial: true},
+		{name: "short_206_body", partial: true, shortBody: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeExport(t, 4, nil)
+			f.serveObject = func(w http.ResponseWriter, r *http.Request) {
+				if f.downloadHits > 1 && r.Header.Get("Range") != fmt.Sprintf("bytes=%d-", len(prefix)) {
+					t.Errorf("resume requested Range %q, want bytes=%d-", r.Header.Get("Range"), len(prefix))
+				}
+				if f.downloadHits != 2 {
+					http.ServeContent(w, r, "", time.Time{}, strings.NewReader(full))
+					return
+				}
+				if !tc.partial {
+					_, _ = w.Write([]byte(first)) // Range ignored; fewer lines than already committed.
+					return
+				}
+				end := len(prefix) + len(tailHead) - 1
+				if tc.shortBody {
+					end = len(full) - 1 // Range claims the full tail but the body ends cleanly early.
+				}
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", len(prefix), end, len(full)))
+				w.WriteHeader(http.StatusPartialContent)
+				w.(http.Flusher).Flush() // Use chunked transfer so net/http cannot infer a body length.
+				_, _ = w.Write([]byte(tailHead))
+			}
+			l := mkLogsLoop(t, logsCfg(f.srv, map[string]string{
+				"window": "1h", "settle": "10m", "page_size": "4", "chunk_max_records": "2",
+			}), now)
+			start := now.Add(-time.Hour)
+			saved := model.Watermark{Time: start}
+			var delivered []model.LogRecord
+			for range 4 { // create, start, poll, then commit the first chunk
+				b, err := l.Collect(t.Context(), saved)
+				if err != nil {
+					t.Fatal(err)
+				}
+				saved = b.Watermark
+				delivered = append(delivered, b.Logs...)
+			}
+			if got := idsOf(delivered); !slices.Equal(got, []string{"r0", "r1"}) || !saved.Time.Equal(start) || saved.Cursor == "" {
+				t.Fatalf("want committed prefix r0,r1 with unchanged window, got ids %v and watermark %+v", got, saved)
+			}
+			b, err := l.Collect(t.Context(), saved)
+			if err == nil {
+				t.Fatalf("short resumed download returned success: ids %v, watermark %+v", idsOf(b.Logs), b.Watermark)
+			}
+			if len(b.Logs) != 0 || b.Watermark != (model.Watermark{}) {
+				t.Fatalf("short resumed download must not return logs or a checkpoint: %+v", b)
+			}
+			b, err = l.Collect(t.Context(), saved)
+			if err != nil {
+				t.Fatalf("retry from saved watermark: %v", err)
+			}
+			if got := idsOf(b.Logs); !slices.Equal(got, []string{"r2", "r3"}) || !b.Watermark.Time.Equal(now.Add(-10*time.Minute)) || b.Watermark.Cursor != "" {
+				t.Fatalf("retry must deliver r2,r3 once and finish the window, got ids %v and watermark %+v", got, b.Watermark)
+			}
+		})
 	}
 }
 

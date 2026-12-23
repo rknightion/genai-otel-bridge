@@ -123,8 +123,8 @@ func FuzzPortkeyExportParsers(f *testing.F) {
 		if limit > 4096 {
 			limit = 4096
 		}
-		if n, ok := contentRangeStart(header); ok && n < 0 {
-			t.Fatalf("contentRangeStart(%q) returned negative %d", header, n)
+		if start, _, _, ok := parseContentRange(header); ok && start < 0 {
+			t.Fatalf("parseContentRange(%q) returned negative start %d", header, start)
 		}
 		if n, ok := contentRangeUnsatisfiedTotal(header); ok && n < 0 {
 			t.Fatalf("contentRangeUnsatisfiedTotal(%q) returned negative %d", header, n)

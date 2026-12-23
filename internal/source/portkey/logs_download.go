@@ -46,16 +46,19 @@ const maxChunkMetadataBytes = 1 << 20
 // whole).
 const lineReadBufBytes = 64 << 10 // 64 KiB
 
-// countingReader tracks bytes read so downloadChunk can detect a download truncated at the byte cap
-// (a silent tail-drop) and turn it into a loud error.
+// countingReader tracks bytes for the download cap and refuses EOF before the end of a declared range.
 type countingReader struct {
-	r io.Reader
-	n int64
+	r        io.Reader
+	n        int64
+	minBytes int64
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
+	if err == io.EOF && c.n < c.minBytes {
+		err = io.ErrUnexpectedEOF
+	}
 	return n, err
 }
 
@@ -127,20 +130,22 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// Decide whether the server honoured the Range. 206 + a Content-Range whose start == byteOffset ⇒ the
-	// body IS the tail from byteOffset, so we must NOT line-skip (the prefix is already absent). A 200 ⇒ the
-	// body starts at byte 0 (first chunk, or a server that ignored Range) ⇒ fall back to skipping `skip`
-	// lines. A 206 we can't verify is refused loudly (never risk byte-misaligned page corruption).
-	rangeHonored := false
+	// A 200 starts at byte 0 and uses the line-skip fallback. A 206 must start at the saved byte
+	// offset and not end before a known object length. Its already-consumed prefix is absent.
+	var base, rangeBytes int64
+	skipLines := skip
 	switch resp.StatusCode {
 	case http.StatusOK:
-		// full body from byte 0 — the line-skip fallback path below handles resume
 	case http.StatusPartialContent:
-		if start, ok := contentRangeStart(resp.Header.Get("Content-Range")); byteOffset > 0 && ok && start == byteOffset {
-			rangeHonored = true
-		} else {
-			return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url returned 206 with unexpected Content-Range %q (wanted start %d)", resp.Header.Get("Content-Range"), byteOffset)
+		header := resp.Header.Get("Content-Range")
+		start, end, total, ok := parseContentRange(header)
+		if byteOffset <= 0 || !ok || start != byteOffset {
+			return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url returned 206 with unexpected Content-Range %q (wanted start %d)", header, byteOffset)
 		}
+		if total >= 0 && end < total-1 {
+			return nil, 0, 0, false, fmt.Errorf("portkey logs_export: signed-url range ends before object end: %w", io.ErrUnexpectedEOF)
+		}
+		base, rangeBytes, skipLines = start, end-start+1, 0
 	case http.StatusRequestedRangeNotSatisfiable:
 		// A checkpoint parked at the END of the object (written by a release that reported eof=false on a
 		// chunk that consumed exactly max lines and the last byte) asks for a Range that starts at the object
@@ -167,22 +172,15 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 	if lineCap <= 0 {
 		lineCap = maxLogLineBytes
 	}
-	cr := &countingReader{r: io.LimitReader(resp.Body, maxBytes+1)}
+	cr := &countingReader{r: resp.Body, minBytes: rangeBytes}
 	// A bounded line reader (NOT bufio.Scanner): the Scanner aborts the WHOLE scan with ErrTooLong on a
 	// single over-long line and cannot advance past it — so one >lineCap line wedged the loop forever
 	// (issue #35). readLine instead DRAINS + skips an over-long line while advancing the offset, so the
 	// page always completes and the bad line is counted, not fatal.
-	br := bufio.NewReaderSize(cr, lineReadBufBytes)
+	br := bufio.NewReaderSize(io.LimitReader(cr, maxBytes+1), lineReadBufBytes)
 
-	// consumed = raw bytes read from THIS response via readLine (advances the byte cursor). base is the
-	// file offset at which this response's body starts: byteOffset when the Range was honoured, else 0.
+	// Count bytes consumed at line boundaries, not bytes read ahead by the buffer.
 	var consumed int64
-	base := int64(0)
-	skipLines := skip
-	if rangeHonored {
-		base = byteOffset // body starts at byteOffset ⇒ next offset = byteOffset + consumed
-		skipLines = 0     // the prefix is already absent — never line-skip a honoured Range
-	}
 
 	// Skip the already-consumed lines of this page (200-fallback resume). An over-long line in the skip
 	// region is drained like any other (its tooLong flag is ignored — it was counted when first read).
@@ -191,10 +189,8 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 		_, _, c, rerr := readLine(br, lineCap)
 		consumed += int64(c)
 		if errors.Is(rerr, io.EOF) {
-			// Fewer lines than the saved offset — the object ended early (shouldn't happen for a stable
-			// S3 object). Treat the page as exhausted rather than crash; the window's frontier won't
-			// advance unless this was the last page, so a genuine shortfall stays loud via window_lag.
-			return nil, skip, base + consumed, true, nil
+			// The object ended before the saved line offset. Retry the same chunk, not the next page.
+			rerr = io.ErrUnexpectedEOF
 		}
 		if rerr != nil {
 			return nil, skip, 0, false, fmt.Errorf("portkey logs_export: stream signed-url body: %w", rerr)
@@ -260,11 +256,13 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 	// A chunk stopped by either the line or the selected metadata limit may have consumed
 	// the last byte of the object. Peek one byte so that case
 	// is eof too, instead of asking the next tick for a Range that starts at the object length, which an
-	// RFC 7233 store answers 416. Any Peek error other than io.EOF leaves eof=false; the next chunk surfaces it.
+	// RFC 7233 store answers 416. A provably short range is a stream error even at this chunk boundary.
 	if !eof {
-		if _, perr := br.Peek(1); perr == io.EOF {
-			eof = true
+		_, perr := br.Peek(1)
+		if cr.n < rangeBytes && errors.Is(perr, io.ErrUnexpectedEOF) {
+			return nil, 0, 0, false, fmt.Errorf("portkey logs_export: stream signed-url body: %w", perr)
 		}
+		eof = perr == io.EOF
 	}
 	if linesRead > 0 {
 		l.reporter.Metadata(stats)
@@ -287,24 +285,24 @@ func contentRangeUnsatisfiedTotal(h string) (int64, bool) {
 	return n, true
 }
 
-// contentRangeStart parses the START byte of a `Content-Range: bytes START-END/TOTAL` header (RFC 7233).
-// Returns ok=false on any header we don't recognise, so an unverifiable 206 is refused rather than trusted.
-func contentRangeStart(h string) (int64, bool) {
-	h = strings.TrimSpace(h)
-	const p = "bytes "
-	if !strings.HasPrefix(h, p) {
-		return 0, false
+// parseContentRange parses a single satisfied byte range. A total of -1 means the server sent "*".
+func parseContentRange(h string) (start, end, total int64, ok bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(h), "bytes ")
+	if !ok {
+		return 0, 0, 0, false
 	}
-	rest := h[len(p):]
-	dash := strings.IndexByte(rest, '-')
-	if dash <= 0 {
-		return 0, false
+	bounds, size, hasTotal := strings.Cut(rest, "/")
+	first, last, _ := strings.Cut(bounds, "-")
+	start, startErr := strconv.ParseInt(strings.TrimSpace(first), 10, 64)
+	end, endErr := strconv.ParseInt(strings.TrimSpace(last), 10, 64)
+	if !hasTotal || startErr != nil || endErr != nil || start < 0 || end < start {
+		return 0, 0, 0, false
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(rest[:dash]), 10, 64)
-	if err != nil || n < 0 {
-		return 0, false
+	if size = strings.TrimSpace(size); size == "*" {
+		return start, end, -1, true
 	}
-	return n, true
+	total, err := strconv.ParseInt(size, 10, 64)
+	return start, end, total, err == nil && total > end
 }
 
 // readLine reads ONE newline-terminated logical line from br, bounded so a pathologically long line can

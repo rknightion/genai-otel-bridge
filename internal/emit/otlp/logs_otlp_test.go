@@ -158,8 +158,8 @@ func TestLogs413SingleRecordSurfacesRejectError(t *testing.T) {
 }
 
 // TestLogsProactiveMaxBytesSplit [#395 / CP-C11] covers the proactive branch for the LOGS plane: with a
-// tiny MaxBytes the two-record gzipped payload exceeds the cap, so emitLogs must split BEFORE transmit
-// (no 413 needed) into two single-record POSTs to /v1/logs, delivering each record exactly once.
+// tiny MaxBytes the two-record gzipped payload exceeds the cap, so the emitter must split BEFORE
+// transmit (no 413 needed) into two single-record POSTs to /v1/logs, delivering each record exactly once.
 func TestLogsProactiveMaxBytesSplit(t *testing.T) {
 	var mu sync.Mutex
 	var posts int

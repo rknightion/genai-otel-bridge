@@ -111,69 +111,41 @@ func New(cfg Config) *Emitter {
 // the first error is returned (F40).
 func (e *Emitter) Emit(ctx context.Context, b model.Batch) error {
 	if len(b.Samples) > 0 {
-		if err := e.emitSamples(ctx, b.Samples); err != nil {
+		if err := emitRecords(ctx, e, e.url, b.Samples, Encode); err != nil {
 			return err
 		}
 	}
 	if len(b.Logs) > 0 {
-		if err := e.emitLogs(ctx, b.Logs); err != nil {
-			return err
-		}
+		return emitRecords(ctx, e, e.logsURL, b.Logs, EncodeLogs)
 	}
 	return nil
 }
 
-func (e *Emitter) emitSamples(ctx context.Context, samples []model.Sample) error {
-	body, err := Encode(e.cfg.Identity, samples)
+func emitRecords[T any](ctx context.Context, e *Emitter, url string, records []T, encode func(map[string]string, []T) ([]byte, error)) error {
+	body, err := encode(e.cfg.Identity, records)
 	if err != nil {
-		return &emit.RejectError{Reason: emit.ReasonBadEncoding, Status: 0, Msg: err.Error()}
+		return &emit.RejectError{Reason: emit.ReasonBadEncoding, Msg: err.Error()}
 	}
 	gz, err := gzipBytes(body)
 	if err != nil {
+		if url == e.logsURL {
+			return fmt.Errorf("otlp: gzip logs: %w", err)
+		}
 		return fmt.Errorf("otlp: gzip: %w", err)
 	}
-	// [CP-C11] Proactively split when the encoded payload exceeds MaxBytes, rather than only
-	// reacting to a gateway 413 — bounds request size + memory before transmit.
-	if e.cfg.MaxBytes > 0 && len(gz) > e.cfg.MaxBytes && len(samples) > 1 {
-		mid := len(samples) / 2
-		return splitResult(e.emitSamples(ctx, samples[:mid]), func() error { return e.emitSamples(ctx, samples[mid:]) })
+	// [CP-C11] Split oversized payloads before transmit where possible. Otherwise post and
+	// split only on a 413. A single record always posts and cannot be split further.
+	if len(records) <= 1 || e.cfg.MaxBytes <= 0 || len(gz) <= e.cfg.MaxBytes {
+		err := e.post(ctx, url, gz)
+		var reject *emit.RejectError
+		if len(records) <= 1 || !errors.As(err, &reject) || reject.Reason != emit.ReasonPayloadTooLarge {
+			return err
+		}
 	}
-	rerr := e.post(ctx, e.url, gz)
-	var re *emit.RejectError
-	if errors.As(rerr, &re) && re.Reason == emit.ReasonPayloadTooLarge && len(samples) > 1 {
-		mid := len(samples) / 2
-		return splitResult(e.emitSamples(ctx, samples[:mid]), func() error { return e.emitSamples(ctx, samples[mid:]) })
-	}
-	return rerr
-}
-
-// emitLogs encodes log records and POSTs them to /v1/logs, splitting on 413 (F40).
-// NOTE: the logs reject taxonomy re-uses classify() unchanged. classify() already matches Loki's
-// distributor ordering/age reject strings ("entry out of order", "too far behind", "greater than
-// max age") alongside the Mimir err-mimir-* codes — see followup.md's Portkey logs_export row
-// (BUILT, regression-tested). An unrecognised gateway reject still maps to ReasonUnknown, on which
-// the runner halts+degrades rather than silently advancing.
-func (e *Emitter) emitLogs(ctx context.Context, logs []model.LogRecord) error {
-	body, err := EncodeLogs(e.cfg.Identity, logs)
-	if err != nil {
-		return &emit.RejectError{Reason: emit.ReasonBadEncoding, Status: 0, Msg: err.Error()}
-	}
-	gz, err := gzipBytes(body)
-	if err != nil {
-		return fmt.Errorf("otlp: gzip logs: %w", err)
-	}
-	// [CP-C11] Proactively split when the encoded payload exceeds MaxBytes.
-	if e.cfg.MaxBytes > 0 && len(gz) > e.cfg.MaxBytes && len(logs) > 1 {
-		mid := len(logs) / 2
-		return splitResult(e.emitLogs(ctx, logs[:mid]), func() error { return e.emitLogs(ctx, logs[mid:]) })
-	}
-	rerr := e.post(ctx, e.logsURL, gz)
-	var re *emit.RejectError
-	if errors.As(rerr, &re) && re.Reason == emit.ReasonPayloadTooLarge && len(logs) > 1 {
-		mid := len(logs) / 2
-		return splitResult(e.emitLogs(ctx, logs[:mid]), func() error { return e.emitLogs(ctx, logs[mid:]) })
-	}
-	return rerr
+	mid := len(records) / 2
+	return splitResult(emitRecords(ctx, e, url, records[:mid], encode), func() error {
+		return emitRecords(ctx, e, url, records[mid:], encode)
+	})
 }
 
 // splitResult combines the outcome of the first half of a split payload with the second half.
@@ -183,21 +155,16 @@ func (e *Emitter) emitLogs(ctx context.Context, logs []model.LogRecord) error {
 // (retryable or terminal), that error wins so the runner does not advance. Any other first error
 // (retryable, terminal, encoding) returns at once without sending the second half.
 func splitResult(first error, second func() error) error {
-	if first == nil {
+	switch outcome, _ := emit.OutcomeOf(first); outcome {
+	case emit.Delivered:
 		return second()
-	}
-	if !advancesPast(first) {
-		return first
-	}
-	if err := second(); err != nil && !advancesPast(err) {
-		return err
+	case emit.AdvancePast:
+		err := second()
+		if outcome, _ := emit.OutcomeOf(err); outcome != emit.Delivered && outcome != emit.AdvancePast {
+			return err
+		}
 	}
 	return first
-}
-
-func advancesPast(err error) bool {
-	var re *emit.RejectError
-	return errors.As(err, &re) && re.AdvancesPast()
 }
 
 // post runs the retry loop and classifies the terminal outcome.

@@ -367,15 +367,16 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 	if !settled {
 		return model.Batch{Key: l.Key(), Watermark: since}, nil // nothing settled yet — empty, no advance
 	}
-	if skippedBackfill {
-		// Counted once, on the tick that goes on to create the export (an unsettled tick returns above), so a
-		// long skip is alertable without counting every waiting tick. The scheduler's backfill_unstorable count
-		// is gated on LoopSpec.Window > 0, which this loop forces to 0, so it never fires here.
-		l.backfillSkipped()
-	}
 	jobID, total, err := l.createExport(ctx, winMin, winMax, 0)
 	if err != nil {
 		return model.Batch{}, err
+	}
+	if skippedBackfill {
+		// Counted once, on the tick that creates the export (an unsettled tick or a failed create returns
+		// above), so a long skip is alertable without counting every waiting tick. The scheduler's
+		// backfill_unstorable count is gated on LoopSpec.Window > 0, which this loop forces to 0, so it never
+		// fires here.
+		l.backfillSkipped()
 	}
 	pages := total / l.pageSize
 	if total%l.pageSize != 0 {
@@ -392,8 +393,8 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 		// forever, once per tick, each burning a shared rate-limiter token. Instead PARK the window: persist
 		// a blocked marker (bounds + learned pages) so subsequent ticks re-raise the loud error from cursor
 		// state via stepBlocked WITHOUT re-creating. Fire the alertable metric once on entry; the frontier
-		// does not advance (window_lag keeps growing — loud). The block clears automatically once the window
-		// changes (operator shrinks `window`) — see stepBlocked.
+		// does not advance (window_lag keeps growing — loud). The block clears once a setting
+		// changes the window (operator shrinks `window`), see blockStands.
 		slog.Error("portkey logs_export: window exceeds max_pages_per_window — parking (loud, no advance, no re-create) until `window` is shrunk",
 			"win_min", winMin.UTC().Format(time.RFC3339), "win_max", winMax.UTC().Format(time.RFC3339),
 			"pages", pages, "max_pages_per_window", l.maxPagesPerWindow, "source", l.sourceInstance)
@@ -416,8 +417,7 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 // windowBoundsFor computes the [winMin, winMax] export window for the last-emitted watermark time and now:
 // the bootstrap (zero → one window back), the max_backfill floor clamp, and the settled upper-bound clamp
 // (now-settle). settled=false ⇒ nothing has settled yet (winMax ≤ winMin). Shared by stepIdle and
-// stepBlocked so the block-recovery check sees the IDENTICAL window math (a mismatch there ⇒ the window
-// genuinely changed).
+// blockStands so the check of a parked first window sees the IDENTICAL window math.
 func (l *logsExportLoop) windowBoundsFor(sinceTime, now time.Time) (winMin, winMax time.Time, settled bool) {
 	winMin = sinceTime
 	if winMin.IsZero() {
@@ -434,25 +434,46 @@ func (l *logsExportLoop) windowBoundsFor(sinceTime, now time.Time) (winMin, winM
 }
 
 // stepBlocked re-surfaces a window-exceeds-max_pages_per_window stall each tick WITHOUT re-creating the
-// export draft (the orphan-spam fix, #141). It recomputes the window with the CURRENT settings and clock
-// (for a first window, the clock at which it was planned): if it still resolves to the same
-// [winMin, winMax] the block stands — re-raise the loud error (no advance, window_lag grows). If the window has changed (operator shrank `window`, or the settled/backfill bounds
-// shifted) OR nothing settles now, drop the block and restart from idle so the (possibly smaller) window
-// is created + sized afresh next tick.
+// export draft (the orphan-spam fix, #141): it re-raises the loud error with no advance, so window_lag
+// grows. Once a setting changes the window (see blockStands) it drops the block and restarts from idle, so
+// the new window is created and sized afresh next tick.
 func (l *logsExportLoop) stepBlocked(since model.Watermark, cur exportCursor, now time.Time) (model.Batch, error) {
 	curMin, curMax, ok := cur.windowBounds()
-	if since.Time.IsZero() {
-		// With no saved position both bounds come from the clock, so a later `now` always gives a different
-		// window and would make a new draft every second tick (#810). That first window ended at now-settle,
-		// so go back to the time it was planned: the bounds then differ only if the settings changed.
-		now = curMax.Add(l.settle)
+	if ok && l.blockStands(since.Time, curMin, curMax, now) {
+		return model.Batch{}, fmt.Errorf("portkey logs_export: window [%s..%s] needs %d pages > max_pages_per_window %d — shrink `window` below %s",
+			curMin.Format(time.RFC3339), curMax.Format(time.RFC3339), cur.Pages, l.maxPagesPerWindow, curMax.Sub(curMin))
 	}
-	winMin, winMax, settled := l.windowBoundsFor(since.Time, now)
-	if !settled || !ok || !winMin.Equal(curMin) || !winMax.Equal(curMax) {
-		return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
+	if ok && since.Time.IsZero() {
+		// A first window is planned again from the clock, so it can start later than the parked one. Count the
+		// logs in between. With a saved position stepIdle resumes there and counts any clamp itself.
+		if winMin, _, _ := l.windowBoundsFor(since.Time, now); winMin.After(curMin) {
+			slog.Warn("portkey logs_export: parked first window re-planned from a later start, skipping the span between",
+				"from", curMin.Format(time.RFC3339), "to", winMin.UTC().Format(time.RFC3339), "source", l.sourceInstance)
+			l.backfillSkipped()
+		}
 	}
-	return model.Batch{}, fmt.Errorf("portkey logs_export: window [%s..%s] needs %d pages > max_pages_per_window %d — shrink `window`",
-		winMin.UTC().Format(time.RFC3339), winMax.UTC().Format(time.RFC3339), cur.Pages, l.maxPagesPerWindow)
+	return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
+}
+
+// blockStands reports whether the current settings still give the parked window [curMin, curMax]. The clock
+// alone must never clear a block: Portkey cannot delete a draft, and a parked position never moves, so a
+// window compared at a later time would make a new draft every second tick (#810, #818).
+func (l *logsExportLoop) blockStands(sinceTime, curMin, curMax, now time.Time) bool {
+	if sinceTime.IsZero() {
+		// Both bounds came from the clock and the window ended at now-settle, so go back to the time it was
+		// planned: the bounds then differ only if the settings changed.
+		winMin, winMax, settled := l.windowBoundsFor(sinceTime, curMax.Add(l.settle))
+		return settled && winMin.Equal(curMin) && winMax.Equal(curMax)
+	}
+	// The window may have been cut short by the settle cutoff, so its length is at most the `window` it was
+	// planned with. Only a `window` below that length can give a smaller export from the same start.
+	if l.window < curMax.Sub(curMin) {
+		return false
+	}
+	// A window that starts after the saved position started at the backfill floor. The floor only moves
+	// forward, so a floor before that start means max_backfill was raised and older logs are in reach again.
+	// A lowered max_backfill looks the same as an ageing position, so it does not clear the block.
+	return curMin.Equal(sinceTime) || !l.backfillFloor(now).Before(curMin)
 }
 
 // stepCreated starts the in-flight job. JobID=="" means a page-rollover left a new page to CREATE first

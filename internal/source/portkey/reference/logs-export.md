@@ -13,7 +13,8 @@ each poll, cancellation, empty completion and a fresh download URL, including re
 Check any returned workspace slug. If present, `filters.workspace_slug` must be the
 `scope.name` string or an array containing only that string once.
 The verified object is authoritative. A conflicting workspace marker in a row rejects
-its whole uncommitted chunk. The six-day lookback also covers persisted window bounds.
+its whole uncommitted chunk. The six-day lookback also covers persisted window bounds,
+except those of a parked window, which has no job to resume.
 
 In unversioned configuration, set `enabled: true` to build the loop. In
 [Portkey v2](../../../../docs/portkey-configuration.md), a `logs_export` block enables
@@ -140,4 +141,9 @@ promotion to be queryable as `{label=...}`. Until then they land as structured m
   cursor to phase `blocked`: the draft export is created AT MOST ONCE, each later tick re-raises the
   loud error from cursor state without re-creating, and `window_oversize` fires once on entry.
   Portkey has no delete API and cancel is invalid on a draft, so re-creating every tick would spam
-  orphaned drafts and burn rate tokens. It clears automatically once `window` is shrunk.
+  orphaned drafts and burn rate tokens. The clock never clears it. With a saved position it clears once
+  `window` is shorter than the parked span (the error gives that length), or once a raised
+  `max_backfill` brings back older logs that the parked window had to skip.
+- **A parked window can still lose logs to age.** Nothing is dropped while it is parked, but logs that
+  pass `max_backfill` in that time are skipped on recovery, with one `backfill_skipped`. A first window
+  has no saved position, so on recovery the logs before its new start are counted the same way.

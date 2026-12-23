@@ -14,7 +14,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/rknightion/genai-otel-bridge/internal/loopid"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 )
+
+const collectorName = string(semconv.IoM7kniExporterCollectorNameKey)
 
 type registeredMetric struct {
 	kind, unit, description string

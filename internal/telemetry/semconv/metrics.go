@@ -3,6 +3,8 @@
 
 package semconv
 
+import "github.com/rknightion/genai-otel-bridge/internal/docs/signal"
+
 // AuthErrorsTotal is the counter genai_otel_bridge_auth_errors_total: upstream source API responded 401/403 - a credential failure (wrong/expired key, missing scope) distinct from a slow/erroring endpoint; alert on rate(...) > 0
 // Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
@@ -11,12 +13,12 @@ const (
 	AuthErrorsTotalDescription = "upstream source API responded 401/403 - a credential failure (wrong/expired key, missing scope) distinct from a slow/erroring endpoint; alert on rate(...) \u003e 0"
 )
 
-// BucketRevisedAfterSettleAgeSeconds is the histogram genai_otel_bridge_bucket_revised_after_settle_age_seconds: age (now - bucketEnd) of a settled bucket observed to change after bucket_settle - how late the late arrival is
+// BucketRevisedAfterSettleAgeSeconds is the histogram genai_otel_bridge_bucket_revised_after_settle_age_seconds: base2 exponential histogram: age (now minus bucketEnd) of a settled bucket observed to change after bucket_settle
 // Attributes: io.m7kni.exporter.collector.name, pipeline, tenant.
 const (
 	BucketRevisedAfterSettleAgeSecondsName        = "genai_otel_bridge_bucket_revised_after_settle_age_seconds"
 	BucketRevisedAfterSettleAgeSecondsUnit        = "s"
-	BucketRevisedAfterSettleAgeSecondsDescription = "age (now - bucketEnd) of a settled bucket observed to change after bucket_settle - how late the late arrival is"
+	BucketRevisedAfterSettleAgeSecondsDescription = "base2 exponential histogram: age (now minus bucketEnd) of a settled bucket observed to change after bucket_settle"
 )
 
 // BucketRevisedAfterSettleTotal is the counter genai_otel_bridge_bucket_revised_after_settle_total: settled buckets observed to change value after settle (late arrival beyond bucket_settle)
@@ -43,12 +45,12 @@ const (
 	EmitPartialSuccessRejectedTotalDescription = "data points or log records the gateway rejected via an OTLP 200 partial_success response (rejected_data_points/rejected_log_records) - bypasses the 4xx reject taxonomy (emit returned success), so this is its only alertable signal; alert on rate(...) \u003e 0"
 )
 
-// EmitRequestDurationSeconds is the histogram genai_otel_bridge_emit_request_duration_seconds: outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs)
+// EmitRequestDurationSeconds is the histogram genai_otel_bridge_emit_request_duration_seconds: base2 exponential histogram: outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs)
 // Attributes: pipeline, plane, status_class, tenant.
 const (
 	EmitRequestDurationSecondsName        = "genai_otel_bridge_emit_request_duration_seconds"
 	EmitRequestDurationSecondsUnit        = "s"
-	EmitRequestDurationSecondsDescription = "outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs)"
+	EmitRequestDurationSecondsDescription = "base2 exponential histogram: outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs)"
 )
 
 // EmittedLogsTotal is the counter genai_otel_bridge_emitted_logs_total: log records emitted (logs-export loop)
@@ -104,13 +106,18 @@ const (
 	LoopDegradedDescription = "1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends"
 )
 
-// MetadataFieldsOmittedTotal is the counter genai_otel_bridge_metadata_fields_omitted_total: Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again.
+// MetadataFieldsOmittedTotal is the counter genai_otel_bridge_metadata_fields_omitted_total: Request metadata fields omitted from processed log chunks, grouped by reason. Reprocessing a chunk counts its omissions again. Allowed reason values: denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit, total_bytes.
 // Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	MetadataFieldsOmittedTotalName        = "genai_otel_bridge_metadata_fields_omitted_total"
 	MetadataFieldsOmittedTotalUnit        = ""
-	MetadataFieldsOmittedTotalDescription = "Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again."
+	MetadataFieldsOmittedTotalDescription = "Request metadata fields omitted from processed log chunks, grouped by reason. Reprocessing a chunk counts its omissions again. Allowed reason values: denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit, total_bytes."
 )
+
+// MetadataFieldsOmittedTotalReasonValues returns the allowed reason values of genai_otel_bridge_metadata_fields_omitted_total.
+func MetadataFieldsOmittedTotalReasonValues() []string {
+	return []string{"denied", "excluded", "non_scalar", "collision", "invalid", "value_bytes", "field_limit", "total_bytes"}
+}
 
 // MetadataSelectedBytesTotal is the counter genai_otel_bridge_metadata_selected_bytes_total: UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again.
 // Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
@@ -152,60 +159,70 @@ const (
 	SamplesSkippedTotalDescription = "data points or log records skipped with a counted gap"
 )
 
-// ScopeAssertionTotal is the counter genai_otel_bridge_scope_assertion_total: scope assertion calls by result: matched, mismatch, unverifiable or error
+// ScopeAssertionTotal is the counter genai_otel_bridge_scope_assertion_total: Scope assertion calls by result (tenant shape only). Allowed result values: matched, mismatch, unverifiable, error.
 // Attributes: pipeline, result, tenant.
 const (
 	ScopeAssertionTotalName        = "genai_otel_bridge_scope_assertion_total"
 	ScopeAssertionTotalUnit        = ""
-	ScopeAssertionTotalDescription = "scope assertion calls by result: matched, mismatch, unverifiable or error"
+	ScopeAssertionTotalDescription = "Scope assertion calls by result (tenant shape only). Allowed result values: matched, mismatch, unverifiable, error."
 )
 
-// ScopeMatchWriteFailuresTotal is the counter genai_otel_bridge_scope_match_write_failures_total: failed checkpoint saves of a pipeline's remembered scope match, including clears and retry attempts
+// ScopeAssertionTotalResultValues returns the allowed result values of genai_otel_bridge_scope_assertion_total.
+func ScopeAssertionTotalResultValues() []string {
+	return []string{"matched", "mismatch", "unverifiable", "error"}
+}
+
+// ScopeMatchWriteFailuresTotal is the counter genai_otel_bridge_scope_match_write_failures_total: Failed checkpoint saves of a pipeline's remembered scope match, including clears and retry attempts. A failed clear may leave a stale match for the next leader to restore. Tenant shape only.
 // Attributes: pipeline, tenant.
 const (
 	ScopeMatchWriteFailuresTotalName        = "genai_otel_bridge_scope_match_write_failures_total"
 	ScopeMatchWriteFailuresTotalUnit        = ""
-	ScopeMatchWriteFailuresTotalDescription = "failed checkpoint saves of a pipeline\u0027s remembered scope match, including clears and retry attempts"
+	ScopeMatchWriteFailuresTotalDescription = "Failed checkpoint saves of a pipeline\u0027s remembered scope match, including clears and retry attempts. A failed clear may leave a stale match for the next leader to restore. Tenant shape only."
 )
 
-// ScopeState is the gauge genai_otel_bridge_scope_state: 1 for the scope gate's current state (matched, unverified or mismatched) and 0 for the others; all 0 with no result, which is what a replica that is not leading reports
+// ScopeState is the gauge genai_otel_bridge_scope_state: 1 for the scope gate's current state and 0 for the others. All are 0 with no result, which is what a replica that is not leading reports. Tenant shape only. Allowed state values: matched, unverified, mismatched.
 // Attributes: pipeline, state, tenant.
 const (
 	ScopeStateName        = "genai_otel_bridge_scope_state"
 	ScopeStateUnit        = ""
-	ScopeStateDescription = "1 for the scope gate\u0027s current state (matched, unverified or mismatched) and 0 for the others; all 0 with no result, which is what a replica that is not leading reports"
+	ScopeStateDescription = "1 for the scope gate\u0027s current state and 0 for the others. All are 0 with no result, which is what a replica that is not leading reports. Tenant shape only. Allowed state values: matched, unverified, mismatched."
 )
 
-// SourceCapabilityTotal is the counter genai_otel_bridge_source_capability_total: source capability or permission condition observed for a configured sub-stream; state is a closed vocabulary
+// ScopeStateStateValues returns the allowed state values of genai_otel_bridge_scope_state.
+func ScopeStateStateValues() []string {
+	return []string{"matched", "unverified", "mismatched"}
+}
+
+// SourceCapabilityTotal is the counter genai_otel_bridge_source_capability_total: Source capability or permission condition by graph and closed state: endpoint-absent, plan-unsupported, permission-denied, no-data, transient-404, or schema-changed. Nothing reports endpoint-absent or plan-unsupported today because one 404 cannot distinguish them from a transient failure. Distinguish steady from intermittent increments at query time.
 // Attributes: graph, io.m7kni.exporter.collector.name, pipeline, source, state, tenant.
 const (
 	SourceCapabilityTotalName        = "genai_otel_bridge_source_capability_total"
 	SourceCapabilityTotalUnit        = ""
-	SourceCapabilityTotalDescription = "source capability or permission condition observed for a configured sub-stream; state is a closed vocabulary"
+	SourceCapabilityTotalDescription = "Source capability or permission condition by graph and closed state: endpoint-absent, plan-unsupported, permission-denied, no-data, transient-404, or schema-changed. Nothing reports endpoint-absent or plan-unsupported today because one 404 cannot distinguish them from a transient failure. Distinguish steady from intermittent increments at query time."
 )
 
-// SourceDataIncompleteTotal is the counter genai_otel_bridge_source_data_incomplete_total: source data was incomplete for a closed, enumerated reason
+// SourceDataIncompleteTotal is the counter genai_otel_bridge_source_data_incomplete_total: Source data was incomplete for a closed reason: window_truncated, sessions_truncated, backfill_skipped, window_oversize, span_stats_unavailable, duplicate_dimension, trace_id_unparsed, line_oversize, line_unparseable, export_stuck, export_failed, or endpoint_unavailable.
 // Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	SourceDataIncompleteTotalName        = "genai_otel_bridge_source_data_incomplete_total"
 	SourceDataIncompleteTotalUnit        = ""
-	SourceDataIncompleteTotalDescription = "source data was incomplete for a closed, enumerated reason"
+	SourceDataIncompleteTotalDescription = "Source data was incomplete for a closed reason: window_truncated, sessions_truncated, backfill_skipped, window_oversize, span_stats_unavailable, duplicate_dimension, trace_id_unparsed, line_oversize, line_unparseable, export_stuck, export_failed, or endpoint_unavailable."
 )
 
-// TenantBlocked is the gauge genai_otel_bridge_tenant_blocked: 1 while a tenant is not built for the reason (secret_unreadable or duplicate_key), else 0; recorded at assembly by every replica from its own read of the secrets
+// TenantBlocked is the gauge genai_otel_bridge_tenant_blocked: 1 while a tenant is not built for the reason (secret_unreadable: a secret file could not be read; duplicate_key: a target's source API key is also another target's), else 0. Recorded at assembly by every replica from its own read of the secrets. Tenant shape only, never labelled with pipeline.
 // Attributes: reason, tenant.
 const (
 	TenantBlockedName        = "genai_otel_bridge_tenant_blocked"
 	TenantBlockedUnit        = ""
-	TenantBlockedDescription = "1 while a tenant is not built for the reason (secret_unreadable or duplicate_key), else 0; recorded at assembly by every replica from its own read of the secrets"
+	TenantBlockedDescription = "1 while a tenant is not built for the reason (secret_unreadable: a secret file could not be read; duplicate_key: a target\u0027s source API key is also another target\u0027s), else 0. Recorded at assembly by every replica from its own read of the secrets. Tenant shape only, never labelled with pipeline."
 )
 
-// UpstreamRequestDurationSeconds is the histogram genai_otel_bridge_upstream_request_duration_seconds: outbound request latency to upstream source APIs (time to response headers)
+// UpstreamRequestDurationSeconds is the histogram genai_otel_bridge_upstream_request_duration_seconds: base2 exponential histogram: outbound request latency to upstream source APIs (time to response headers)
 // Attributes: method, pipeline, status_class, target, tenant.
 const (
 	UpstreamRequestDurationSecondsName        = "genai_otel_bridge_upstream_request_duration_seconds"
 	UpstreamRequestDurationSecondsUnit        = "s"
-	UpstreamRequestDurationSecondsDescription = "outbound request latency to upstream source APIs (time to response headers)"
+	UpstreamRequestDurationSecondsDescription = "base2 exponential histogram: outbound request latency to upstream source APIs (time to response headers)"
 )
 
 // WindowLagSeconds is the gauge genai_otel_bridge_window_lag_seconds: now minus the watermark frontier
@@ -216,16 +233,16 @@ const (
 	WindowLagSecondsDescription = "now minus the watermark frontier"
 )
 
-// IoM7kniExporterCollectorDuration is the histogram io.m7kni.exporter.collector.duration: Time one collection took, whether it succeeded or failed.
-// Attributes: error.type, io.m7kni.exporter.collector.name.
+// IoM7kniExporterCollectorDuration is the histogram io.m7kni.exporter.collector.duration: base2 exponential histogram: Time one collection took, whether it succeeded or failed.
+// Attributes: error.type, io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	IoM7kniExporterCollectorDurationName        = "io.m7kni.exporter.collector.duration"
 	IoM7kniExporterCollectorDurationUnit        = "s"
-	IoM7kniExporterCollectorDurationDescription = "Time one collection took, whether it succeeded or failed."
+	IoM7kniExporterCollectorDurationDescription = "base2 exponential histogram: Time one collection took, whether it succeeded or failed."
 )
 
 // IoM7kniExporterCollectorErrors is the counter io.m7kni.exporter.collector.errors: Errors a collector met, including those that did not fail the whole collection.
-// Attributes: error.type, io.m7kni.exporter.collector.name.
+// Attributes: error.type, io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	IoM7kniExporterCollectorErrorsName        = "io.m7kni.exporter.collector.errors"
 	IoM7kniExporterCollectorErrorsUnit        = "{error}"
@@ -233,9 +250,52 @@ const (
 )
 
 // IoM7kniExporterCollectorLastSuccessTimestamp is the gauge io.m7kni.exporter.collector.last_success.timestamp: Unix time at which the collector last finished a collection without failing.
-// Attributes: io.m7kni.exporter.collector.name.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	IoM7kniExporterCollectorLastSuccessTimestampName        = "io.m7kni.exporter.collector.last_success.timestamp"
 	IoM7kniExporterCollectorLastSuccessTimestampUnit        = "s"
 	IoM7kniExporterCollectorLastSuccessTimestampDescription = "Unix time at which the collector last finished a collection without failing."
 )
+
+// MetricSignals returns the self-observability metrics and the attributes they can carry.
+func MetricSignals() []signal.Signal {
+	return []signal.Signal{
+		metricSignal(AuthErrorsTotalName, "counter", AuthErrorsTotalUnit, AuthErrorsTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(BucketRevisedAfterSettleAgeSecondsName, "histogram", BucketRevisedAfterSettleAgeSecondsUnit, BucketRevisedAfterSettleAgeSecondsDescription, "io.m7kni.exporter.collector.name", "pipeline", "tenant"),
+		metricSignal(BucketRevisedAfterSettleTotalName, "counter", BucketRevisedAfterSettleTotalUnit, BucketRevisedAfterSettleTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(EmitErrorsTotalName, "counter", EmitErrorsTotalUnit, EmitErrorsTotalDescription, "io.m7kni.exporter.collector.name", "kind", "pipeline", "source", "tenant"),
+		metricSignal(EmitPartialSuccessRejectedTotalName, "counter", EmitPartialSuccessRejectedTotalUnit, EmitPartialSuccessRejectedTotalDescription, "pipeline", "plane", "tenant"),
+		metricSignal(EmitRequestDurationSecondsName, "histogram", EmitRequestDurationSecondsUnit, EmitRequestDurationSecondsDescription, "pipeline", "plane", "status_class", "tenant"),
+		metricSignal(EmittedLogsTotalName, "counter", EmittedLogsTotalUnit, EmittedLogsTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(EmittedTotalName, "counter", EmittedTotalUnit, EmittedTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(GoHeapInuseBytesName, "gauge", GoHeapInuseBytesUnit, GoHeapInuseBytesDescription),
+		metricSignal(GoMemoryLimitBytesName, "gauge", GoMemoryLimitBytesUnit, GoMemoryLimitBytesDescription),
+		metricSignal(GuardDroppedTotalName, "counter", GuardDroppedTotalUnit, GuardDroppedTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(LeaderName, "gauge", LeaderUnit, LeaderDescription),
+		metricSignal(LoopDegradedName, "gauge", LoopDegradedUnit, LoopDegradedDescription, "io.m7kni.exporter.collector.name", "pipeline", "reason", "source", "tenant"),
+		metricSignal(MetadataFieldsOmittedTotalName, "counter", MetadataFieldsOmittedTotalUnit, MetadataFieldsOmittedTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "reason", "source", "tenant"),
+		metricSignal(MetadataSelectedBytesTotalName, "counter", MetadataSelectedBytesTotalUnit, MetadataSelectedBytesTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(NewLabelValuesTotalName, "counter", NewLabelValuesTotalUnit, NewLabelValuesTotalDescription, "pipeline", "series", "tenant"),
+		metricSignal(QueueDepthName, "gauge", QueueDepthUnit, QueueDepthDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(SamplesCappedTotalName, "counter", SamplesCappedTotalUnit, SamplesCappedTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "reason", "source", "tenant"),
+		metricSignal(SamplesSkippedTotalName, "counter", SamplesSkippedTotalUnit, SamplesSkippedTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "reason", "source", "tenant"),
+		metricSignal(ScopeAssertionTotalName, "counter", ScopeAssertionTotalUnit, ScopeAssertionTotalDescription, "pipeline", "result", "tenant"),
+		metricSignal(ScopeMatchWriteFailuresTotalName, "counter", ScopeMatchWriteFailuresTotalUnit, ScopeMatchWriteFailuresTotalDescription, "pipeline", "tenant"),
+		metricSignal(ScopeStateName, "gauge", ScopeStateUnit, ScopeStateDescription, "pipeline", "state", "tenant"),
+		metricSignal(SourceCapabilityTotalName, "counter", SourceCapabilityTotalUnit, SourceCapabilityTotalDescription, "graph", "io.m7kni.exporter.collector.name", "pipeline", "source", "state", "tenant"),
+		metricSignal(SourceDataIncompleteTotalName, "counter", SourceDataIncompleteTotalUnit, SourceDataIncompleteTotalDescription, "io.m7kni.exporter.collector.name", "pipeline", "reason", "source", "tenant"),
+		metricSignal(TenantBlockedName, "gauge", TenantBlockedUnit, TenantBlockedDescription, "reason", "tenant"),
+		metricSignal(UpstreamRequestDurationSecondsName, "histogram", UpstreamRequestDurationSecondsUnit, UpstreamRequestDurationSecondsDescription, "method", "pipeline", "status_class", "target", "tenant"),
+		metricSignal(WindowLagSecondsName, "gauge", WindowLagSecondsUnit, WindowLagSecondsDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(IoM7kniExporterCollectorDurationName, "histogram", IoM7kniExporterCollectorDurationUnit, IoM7kniExporterCollectorDurationDescription, "error.type", "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(IoM7kniExporterCollectorErrorsName, "counter", IoM7kniExporterCollectorErrorsUnit, IoM7kniExporterCollectorErrorsDescription, "error.type", "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+		metricSignal(IoM7kniExporterCollectorLastSuccessTimestampName, "gauge", IoM7kniExporterCollectorLastSuccessTimestampUnit, IoM7kniExporterCollectorLastSuccessTimestampDescription, "io.m7kni.exporter.collector.name", "pipeline", "source", "tenant"),
+	}
+}
+
+func metricSignal(name, instrument, unit, description string, attrs ...string) signal.Signal {
+	return signal.Signal{
+		Plane: signal.PlaneSelf, Type: signal.KindMetric, Source: "selfobs",
+		Name: name, Instrument: instrument, Unit: unit, Description: description, Attributes: attrs,
+	}
+}

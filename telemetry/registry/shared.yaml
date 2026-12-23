@@ -8,3 +8,20 @@ imports:
     - io.m7kni.exporter.collector.errors
   attribute_groups:
     - registry.io.m7kni.exporter
+
+# Local details used when generating the bridge's definitions for the imported collector metrics.
+groups:
+  - id: genai_otel_bridge.shared_collector
+    type: attribute_group
+    brief: Labels this bridge adds to each shared collector metric.
+    annotations:
+      histogram_description_prefix: "base2 exponential histogram: "
+    attributes:
+      - ref: source
+        requirement_level: required
+      - ref: tenant
+        requirement_level:
+          conditionally_required: "in tenant shape"
+      - ref: pipeline
+        requirement_level:
+          conditionally_required: "in tenant shape"

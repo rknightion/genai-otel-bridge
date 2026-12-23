@@ -67,6 +67,12 @@ A project with no name is labelled by its ID.
 Use `session_filter` in production to bound the number of sessions in scope and prevent
 unbounded cardinality growth.
 
+The `sessions` and `usage` loops, and `runs` auto-discovery, count
+`genai_otel_bridge_source_data_incomplete_total{reason="sessions_truncated"}` when they reach `max_sessions` or
+when a full page contains no new project IDs. In either case, later projects may be missing.
+The cap also produces a warning; a stalled page does not. Check the filter and cap, or investigate
+the LangSmith API's pagination if the cap was not reached.
+
 ### Example sessions config
 
 ```yaml
@@ -159,6 +165,8 @@ therefore about `page_size × max_catchup_per_tick / cadence` runs: with the def
 `max_catchup_per_tick: 1`, `cadence: 60s`) that is 6,000 runs an hour. A project above that falls
 further behind every window: `window_lag_seconds` rises without bound, and once the lag passes
 `max_backfill` the oldest span is skipped with a counted gap.
+The loop reports `backfill_skipped` after the first page of the clamped window is successfully
+queried, not on failed discovery or query attempts. The skipped span cannot be recovered by the loop.
 
 The levers that raise the ceiling are `governance.max_catchup_per_tick` (pages per cadence; the
 source's `rate_limit` still bounds the request rate) and a shorter `cadence`. Shrinking `window` or

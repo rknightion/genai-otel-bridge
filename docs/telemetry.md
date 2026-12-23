@@ -81,6 +81,15 @@ these counters have no `source` label. To compare totals across an upgrade, appl
 `increase()` to the individual series before summing without `source`. The bucket revision age
 histogram is unchanged.
 
+### Delivery counts
+
+For a split metric bucket or log page, the emitted counters count accepted chunks even if a later
+chunk fails and the unit is retried. Those accepted records can be counted again on retry. Known
+rejected chunks count towards `genai_otel_bridge_samples_skipped_total` by reason only if the unit
+advances; a retry or halt leaves it pending. A partial-success response has its own rejection counter.
+For an unsplit request, the emitted counter includes records rejected in a partial-success response,
+so it is not an exact count of accepted records.
+
 <!-- >>> BEGIN generated telemetry catalogue — do not edit by hand; run `just gen` <<< -->
 
 ### Product telemetry

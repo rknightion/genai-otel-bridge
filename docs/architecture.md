@@ -58,9 +58,10 @@ Three properties encoded in this picture:
 2. **Collection is decoupled from emission** by a bounded per-loop queue. The queue absorbs
    transient sink slowness; under sustained slowness it backpressures collection — visible as
    rising `window_lag`, never silent loss.
-3. **The watermark only advances on successful emit.** This is the basis of conditional
-   gap-free / no-duplicate behaviour. It is engineered (emit-once-after-settle +
-   deterministic byte-identical encoding + monotonic epoch-fenced checkpoint writes), not assumed.
+3. **The watermark advances after delivery, an empty batch or a counted skip.** Conditional gap-free /
+   no-duplicate behaviour is engineered through emit-once-after-settle, deterministic
+   byte-identical encoding and monotonic epoch-fenced checkpoint writes. See
+   [delivery counts](telemetry.md#delivery-counts) for split requests and retries.
 
 ---
 

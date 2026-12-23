@@ -1,6 +1,37 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v7.0.1...v8.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **langsmith:** reject runs settle at or above max_backfill ([#833](https://github.com/rknightion/genai-otel-bridge/issues/833))
+
+### Bug Fixes
+
+* **emit:** count split deliveries separately from checkpoint outcomes ([#848](https://github.com/rknightion/genai-otel-bridge/issues/848)) ([99316a7](https://github.com/rknightion/genai-otel-bridge/commit/99316a7b5d6295ce00d10dd14f3955a08cdec305))
+* **langsmith:** reject runs settle at or above max_backfill ([#833](https://github.com/rknightion/genai-otel-bridge/issues/833)) ([7ca0720](https://github.com/rknightion/genai-otel-bridge/commit/7ca0720315ded2cdd77d47d6c6d95af23c590d6d))
+* **langsmith:** report backfill skips after a successful query ([#846](https://github.com/rknightion/genai-otel-bridge/issues/846)) ([6128083](https://github.com/rknightion/genai-otel-bridge/commit/6128083db2267ceea83953cd2cf19c0f982b52da))
+* **langsmith:** report stalled project paging as incomplete ([#847](https://github.com/rknightion/genai-otel-bridge/issues/847)) ([f2c0676](https://github.com/rknightion/genai-otel-bridge/commit/f2c06764f1e55579c512abbfa42199623a08b2b7))
+* **portkey:** retry short resumed log downloads ([#845](https://github.com/rknightion/genai-otel-bridge/issues/845)) ([7932cef](https://github.com/rknightion/genai-otel-bridge/commit/7932ceff19a4df55bb8a14fbea83408f88159ba2))
+
+
+### Refactor
+
+* **emit:** centralise delivery outcomes ([#834](https://github.com/rknightion/genai-otel-bridge/issues/834)) ([fa20b61](https://github.com/rknightion/genai-otel-bridge/commit/fa20b61211442f767e1cd1ed1a2c7238ac4f807e))
+* **langsmith:** share snapshot paging setting parsing ([#844](https://github.com/rknightion/genai-otel-bridge/issues/844)) ([96f086e](https://github.com/rknightion/genai-otel-bridge/commit/96f086eb26fb15af157a44d98ef0fff499008b52))
+* **portkey:** centralise API requests ([#836](https://github.com/rknightion/genai-otel-bridge/issues/836)) ([f3a1f59](https://github.com/rknightion/genai-otel-bridge/commit/f3a1f593c15c7e3b3468f49bb917d18edb071afb))
+* **selfobs:** generate metric catalogue and value sets ([#840](https://github.com/rknightion/genai-otel-bridge/issues/840)) ([7b4e174](https://github.com/rknightion/genai-otel-bridge/commit/7b4e174f328abb72224201d047e3e68e53dbc1c8))
+* **source:** bind operational reporting to each loop ([#841](https://github.com/rknightion/genai-otel-bridge/issues/841)) ([a3bc11a](https://github.com/rknightion/genai-otel-bridge/commit/a3bc11a18fd2ab78fa1d9e7379a435b36ef9bed0))
+* **source:** share log field helpers ([#839](https://github.com/rknightion/genai-otel-bridge/issues/839)) ([ff08815](https://github.com/rknightion/genai-otel-bridge/commit/ff088154617549f3c1b50b9e4a4b8ee7716bb49c))
+* use standard sorted map keys for tenancy ([#843](https://github.com/rknightion/genai-otel-bridge/issues/843)) ([022a5d8](https://github.com/rknightion/genai-otel-bridge/commit/022a5d8b94edd77d8f4280c6dd5496da7ce15f65))
+
+
+### Documentation
+
+* refresh documentation for changes since a3bc11a18fd2 ([#851](https://github.com/rknightion/genai-otel-bridge/issues/851)) ([e395f89](https://github.com/rknightion/genai-otel-bridge/commit/e395f89b8c72d167f1acab37712c80ee75a48ea0))
+
 ## [7.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v7.0.0...v7.0.1) (2026-12-23)
 
 

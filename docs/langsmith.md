@@ -145,6 +145,11 @@ loops:
       root_only: false
 ```
 
+**Upgrade note:** If you enable `runs`, set `settings.settle` below both `settings.window` and
+`settings.max_backfill`. A `settle` at or above `max_backfill` used to leave the loop with no
+collectable window. The bridge now refuses to start with that configuration. Lower `settle` or
+raise `max_backfill` before upgrading.
+
 ### Throughput ceiling
 
 The runs loop fetches one page (at most `page_size` runs, 100 at most) per tick. A tick that returns

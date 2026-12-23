@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
+	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
 
 // BindsLogScope reports whether the export workspace came from this target. A
@@ -31,7 +32,7 @@ func (l *logsExportLoop) scopedResume(cur exportCursor, now time.Time) (expired 
 	if cur.Binding != l.Key().OutputFingerprint {
 		return false, fmt.Errorf("portkey logs_export: cursor belongs to a different export scope or schema")
 	}
-	start, end, ok := cur.windowBounds()
+	start, end, ok := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 	if !ok || !end.After(start) {
 		return false, fmt.Errorf("portkey logs_export: invalid scoped export window")
 	}

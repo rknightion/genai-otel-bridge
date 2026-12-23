@@ -290,7 +290,7 @@ func ExampleSettingsComments() map[string]string {
 		// runs loop knobs
 		"session_ids":          "runs: static scope (csv of project UUIDs). EITHER this OR session_filter is REQUIRED — never firehose all projects.",
 		"window":               "runs: trailing query span pulled per poll (Window==0 ⇒ snapshot-scheduled)",
-		"settle":               "runs: exclude the still-running/late tail — runs within settle of now may still be mutating",
+		"settle":               "runs: exclude the still-running/late tail. Must be less than both window and max_backfill.",
 		"max_backfill":         "runs: watermark older than now-max_backfill is skipped LOUD (counted gap). Cap ≤ Loki reject_old_samples_max_age (Grafana Cloud default 7d). Default 24h.",
 		"session_refresh":      "runs: auto-discovery session cache TTL (re-queries /sessions after this interval)",
 		"page_size":            "runs: page size for runs/query (server ceiling 100)",

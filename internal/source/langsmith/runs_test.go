@@ -21,11 +21,11 @@ func TestRunsCursorRoundTrip(t *testing.T) {
 	if decodeRunsCursor("{not json").WinMax != "" { // corrupt = idle (safe restart)
 		t.Fatal("corrupt cursor must reset to idle")
 	}
-	a, b, ok := c.windowBounds()
+	a, b, ok := source.ParseLogWindowBounds(c.WinMin, c.WinMax)
 	if !ok || a.UTC().Format(time.RFC3339) != "2026-06-19T00:00:00Z" || b.UTC().Format(time.RFC3339) != "2026-06-19T01:00:00Z" {
 		t.Fatalf("windowBounds wrong: %v %v %v", a, b, ok)
 	}
-	if _, _, ok := (runsCursor{}).windowBounds(); ok {
+	if _, _, ok := source.ParseLogWindowBounds("", ""); ok {
 		t.Fatal("empty window bounds must be not-ok")
 	}
 }

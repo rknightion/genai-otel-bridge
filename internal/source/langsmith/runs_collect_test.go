@@ -146,6 +146,62 @@ func TestRunsCollectTwoPageWindow(t *testing.T) {
 	}
 }
 
+func TestRunsCollectWindowPlanning(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, backfill string
+		since          time.Time
+		start, end     string
+		skipped        int
+	}{
+		{name: "first start", backfill: "2h", start: "11:00", end: "11:50"},
+		{name: "first start clamped", backfill: "30m", start: "11:30", end: "11:50", skipped: 1},
+		{name: "saved position", backfill: "2h", since: now.Add(-90 * time.Minute), start: "10:30", end: "11:30"},
+		{name: "unsettled", backfill: "2h", since: now.Add(-10 * time.Minute)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantStart, wantEnd := "2026-06-20T"+tc.start+":00Z", "2026-06-20T"+tc.end+":00Z"
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				var body struct {
+					Start time.Time `json:"start_time"`
+					End   time.Time `json:"end_time"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode runs query: %v", err)
+				} else if body.Start.Format(time.RFC3339) != wantStart || body.End.Format(time.RFC3339) != wantEnd {
+					t.Errorf("runs query window = [%s, %s], want [%s, %s]", body.Start, body.End, wantStart, wantEnd)
+				}
+				_, _ = w.Write([]byte(`{"runs":[]}`))
+			}))
+			defer srv.Close()
+			lp := newTestRunsLoop(t, srv.URL, now, map[string]string{"window": "1h", "settle": "10m", "max_backfill": tc.backfill})
+			skipped := 0
+			lp.onDataIncomplete = func(_, _ string, reason source.IncompleteReason) {
+				if reason == source.IncompleteBackfillSkipped {
+					skipped++
+				}
+			}
+			since := model.Watermark{Time: tc.since}
+			batch, err := lp.Collect(t.Context(), since)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.start == "" {
+				if requests.Load() != 0 || batch.Watermark != since {
+					t.Fatalf("unsettled window made %d requests and returned %+v, want no request and %+v", requests.Load(), batch.Watermark, since)
+				}
+			} else if requests.Load() != 1 || batch.Watermark.Time.Format(time.RFC3339) != wantEnd {
+				t.Fatalf("made %d requests and committed %v, want one request and %s", requests.Load(), batch.Watermark.Time, wantEnd)
+			}
+			if skipped != tc.skipped {
+				t.Fatalf("counted %d backfill skips, want %d", skipped, tc.skipped)
+			}
+		})
+	}
+}
+
 func TestRunsCollectNothingSettled(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("must NOT query when nothing has settled")

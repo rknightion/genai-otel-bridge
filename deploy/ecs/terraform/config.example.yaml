@@ -297,7 +297,7 @@ sources:
 #           session_ids: <project-uuid-1>,<project-uuid-2>
 #           # runs: auto-discovery session cache TTL (re-queries /sessions after this interval)
 #           session_refresh: 5m
-#           # runs: exclude the still-running/late tail — runs within settle of now may still be mutating
+#           # runs: exclude the still-running/late tail. Must be less than both window and max_backfill.
 #           settle: 10m
 #           # runs: trailing query span pulled per poll (Window==0 ⇒ snapshot-scheduled)
 #           window: 1h

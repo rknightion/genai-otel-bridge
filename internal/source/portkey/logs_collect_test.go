@@ -614,6 +614,55 @@ func TestLogsExportRejectsNonZeroLoopWindow(t *testing.T) {
 
 // TestLogsCollectClampsBackfill: a watermark older than max_backfill is clamped to the floor, so the
 // created export covers [now-max_backfill, …] — never an unstorable (too-old) span.
+func TestLogsCollectWindowPlanning(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, backfill string
+		since          time.Time
+		start, end     string
+	}{
+		{name: "first start", backfill: "2h", start: "11:00", end: "11:50"},
+		{name: "first start clamped", backfill: "30m", start: "11:30", end: "11:50"},
+		{name: "saved position", backfill: "2h", since: now.Add(-90 * time.Minute), start: "10:30", end: "11:30"},
+		{name: "unsettled", backfill: "2h", since: now.Add(-10 * time.Minute)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeExport(t, 0, nil)
+			cfg := logsCfg(f.srv, map[string]string{"window": "1h", "settle": "10m", "max_backfill": tc.backfill})
+			lp := mkLogsLoopDeps(t, cfg, source.Deps{OnDataIncomplete: func(_, _ string, reason source.IncompleteReason) {
+				t.Errorf("unexpected incomplete event: %v", reason)
+			}}, now)
+			since := model.Watermark{Time: tc.since}
+			batch, err := lp.Collect(t.Context(), since)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if tc.start == "" {
+				if len(f.createBodies) != 0 || batch.Watermark != since {
+					t.Fatalf("unsettled window made %d requests and returned %+v, want no request and %+v", len(f.createBodies), batch.Watermark, since)
+				}
+				return
+			}
+			if len(f.createBodies) != 1 {
+				t.Fatalf("created %d exports, want one", len(f.createBodies))
+			}
+			var filters struct {
+				Start string `json:"time_of_generation_min"`
+				End   string `json:"time_of_generation_max"`
+			}
+			if err := json.Unmarshal(f.createBodies[0]["filters"], &filters); err != nil {
+				t.Fatal(err)
+			}
+			wantStart, wantEnd := "2026-06-20T"+tc.start+":00Z", "2026-06-20T"+tc.end+":00Z"
+			if filters.Start != wantStart || filters.End != wantEnd || batch.Watermark.Time.Format(time.RFC3339) != wantEnd {
+				t.Fatalf("requested [%s, %s] and committed %v, want [%s, %s] and its end", filters.Start, filters.End, batch.Watermark.Time, wantStart, wantEnd)
+			}
+		})
+	}
+}
+
 func TestLogsCollectClampsBackfill(t *testing.T) {
 	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
 	f := newFakeExport(t, 1, func(page int) string { return nLines(1, "m") })

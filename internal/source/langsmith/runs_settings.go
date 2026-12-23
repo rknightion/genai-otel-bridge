@@ -133,6 +133,9 @@ func validateRunsSettings(rs *runsSettings) error {
 	if rs.settle >= rs.window {
 		return fmt.Errorf("langsmith runs: settle (%s) must be < window (%s)", rs.settle, rs.window)
 	}
+	if rs.settle >= rs.maxBackfill {
+		return fmt.Errorf("langsmith runs: settle (%s) must be < max_backfill (%s)", rs.settle, rs.maxBackfill)
+	}
 	for _, f := range rs.extraRecordFields {
 		if isHardDeniedRunsField(f) {
 			return fmt.Errorf("langsmith runs: extra_record_fields cannot include %q — it is a hard-denied message-body field (the content guard would drop the whole record)", f)

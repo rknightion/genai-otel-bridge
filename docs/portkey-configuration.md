@@ -1,3 +1,8 @@
+---
+kind: guide
+reader: operator
+---
+
 # Portkey configuration v2
 
 Use a single YAML document to choose which Portkey workspaces to collect, which fields to

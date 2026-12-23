@@ -1,4 +1,12 @@
+---
+kind: design
+reader: contributor
+design_status: built
+---
+
 # Multi-tenancy for genai-otel-bridge
+
+This page records a design. For how multi-tenancy works today, see [Multi-tenancy](../multi-tenancy.md).
 
 !!! note "Superseded parts of the launch design"
     The [operator guide](../multi-tenancy.md) supersedes the launch restrictions on shared loop

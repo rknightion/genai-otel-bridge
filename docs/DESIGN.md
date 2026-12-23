@@ -1,4 +1,12 @@
+---
+kind: design
+reader: contributor
+design_status: built
+---
+
 # Design spec — `genai-otel-bridge` v1 (tracked design-of-record)
+
+This page records the v1 design. For how the bridge works today, see [Architecture](architecture.md).
 
 **Tracked** (promoted from gitignored scratch on 2026-06-18 so the load-bearing invariants and the
 §12 review-disposition matrix are durable and reviewable from a clone). `ARCHITECTURE.md` is the

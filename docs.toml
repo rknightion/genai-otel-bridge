@@ -44,6 +44,7 @@ Guides = [
 Reference = [
     { Telemetry = "telemetry.md" },
     { "Configuration Reference" = "config-reference.md" },
+    { "Semantic conventions" = "semconv.md" },
 ]
 
 [[site.nav]]
@@ -63,6 +64,12 @@ Operations = [
 
 [[site.nav]]
 Changelog = "changelog.md"
+
+[[site.nav]]
+"Design records" = [
+    { "v1 design spec" = "DESIGN.md" },
+    { "Multi-tenancy design" = "designs/multi-tenancy.md" },
+]
 
 [assets]
 social_image = "assets/social-card.png"

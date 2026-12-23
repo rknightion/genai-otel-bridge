@@ -1,6 +1,8 @@
 ---
 title: FAQ
 description: Frequently asked questions about what genai-otel-bridge collects, costs, and does under restarts, failover, and misconfiguration.
+kind: explanation
+reader: operator
 ---
 
 # Frequently Asked Questions

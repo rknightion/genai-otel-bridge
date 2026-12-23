@@ -1,6 +1,8 @@
 ---
 title: Portkey
 description: How genai-otel-bridge collects and emits telemetry from the Portkey LLM gateway.
+kind: reference
+reader: operator
 ---
 
 # Portkey

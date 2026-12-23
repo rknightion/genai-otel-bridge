@@ -1,6 +1,8 @@
 ---
 title: Architecture
 description: Condensed user-facing architecture overview of genai-otel-bridge — data flow, seams, and key design decisions.
+kind: explanation
+reader: operator
 ---
 
 # Architecture
@@ -11,7 +13,7 @@ decision ledger — see the repo docs:
 
 - [`ARCHITECTURE.md`](https://github.com/rknightion/genai-otel-bridge/blob/main/ARCHITECTURE.md) —
   durable seams, data model, component interfaces, decision ledger (§16)
-- [`docs/DESIGN.md`](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/DESIGN.md) —
+- [`docs/DESIGN.md`](DESIGN.md) —
   build spec, F1–F47 failure handling, review dispositions
 
 ---
@@ -129,7 +131,7 @@ indexed metadata to the declaring loop. See [Content Governance](./governance.md
 ## See also
 
 - [`ARCHITECTURE.md`](https://github.com/rknightion/genai-otel-bridge/blob/main/ARCHITECTURE.md) — full component specs and decision ledger
-- [`docs/DESIGN.md`](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/DESIGN.md) — failure handling, review dispositions, test plan
+- [`docs/DESIGN.md`](DESIGN.md) — failure handling, review dispositions, test plan
 - [Content Governance](./governance.md)
 - [High Availability](./high-availability.md)
 - [Telemetry reference](./telemetry.md)

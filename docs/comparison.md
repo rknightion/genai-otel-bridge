@@ -1,6 +1,8 @@
 ---
 title: Why This Bridge
 description: A factual, dated account of how genai-otel-bridge differs from a vendor's own console, in-app OpenTelemetry GenAI instrumentation, or shipping prompts to an LLM observability platform — and when to pick each.
+kind: explanation
+reader: operator
 ---
 
 # Why This Bridge

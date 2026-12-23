@@ -21,6 +21,10 @@ Config schema (`config.go`), `${ENV}` / `file:` secret substitution, validation 
   `injectEnvPlaceholders` scans raw YAML text before parsing, so a live `${VAR}` inside a `#` comment
   would require that env var at startup.
 
+- Every unversioned key has a row in `docs/config-reference.md`, in a table headed `Setting`. CI compares
+  the page with `go run ./internal/config/listsettings` in both directions. A new map in `Config` needs a
+  key name in that command.
+
 ## Secret substitution
 
 `${VAR}` and `file:/path` refs become YAML-safe placeholders pre-parse and write into

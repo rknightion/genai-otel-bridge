@@ -1,6 +1,8 @@
 ---
 title: Content Governance
 description: How genai-otel-bridge enforces content-free telemetry — field allow/deny lists, label governance, and cardinality controls.
+kind: explanation
+reader: operator
 ---
 
 # Content Governance

@@ -8,7 +8,7 @@ reader: operator
 # Troubleshooting
 
 This page covers the most common failure modes. For the full engineering-level failure
-taxonomy (F1–F47), see [`docs/DESIGN.md §6`](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/DESIGN.md).
+taxonomy (F1–F47), see [`docs/DESIGN.md §6`](DESIGN.md).
 
 ---
 
@@ -310,4 +310,4 @@ See [Idle and mismatched tenants](./multi-tenancy.md#idle-and-mismatched-tenants
 - [High Availability](./high-availability.md) — leader election and failover
 - [Content Governance](./governance.md) — field governance model
 - [Configuration](./configuration.md) — config reference
-- [`docs/DESIGN.md §6`](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/DESIGN.md) — full F1–F47 failure taxonomy
+- [`docs/DESIGN.md §6`](DESIGN.md) — full F1–F47 failure taxonomy

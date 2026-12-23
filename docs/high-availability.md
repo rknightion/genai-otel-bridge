@@ -1,6 +1,8 @@
 ---
 title: High Availability
 description: Leader election, single-emit safety, checkpoint fencing, and failover behaviour in genai-otel-bridge.
+kind: explanation
+reader: operator
 ---
 
 # High Availability

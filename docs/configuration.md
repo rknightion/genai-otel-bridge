@@ -1,6 +1,8 @@
 ---
 title: Configuration
 description: Narrative walk-through of the genai-otel-bridge config model — emit endpoints, identity, HA, sources, loops, and governance.
+kind: explanation
+reader: operator
 ---
 
 # Configuration

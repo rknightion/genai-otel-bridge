@@ -18,8 +18,8 @@ spec:
   labels:
     severity: critical
   annotations:
-    summary: "genai-otel-bridge {{ $labels.loop }} loop hit auth errors against {{ $labels.source }}"
-    description: "genai_otel_bridge_auth_errors_total increased for the {{ $labels.loop }} loop ({{ $labels.source }} source) in the last 10m: the upstream API rejected the poller's credentials (401/403). Rotate/repair the source API key or scope. See deploy/grafana/README.md."
+    summary: "genai-otel-bridge {{ $labels.io_m7kni_exporter_collector_name }} loop hit auth errors against {{ $labels.source }}"
+    description: "genai_otel_bridge_auth_errors_total increased for the {{ $labels.io_m7kni_exporter_collector_name }} loop ({{ $labels.source }} source) in the last 10m: the upstream API rejected the poller's credentials (401/403). Rotate/repair the source API key or scope. See deploy/grafana/README.md."
   expressions:
     query:
       datasourceUID: grafanacloud-prom
@@ -27,7 +27,7 @@ spec:
       relativeTimeRange: {from: 11m0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: 'sum by (tenant, pipeline, loop, source) (increase(genai_otel_bridge_auth_errors_total[10m])) > 0'
+        expr: 'sum by (tenant, pipeline, io_m7kni_exporter_collector_name, source) (increase(genai_otel_bridge_auth_errors_total[10m])) > 0'
         instant: true
         range: false
         intervalMs: 1000

@@ -16,9 +16,37 @@ The catalogue below is **generated from the code** (`just gen`) and gate-checked
 cannot drift from what the binary actually emits. The **Name** column is the OTLP instrument name.
 Query the **Prometheus name** column instead: the gateway appends a unit suffix, so a unit-`1` gauge
 such as `queue_depth` is exposed as `genai_otel_bridge_queue_depth_ratio`. The **Unit** column is the
-unit the instrument is created with and is empty for the self-observability counters, which have none
+unit the instrument is created with and is empty for the `genai_otel_bridge_` counters, which have none
 (the gate test compares it with `internal/selfobs/metrics.go`). Product samples are emitted with an
 empty wire unit, so their Prometheus name is their name; their Unit cell is descriptive only.
+
+### Names shared with other exporters
+
+The `io.m7kni.exporter.*` metrics and the `io.m7kni.exporter.collector.name` attribute are the names every
+exporter uses to report on itself. A collector is one polling loop. They are defined in the shared
+registry that `telemetry/registry/manifest.yaml` pins.
+
+- `collector.last_success.timestamp` is the time a collection last finished without failing, after its
+  data was emitted and its checkpoint saved. It is absent until the first success. How far behind the data
+  is belongs to `genai_otel_bridge_window_lag_seconds`.
+- `collector.duration` times the fetch from the upstream, not the emit. Failed fetches carry `error.type`.
+- `collector.errors` counts failures on the collection side: `_OTHER`, `auth`, `timeout`,
+  `quota_exceeded`, `granularity_unexpected`, `scope_assertion` and `checkpoint_load`. Emit and checkpoint
+  save failures stay in `genai_otel_bridge_emit_errors_total`.
+
+#### Upgrading to the shared names
+
+This is a breaking change with no period in which both names exist. Import the new dashboard, alert
+rules and recording rules when you upgrade, and update your own queries, routes and silences.
+
+| Old Prometheus name | New Prometheus name | Old OTLP name | New OTLP name |
+|---|---|---|---|
+| `genai_otel_bridge_last_success_timestamp_seconds` | `io_m7kni_exporter_collector_last_success_timestamp_seconds` | `genai_otel_bridge_last_success_timestamp_seconds` | `io.m7kni.exporter.collector.last_success.timestamp` |
+| label `loop` | label `io_m7kni_exporter_collector_name` | attribute `loop` | attribute `io.m7kni.exporter.collector.name` |
+
+The last success value also changes meaning: it was the end of the last handled window, and is now
+the time the collection finished, so a loop that falls behind is now caught by the
+`GenaiOtelBridgeWindowLagGrowing` alert. Checkpoints hold no metric names, so they carry over unchanged.
 
 ### OTLP resource attributes and Prometheus labels
 
@@ -97,34 +125,36 @@ histogram is unchanged.
 
 | Name | Prometheus name | Kind | Unit | Labels / attributes | Depends on | Description |
 |------|-----------------|------|------|---------------------|-----------|-------------|
-| `genai_otel_bridge_auth_errors_total` | `genai_otel_bridge_auth_errors_total` | counter | — | loop, source, tenant, pipeline | — | upstream source API responded 401/403 — a credential failure |
-| `genai_otel_bridge_bucket_revised_after_settle_age_seconds` | `genai_otel_bridge_bucket_revised_after_settle_age_seconds` | histogram | s | loop, tenant, pipeline | — | base2 exponential histogram: age (now − bucketEnd) of a settled bucket observed to change after bucket_settle |
-| `genai_otel_bridge_bucket_revised_after_settle_total` | `genai_otel_bridge_bucket_revised_after_settle_total` | counter | — | source, loop, tenant, pipeline | — | settled buckets observed to change value after settle (late arrival beyond bucket_settle) |
-| `genai_otel_bridge_emit_errors_total` | `genai_otel_bridge_emit_errors_total` | counter | — | source, loop, kind, tenant, pipeline | — | emit errors by kind |
+| `genai_otel_bridge_auth_errors_total` | `genai_otel_bridge_auth_errors_total` | counter | — | io.m7kni.exporter.collector.name, source, tenant, pipeline | — | upstream source API responded 401/403 — a credential failure |
+| `genai_otel_bridge_bucket_revised_after_settle_age_seconds` | `genai_otel_bridge_bucket_revised_after_settle_age_seconds` | histogram | s | io.m7kni.exporter.collector.name, tenant, pipeline | — | base2 exponential histogram: age (now − bucketEnd) of a settled bucket observed to change after bucket_settle |
+| `genai_otel_bridge_bucket_revised_after_settle_total` | `genai_otel_bridge_bucket_revised_after_settle_total` | counter | — | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | settled buckets observed to change value after settle (late arrival beyond bucket_settle) |
+| `genai_otel_bridge_emit_errors_total` | `genai_otel_bridge_emit_errors_total` | counter | — | source, io.m7kni.exporter.collector.name, kind, tenant, pipeline | — | emit errors by kind |
 | `genai_otel_bridge_emit_partial_success_rejected_total` | `genai_otel_bridge_emit_partial_success_rejected_total` | counter | — | plane, tenant, pipeline | — | data points or log records the gateway rejected via an OTLP 200 partial_success response (rejected_data_points/rejected_log_records) |
 | `genai_otel_bridge_emit_request_duration_seconds` | `genai_otel_bridge_emit_request_duration_seconds` | histogram | s | plane, status_class, tenant, pipeline | — | base2 exponential histogram: outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs) |
-| `genai_otel_bridge_emitted_logs_total` | `genai_otel_bridge_emitted_logs_total` | counter | — | source, loop, tenant, pipeline | — | log records emitted (logs-export loop) |
-| `genai_otel_bridge_emitted_total` | `genai_otel_bridge_emitted_total` | counter | — | source, loop, tenant, pipeline | — | samples emitted |
+| `genai_otel_bridge_emitted_logs_total` | `genai_otel_bridge_emitted_logs_total` | counter | — | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | log records emitted (logs-export loop) |
+| `genai_otel_bridge_emitted_total` | `genai_otel_bridge_emitted_total` | counter | — | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | samples emitted |
 | `genai_otel_bridge_go_heap_inuse_bytes` | `genai_otel_bridge_go_heap_inuse_bytes` | gauge | By | — | — | bytes in in-use heap spans (runtime.MemStats.HeapInuse) |
 | `genai_otel_bridge_go_memory_limit_bytes` | `genai_otel_bridge_go_memory_limit_bytes` | gauge | By | — | — | the Go runtime soft memory limit (GOMEMLIMIT); 0 when no limit is set |
-| `genai_otel_bridge_guard_dropped_total` | `genai_otel_bridge_guard_dropped_total` | counter | — | source, loop, tenant, pipeline | — | data points or log records dropped by the governance guard |
-| `genai_otel_bridge_last_success_timestamp_seconds` | `genai_otel_bridge_last_success_timestamp_seconds` | gauge | s | source, loop, tenant, pipeline | — | unix time of the last fully handled window |
+| `genai_otel_bridge_guard_dropped_total` | `genai_otel_bridge_guard_dropped_total` | counter | — | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | data points or log records dropped by the governance guard |
 | `genai_otel_bridge_leader` | `genai_otel_bridge_leader_ratio` | gauge | 1 | — | — | 1 while this replica holds leadership, 0 while it is a standby; recorded by every replica from startup |
-| `genai_otel_bridge_loop_degraded` | `genai_otel_bridge_loop_degraded_ratio` | gauge | 1 | source, loop, reason, tenant, pipeline | — | 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends |
-| `genai_otel_bridge_metadata_fields_omitted_total` | `genai_otel_bridge_metadata_fields_omitted_total` | counter | — | source, loop, reason, tenant, pipeline | — | Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again. |
-| `genai_otel_bridge_metadata_selected_bytes_total` | `genai_otel_bridge_metadata_selected_bytes_total` | counter | — | source, loop, tenant, pipeline | — | UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again. |
+| `genai_otel_bridge_loop_degraded` | `genai_otel_bridge_loop_degraded_ratio` | gauge | 1 | source, io.m7kni.exporter.collector.name, reason, tenant, pipeline | — | 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends |
+| `genai_otel_bridge_metadata_fields_omitted_total` | `genai_otel_bridge_metadata_fields_omitted_total` | counter | — | source, io.m7kni.exporter.collector.name, reason, tenant, pipeline | — | Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again. |
+| `genai_otel_bridge_metadata_selected_bytes_total` | `genai_otel_bridge_metadata_selected_bytes_total` | counter | — | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again. |
 | `genai_otel_bridge_new_label_values_total` | `genai_otel_bridge_new_label_values_total` | counter | — | series, tenant, pipeline | — | new label-value combinations seen per series |
-| `genai_otel_bridge_queue_depth` | `genai_otel_bridge_queue_depth_ratio` | gauge | 1 | source, loop, tenant, pipeline | — | 1 while a batch is queued or being emitted, else 0 |
-| `genai_otel_bridge_samples_capped_total` | `genai_otel_bridge_samples_capped_total` | counter | — | source, loop, reason, tenant, pipeline | — | samples suppressed by the DPM cap (coalesced last-write-wins per series-minute) |
-| `genai_otel_bridge_samples_skipped_total` | `genai_otel_bridge_samples_skipped_total` | counter | — | source, loop, reason, tenant, pipeline | — | data points or log records skipped with a counted gap |
+| `genai_otel_bridge_queue_depth` | `genai_otel_bridge_queue_depth_ratio` | gauge | 1 | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | 1 while a batch is queued or being emitted, else 0 |
+| `genai_otel_bridge_samples_capped_total` | `genai_otel_bridge_samples_capped_total` | counter | — | source, io.m7kni.exporter.collector.name, reason, tenant, pipeline | — | samples suppressed by the DPM cap (coalesced last-write-wins per series-minute) |
+| `genai_otel_bridge_samples_skipped_total` | `genai_otel_bridge_samples_skipped_total` | counter | — | source, io.m7kni.exporter.collector.name, reason, tenant, pipeline | — | data points or log records skipped with a counted gap |
 | `genai_otel_bridge_scope_assertion_total` | `genai_otel_bridge_scope_assertion_total` | counter | — | result, tenant, pipeline | — | scope assertion calls by result: matched, mismatch, unverifiable or error; tenant shape only |
 | `genai_otel_bridge_scope_match_write_failures_total` | `genai_otel_bridge_scope_match_write_failures_total` | counter | — | tenant, pipeline | — | failed saves of a pipeline's remembered scope match, including clears and retry attempts; a failed clear may leave a stale match for the next leader to restore; tenant shape only |
 | `genai_otel_bridge_scope_state` | `genai_otel_bridge_scope_state` | gauge | — | state, tenant, pipeline | — | 1 for the scope gate's current state (matched, unverified or mismatched) and 0 for the others; all 0 with no result, which is what a replica that is not leading reports; tenant shape only |
-| `genai_otel_bridge_source_capability_total` | `genai_otel_bridge_source_capability_total` | counter | — | source, loop, graph, state, tenant, pipeline | — | source capability or permission condition by graph and closed state: endpoint-absent, plan-unsupported, permission-denied, no-data, transient-404, or schema-changed. endpoint-absent and plan-unsupported are enumerated but currently producerless because one 404 cannot distinguish them from a transient failure; steady versus intermittent increments remain a query-time judgement |
-| `genai_otel_bridge_source_data_incomplete_total` | `genai_otel_bridge_source_data_incomplete_total` | counter | — | source, loop, reason, tenant, pipeline | — | source data was incomplete for a closed reason: window_truncated, sessions_truncated, backfill_skipped, window_oversize, span_stats_unavailable, duplicate_dimension, trace_id_unparsed, line_oversize, line_unparseable, export_stuck, export_failed, or endpoint_unavailable |
+| `genai_otel_bridge_source_capability_total` | `genai_otel_bridge_source_capability_total` | counter | — | source, io.m7kni.exporter.collector.name, graph, state, tenant, pipeline | — | source capability or permission condition by graph and closed state: endpoint-absent, plan-unsupported, permission-denied, no-data, transient-404, or schema-changed. endpoint-absent and plan-unsupported are enumerated but currently producerless because one 404 cannot distinguish them from a transient failure; steady versus intermittent increments remain a query-time judgement |
+| `genai_otel_bridge_source_data_incomplete_total` | `genai_otel_bridge_source_data_incomplete_total` | counter | — | source, io.m7kni.exporter.collector.name, reason, tenant, pipeline | — | source data was incomplete for a closed reason: window_truncated, sessions_truncated, backfill_skipped, window_oversize, span_stats_unavailable, duplicate_dimension, trace_id_unparsed, line_oversize, line_unparseable, export_stuck, export_failed, or endpoint_unavailable |
 | `genai_otel_bridge_tenant_blocked` | `genai_otel_bridge_tenant_blocked` | gauge | — | tenant, reason | — | 1 while a tenant is not built for the reason (secret_unreadable: a secret file could not be read; duplicate_key: a target's source API key is also another target's), else 0; recorded at assembly by every replica from its own read of the secrets; tenant shape only, never labelled with pipeline |
 | `genai_otel_bridge_upstream_request_duration_seconds` | `genai_otel_bridge_upstream_request_duration_seconds` | histogram | s | target, method, status_class, tenant, pipeline | — | base2 exponential histogram: outbound request latency to upstream source APIs (time to response headers) |
-| `genai_otel_bridge_window_lag_seconds` | `genai_otel_bridge_window_lag_seconds` | gauge | s | source, loop, tenant, pipeline | — | now minus the watermark frontier |
+| `genai_otel_bridge_window_lag_seconds` | `genai_otel_bridge_window_lag_seconds` | gauge | s | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | now minus the watermark frontier |
+| `io.m7kni.exporter.collector.duration` | `io_m7kni_exporter_collector_duration_seconds` | histogram | s | source, io.m7kni.exporter.collector.name, error.type, tenant, pipeline | — | base2 exponential histogram: Time one collection took, whether it succeeded or failed. |
+| `io.m7kni.exporter.collector.errors` | `io_m7kni_exporter_collector_errors_total` | counter | {error} | source, io.m7kni.exporter.collector.name, error.type, tenant, pipeline | — | Errors a collector met, including those that did not fail the whole collection. |
+| `io.m7kni.exporter.collector.last_success.timestamp` | `io_m7kni_exporter_collector_last_success_timestamp_seconds` | gauge | s | source, io.m7kni.exporter.collector.name, tenant, pipeline | — | Unix time at which the collector last finished a collection without failing. |
 
 #### Traces
 

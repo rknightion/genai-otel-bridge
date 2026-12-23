@@ -80,6 +80,13 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Track the shared exporter registry in rknightion/.github.",
+      "managerFilePatterns": ["/^telemetry/registry/manifest\\.yaml$/"],
+      "matchStrings": ["https://github\\.com/(?<depName>rknightion/\\.github)\\.git@(?<currentValue>v[^\\[]+)\\["],
+      "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
       "description": "Pinned justfile tool versions; each assignment declares its own Renovate datasource and package metadata.",
       "managerFilePatterns": ["/^justfile$/"],
       "matchStrings": [

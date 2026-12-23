@@ -141,9 +141,9 @@ func TestSourceHooksSeparateSameNamedLoops(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, labels := range map[string]string{
-		"bucket_revised_after_settle_total": "loop=analytics,source=",
-		"source_capability_total":           "graph=metadata/fixture,loop=groups,source=",
-		"source_data_incomplete_total":      "loop=groups,reason=window_truncated,source=",
+		"bucket_revised_after_settle_total": "io.m7kni.exporter.collector.name=analytics,source=",
+		"source_capability_total":           "graph=metadata/fixture,io.m7kni.exporter.collector.name=groups,source=",
+		"source_data_incomplete_total":      "io.m7kni.exporter.collector.name=groups,reason=window_truncated,source=",
 	} {
 		got := map[string]int64{}
 		for _, sm := range rm.ScopeMetrics {

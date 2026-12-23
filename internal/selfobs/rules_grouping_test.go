@@ -25,6 +25,7 @@ var perPipelineRules = []string{
 	"alertrule-loop-degraded.yaml",
 	"alertrule-poller-stale.yaml",
 	"alertrule-queue-backpressure.yaml",
+	"alertrule-window-lag.yaml",
 	"alertrule-window-truncated.yaml",
 	"alertrule-cardinality-spike.yaml",
 	"alertrule-partial-reject.yaml",
@@ -111,6 +112,7 @@ func TestBundledRuleGroupings(t *testing.T) {
 	}
 
 	for _, want := range []struct{ file, title, forDur, severity, metric string }{
+		{"alertrule-window-lag.yaml", "GenaiOtelBridgeWindowLagGrowing", "15m", "warning", "genai_otel_bridge_window_lag_seconds"},
 		{"alertrule-scope-mismatched.yaml", "GenaiOtelBridgeScopeMismatched", "5m", "critical", "genai_otel_bridge_scope_state"},
 		{"alertrule-tenant-blocked.yaml", "GenaiOtelBridgeTenantBlocked", "5m", "critical", "genai_otel_bridge_tenant_blocked"},
 		{"alertrule-scope-assertion-errors.yaml", "GenaiOtelBridgeScopeAssertionErrors", "30m", "warning", "genai_otel_bridge_scope_assertion_total"},
@@ -142,11 +144,22 @@ func TestBundledRuleGroupings(t *testing.T) {
 	}
 }
 
+// A replica that loses leadership keeps exporting its last window lag, so the rule reads the leader only.
+func TestWindowLagAlertReadsTheLeaderOnly(t *testing.T) {
+	es, _ := exprs(t, "../../deploy/grafana/self-obs/alertrule-window-lag.yaml")
+	e := strings.Join(es, "\n")
+	lag := regexp.MustCompile(`genai_otel_bridge_window_lag_seconds(\{[^}]*\})?`).FindAllString(e, -1)
+	led := regexp.MustCompile(`genai_otel_bridge_window_lag_seconds(\{[^}]*\})? and on \(service_instance_id\) \(genai_otel_bridge_leader_ratio == 1\)`).FindAllString(e, -1)
+	if len(lag) == 0 || len(led) != len(lag) {
+		t.Fatalf("%d of %d lag selectors are filtered to the leader: %s", len(led), len(lag), e)
+	}
+}
+
 func TestExportAlertPreservesFailureReasons(t *testing.T) {
 	es, _ := exprs(t, "../../deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml")
 	e := strings.Join(es, "\n")
 	group := byClauseRe.FindStringSubmatch(e)
-	for _, label := range []string{"source", "loop", "reason"} {
+	for _, label := range []string{"source", "io_m7kni_exporter_collector_name", "reason"} {
 		if group == nil || !hasLabel(group[1], label) {
 			t.Errorf("export alert loses %s: %s", label, e)
 		}

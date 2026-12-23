@@ -66,7 +66,7 @@ green, `1.5–2` yellow, `>2` red, uniform across every loop with **no hardcoded
 per-deployment constants**. The freshness/upstream-ratio panels need the recording rules pushed
 (deploy the whole dir). The basic age/lag/liveness panels are computed inline and need no rules.
 
-Note: `emitted`/`emitted_logs`/`last_success_timestamp`/`window_lag` are recorded only on a
+Note: `emitted`/`emitted_logs`/`collector.last_success.timestamp`/`window_lag` are recorded only on a
 **successful** emit (the watermark must leave zero), so those panels read "No data" until a loop has
 committed at least once — empty there is a real signal that emit is failing, not a broken panel.
 
@@ -80,7 +80,7 @@ The `self-obs/` dir ships **twenty** alerts (push the whole dir with `gcx resour
 
 | Alert | Severity | Fires when |
 |-------|----------|------------|
-| `GenaiOtelBridgeLeaderAbsent` | critical | `absent_over_time(genai_otel_bridge_last_success_timestamp_seconds[15m])` or no replica reporting `genai_otel_bridge_leader_ratio == 1` — no replica has emitted in 15m, or none can lead (poller down / never reached a first commit / lease unavailable). |
+| `GenaiOtelBridgeLeaderAbsent` | critical | `absent_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m])` or no replica reporting `genai_otel_bridge_leader_ratio == 1` — no replica has emitted in 15m, or none can lead (poller down / never reached a first commit / lease unavailable). |
 | `GenaiOtelBridgePollerStale` | warning | a loop's last-success age exceeds **2× its own trailing-6h p90 baseline AND 300s** — staler than normal *for that loop* — **OR exceeds the 3h absolute ceiling**. The relative arm is self-relative, so it does not false-positive on the slow log-export loops; the ceiling keeps a permanent stall firing (see below). |
 | `GenaiOtelBridgeEmitFailing` | critical | fatal emit errors (`retryable_exhausted`/`checkpoint_*`/`granularity_unexpected`/`bad_encoding`/`unknown_4xx`; the benign `collect` upstream-fetch retries are excluded) in 10m. `unknown_4xx` = an unrecognised non-retryable 4xx from the OTLP gateway (e.g. a rotated/invalid emit token). |
 | `GenaiOtelBridgeAuthErrors` | critical | `increase(genai_otel_bridge_auth_errors_total[10m]) > 0` — upstream returned 401/403 (credential failure). |
@@ -91,8 +91,9 @@ The `self-obs/` dir ships **twenty** alerts (push the whole dir with `gcx resour
 | `GenaiOtelBridgeDataLoss` | warning | samples skipped for a real-loss reason (`too_old`/`payload_too_large`/`duplicate_timestamp`); benign reasons excluded. |
 | `GenaiOtelBridgeBucketRevisedAfterSettle` | warning | >30 settled buckets/h still changing after `bucket_settle` — late arrivals; widen the loop's `bucket_settle`. |
 | `GenaiOtelBridgeQueueBackpressure` | warning | `genai_otel_bridge_queue_depth_ratio > 0` sustained 15m — emit can't keep up with collect. |
+| `GenaiOtelBridgeWindowLagGrowing` | warning | A loop still commits but falls behind: the lowest `genai_otel_bridge_window_lag_seconds` of the last 2h is more than 30m above the lowest of the last 7d, for 15m. Self-relative, so a long `bucket_settle` cancels out. |
 | `GenaiOtelBridgeCardinalitySpike` | warning | sustained creation of new label-value combos on a series — a cardinality early-warning. |
-| `GenaiOtelBridgeLoopDegraded` | warning | `max by (loop, reason) (genai_otel_bridge_loop_degraded_ratio) == 1` for 15m — a loop is held in the degraded state. The gauge has OTLP unit `1`, so the gateway exposes it with the `_ratio` suffix (as for `queue_depth`). |
+| `GenaiOtelBridgeLoopDegraded` | warning | `max by (io_m7kni_exporter_collector_name, reason) (genai_otel_bridge_loop_degraded_ratio) == 1` for 15m — a loop is held in the degraded state. The gauge has OTLP unit `1`, so the gateway exposes it with the `_ratio` suffix (as for `queue_depth`). |
 | `GenaiOtelBridgePartialSuccessRejected` | warning | `increase(genai_otel_bridge_emit_partial_success_rejected_total[10m]) > 0` — the gateway rejected records inside a 200 `partial_success` response (the emit looked successful; this counter is the only signal). |
 | `GenaiOtelBridgeNoStandby` | warning | fewer than 2 replicas self-reporting `genai_otel_bridge_leader_ratio` — no failover headroom (expected on intentionally single-replica dev stacks). |
 | `GenaiOtelBridgeMemoryNearLimit` | warning | `genai_otel_bridge_go_heap_inuse_bytes` above 85% of `genai_otel_bridge_go_memory_limit_bytes` for 15m. |
@@ -103,7 +104,7 @@ The `self-obs/` dir ships **twenty** alerts (push the whole dir with `gcx resour
 
 ### Tenant and pipeline grouping
 
-In the tenant shape every per-pipeline self-metric carries `tenant` and `pipeline` beside `source` and `loop`. So the per-pipeline rules (auth errors, bucket revised after settle, data loss, emit failing, loop degraded, poller stale, queue backpressure, window truncated, cardinality spike, partial reject, incomplete export) and the recording rules freshness ratio, last-success age, its 6h baseline, scrape healthy and window-truncated rate group by `tenant, pipeline` as well, so two pipelines never merge into one alert. A series with no `tenant` label (a legacy install) is grouped, and so judged, exactly as before. The window-truncated rules are per pipeline because the Portkey `groups` loop, which the tenant shape keeps, fires `window_truncated`.
+In the tenant shape every per-pipeline self-metric carries `tenant` and `pipeline` beside `source` and `io_m7kni_exporter_collector_name`. So the per-pipeline rules (auth errors, bucket revised after settle, data loss, emit failing, loop degraded, poller stale, queue backpressure, window truncated, cardinality spike, partial reject, incomplete export) and the recording rules freshness ratio, last-success age, its 6h baseline, scrape healthy and window-truncated rate group by `tenant, pipeline` as well, so two pipelines never merge into one alert. A series with no `tenant` label (a legacy install) is grouped, and so judged, exactly as before. The window-truncated rules are per pipeline because the Portkey `groups` loop, which the tenant shape keeps, fires `window_truncated`.
 
 `GenaiOtelBridgePollerStale` and the baseline recording rule judge a tenant-shape pipeline only while `genai_otel_bridge_scope_state{state="matched"}` is 1 for it (an `and on (tenant, pipeline)` join), because an unverified or mismatched pipeline is held back on purpose and its age grows by design. A second branch, `tenant=""`, keeps a series with no tenant label judged as today. `self-obs/sim_poller_stale.py` proves the gate's arithmetic; `TestBundledRuleGroupings` pins the join.
 
@@ -134,7 +135,7 @@ when any selected loop's age exceeds the same ceiling.
 `GenaiOtelBridgeWindowTruncatedDroppingRecords` fires (`severity: warning`) when the LangSmith `runs`
 loop truncates a window — it advanced past undrained records with a counted gap, so records were
 dropped. Only `runs` emits `window_truncated`; the Portkey `logs_export` loop parks an oversize window
-instead (see the export-pipeline alert below). Query: `sum by (loop) (increase(genai_otel_bridge_source_data_incomplete_total{reason="window_truncated"}[10m])) > 0`.
+instead (see the export-pipeline alert below). Query: `sum by (io_m7kni_exporter_collector_name) (increase(genai_otel_bridge_source_data_incomplete_total{reason="window_truncated"}[10m])) > 0`.
 The truncated COUNT is unknowable by construction (we stop at the page cap), so it's an event signal.
 Remedy: raise `settings.max_pages_per_window` or shrink `settings.window` on the `runs` loop.
 
@@ -147,7 +148,7 @@ lifecycle cannot produce the target's data; check the export-job status and retr
 `settings.max_pages_per_window`: the loop fires the counter once, parks the window and stops advancing.
 Nothing was dropped. Shrink `settings.window`; the block clears when the window changes.
 
-Query: `sum by (tenant, pipeline, source, loop, reason) (increase(genai_otel_bridge_source_data_incomplete_total{reason=~"export_failed|export_stuck|window_oversize"}[15m])) > 0`.
+Query: `sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (increase(genai_otel_bridge_source_data_incomplete_total{reason=~"export_failed|export_stuck|window_oversize"}[15m])) > 0`.
 
 ## Workspace-scope permission alert
 
@@ -156,7 +157,7 @@ Query: `sum by (tenant, pipeline, source, loop, reason) (increase(genai_otel_bri
 increases in 15m. The loop deliberately refuses to emit data until the configured credential and
 expected workspace scope agree; check a recent key rotation and the scope configuration.
 
-Query: `sum by (loop) (increase(genai_otel_bridge_source_capability_total{graph="workspace_scope",state="permission-denied"}[15m])) > 0`.
+Query: `sum by (io_m7kni_exporter_collector_name) (increase(genai_otel_bridge_source_capability_total{graph="workspace_scope",state="permission-denied"}[15m])) > 0`.
 
 Capability states `endpoint-absent` and `plan-unsupported` are valid contract values but are currently
 producerless, so they have no series. A single 404 cannot distinguish those outcomes; interpret steady
@@ -180,7 +181,7 @@ Zero `portkey_api_requests` could mean a genuine quiet period OR a downed poller
 alerts with the poller-health recording rules:
 
 - **`genai_otel_bridge:scrape_healthy`** — 1 when the leader's last successful collect+emit is recent.
-- **`genai_otel_bridge:scrape_present`** — 1 if `genai_otel_bridge_last_success_timestamp_seconds` was exported in the last 15m
+- **`genai_otel_bridge:scrape_present`** — 1 if `io_m7kni_exporter_collector_last_success_timestamp_seconds` was exported in the last 15m
   (missing entirely ⇒ leader gone, distinct from stale).
 - **`genai_otel_bridge_window_lag_seconds`** — gap from now to the last emitted bucket; rising ⇒ poller falling behind.
 
@@ -190,7 +191,7 @@ sum_over_time(portkey_api_requests[15m]) == 0 and on() genai_otel_bridge:scrape_
 # poller stale
 genai_otel_bridge:scrape_healthy == 0
 # leader gone (use absent, not just staleness — F46)
-absent_over_time(genai_otel_bridge_last_success_timestamp_seconds[15m])
+absent_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m])
 ```
 
 ## Grafana-staff actions required at deploy time

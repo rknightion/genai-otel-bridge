@@ -29,7 +29,7 @@ Two counters in **Cardinality & governance** give cumulative totals on current r
 To inspect recent omissions use the following query.
 
 ```promql
-sum by (tenant, pipeline, source, loop, reason) (
+sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (
   increase(genai_otel_bridge_metadata_fields_omitted_total[15m])
 )
 ```
@@ -75,7 +75,7 @@ Common reasons:
 ## Stale watermark and window lag
 
 **Symptom:** `GenaiOtelBridgePollerStale` fires. `genai_otel_bridge_window_lag_seconds` is rising
-for one or more loops. `genai_otel_bridge_last_success_timestamp_seconds` is not advancing.
+for one or more loops. `io_m7kni_exporter_collector_last_success_timestamp_seconds` is not advancing.
 
 **Cause:** the loop is not successfully collecting and emitting. Possible causes:
 
@@ -141,7 +141,7 @@ cycle, the loop errors loudly and does not advance its watermark.
 
 ## Leader absent / no emission
 
-**Symptom:** `GenaiOtelBridgeLeaderAbsent` fires. `genai_otel_bridge_last_success_timestamp_seconds`
+**Symptom:** `GenaiOtelBridgeLeaderAbsent` fires. `io_m7kni_exporter_collector_last_success_timestamp_seconds`
 is absent for 15 minutes. No data in Mimir/Loki from the bridge.
 
 **Possible causes:**

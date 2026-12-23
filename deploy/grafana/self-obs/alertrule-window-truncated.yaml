@@ -16,8 +16,8 @@ spec:
   labels:
     severity: warning
   annotations:
-    summary: "genai-otel-bridge {{ if $labels.source }}{{ $labels.source }}/{{ end }}{{ $labels.loop }} is dropping records (window exceeded max_pages_per_window)"
-    description: "The {{ $labels.loop }} loop truncated >=1 polling window in the last 10m and advanced past undrained records (counted gap). Raise settings.max_pages_per_window or shrink settings.window. See deploy/grafana/README.md."
+    summary: "genai-otel-bridge {{ if $labels.source }}{{ $labels.source }}/{{ end }}{{ $labels.io_m7kni_exporter_collector_name }} is dropping records (window exceeded max_pages_per_window)"
+    description: "The {{ $labels.io_m7kni_exporter_collector_name }} loop truncated >=1 polling window in the last 10m and advanced past undrained records (counted gap). Raise settings.max_pages_per_window or shrink settings.window. See deploy/grafana/README.md."
   expressions:
     query:
       datasourceUID: grafanacloud-prom
@@ -25,7 +25,7 @@ spec:
       relativeTimeRange: {from: 11m0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: 'sum by (tenant, pipeline, source, loop) (increase(genai_otel_bridge_source_data_incomplete_total{reason="window_truncated"}[10m])) > 0'
+        expr: 'sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (increase(genai_otel_bridge_source_data_incomplete_total{reason="window_truncated"}[10m])) > 0'
         instant: true
         range: false
         intervalMs: 1000

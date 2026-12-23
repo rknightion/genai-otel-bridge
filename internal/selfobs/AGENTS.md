@@ -12,7 +12,10 @@ config into selfobs structs and `internal/app` wires observers.
   OTLP). Traces share the same endpoint/creds.
 - **`status_class` is `2xx`..`5xx` or `error`**, never raw codes or paths. Request totals/ratios come
   from `histogram_count(rate(...))` (no separate request counter).
-- Per-loop metrics carry `source` + `loop` (`internal/loopid.ID`); hook counters keep bare `Key().Loop`.
+- Every metric about one collector (a loop) carries `source` + `io.m7kni.exporter.collector.name`
+  (`internal/loopid.ID`); hook counters keep bare `Key().Loop`. Spans and logs still say `loop`. The
+  `io.m7kni.exporter.*` names come from the shared registry, and `TestInstrumentsMatchTelemetryRegistry`
+  compares the registry with the instruments.
   `(*Metrics).With(tenant, pipeline)` appends pipeline labels when non-empty (`With("", "")` preserves
   legacy series; `leader` and memory gauges are never labelled).
 - `TenantBlocked` (`genai_otel_bridge_tenant_blocked`) carries `{tenant, reason}` only (never `pipeline`).

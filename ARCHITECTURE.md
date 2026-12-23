@@ -444,7 +444,7 @@ The tool is on the production critical path, so it observes itself as a first-cl
 - **Self-metrics** (via the OTel-Go SDK, all `genai_otel_bridge_`-prefixed — the authoritative
   catalogue is `internal/selfobs/signals.go`, rendered into `docs/telemetry.md` and held in lockstep
   with the live instruments by `TestSelfObsSignalsParity`): the staleness/progress gauges
-  `last_success_timestamp_seconds`, `window_lag_seconds`, `queue_depth`, `loop_degraded`; the throughput/gap counters
+  `io.m7kni.exporter.collector.last_success.timestamp`, `window_lag_seconds`, `queue_depth`, `loop_degraded`; the throughput/gap counters
   `emitted_total`, `emitted_logs_total`, `samples_skipped_total`, `emit_errors_total` (by `kind` —
   `kind="collect"` is the transient-Collect-failure counter), `guard_dropped_total`,
   `samples_capped_total`, `new_label_values_total`, `source_capability_total`,

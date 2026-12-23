@@ -38,6 +38,7 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/selfobs"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 	"github.com/rknightion/genai-otel-bridge/internal/source/portkey"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 	"github.com/rknightion/genai-otel-bridge/internal/tenancy"
 )
 
@@ -58,9 +59,21 @@ const (
 // gateChecks is every check in a fixed order.
 var gateChecks = []string{checkDelivery, checkSlug, checkSelfEndpoint, checkSelfIdentity}
 
-// selfMetricPrefix is the name prefix of every self-telemetry metric (selfobs.NewMetrics). Any other
-// metric name is product telemetry.
+// selfMetricPrefix is the name prefix of the exporter's own self-telemetry metrics (selfobs.NewMetrics).
 const selfMetricPrefix = "genai_otel_bridge_"
+
+// sharedSelfMetrics are the other self-telemetry names, the ones shared between exporters. They are
+// listed one by one: the rest of their namespace counts as product telemetry.
+var sharedSelfMetrics = []string{
+	semconv.IoM7kniExporterCollectorLastSuccessTimestampName,
+	semconv.IoM7kniExporterCollectorDurationName,
+	semconv.IoM7kniExporterCollectorErrorsName,
+}
+
+// selfMetric reports whether name is self-telemetry. Any other metric name is product telemetry.
+func selfMetric(name string) bool {
+	return strings.HasPrefix(name, selfMetricPrefix) || slices.Contains(sharedSelfMetrics, name)
+}
 
 // gateTenant is one tenant of the gate: one target, its scope (the workspace its key reads), its API key,
 // its destination credential and the marker its workspace's data carries.
@@ -523,8 +536,8 @@ func slugCheck(reqs []vendorRequest, tenants []gateTenant) []finding {
 	return dedupeFindings(out)
 }
 
-// selfEndpointCheck: no payload under the self credential carries a product metric (any name outside
-// selfMetricPrefix), a log record or a genai_otel_bridge.pipeline resource. Subject: the pipeline the
+// selfEndpointCheck: no payload under the self credential carries a product metric (any name selfMetric
+// does not know), a log record or a genai_otel_bridge.pipeline resource. Subject: the pipeline the
 // resource names, or "self".
 func selfEndpointCheck(payloads []otlpPayload, selfCred string) []finding {
 	var out []finding
@@ -544,7 +557,7 @@ func selfEndpointCheck(payloads []otlpPayload, selfCred string) []finding {
 				out = append(out, finding{checkSelfEndpoint, subject, "log records"})
 			}
 			for _, m := range r.Metrics {
-				if !strings.HasPrefix(m, selfMetricPrefix) {
+				if !selfMetric(m) {
 					out = append(out, finding{checkSelfEndpoint, subject, "product metric " + m})
 				}
 			}

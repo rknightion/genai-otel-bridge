@@ -15,34 +15,36 @@ bounded enum or a configured low-cardinality name, so each is safe as a label.
 
 | Metric | Instrument | Unit | Attributes | Description |
 | --- | --- | --- | --- | --- |
-| `genai_otel_bridge_auth_errors_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | upstream source API responded 401/403 - a credential failure (wrong/expired key, missing scope) distinct from a slow/erroring endpoint; alert on rate(...) > 0 |
-| `genai_otel_bridge_bucket_revised_after_settle_age_seconds` | histogram | `s` | `loop`, `pipeline`, `tenant` | age (now - bucketEnd) of a settled bucket observed to change after bucket_settle - how late the late arrival is |
-| `genai_otel_bridge_bucket_revised_after_settle_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | settled buckets observed to change value after settle (late arrival beyond bucket_settle) |
-| `genai_otel_bridge_emit_errors_total` | counter | - | `kind`, `loop`, `pipeline`, `source`, `tenant` | emit errors by kind |
+| `genai_otel_bridge_auth_errors_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | upstream source API responded 401/403 - a credential failure (wrong/expired key, missing scope) distinct from a slow/erroring endpoint; alert on rate(...) > 0 |
+| `genai_otel_bridge_bucket_revised_after_settle_age_seconds` | histogram | `s` | `io.m7kni.exporter.collector.name`, `pipeline`, `tenant` | age (now - bucketEnd) of a settled bucket observed to change after bucket_settle - how late the late arrival is |
+| `genai_otel_bridge_bucket_revised_after_settle_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | settled buckets observed to change value after settle (late arrival beyond bucket_settle) |
+| `genai_otel_bridge_emit_errors_total` | counter | - | `io.m7kni.exporter.collector.name`, `kind`, `pipeline`, `source`, `tenant` | emit errors by kind |
 | `genai_otel_bridge_emit_partial_success_rejected_total` | counter | - | `pipeline`, `plane`, `tenant` | data points or log records the gateway rejected via an OTLP 200 partial_success response (rejected_data_points/rejected_log_records) - bypasses the 4xx reject taxonomy (emit returned success), so this is its only alertable signal; alert on rate(...) > 0 |
 | `genai_otel_bridge_emit_request_duration_seconds` | histogram | `s` | `pipeline`, `plane`, `status_class`, `tenant` | outbound OTLP emit request latency (per POST attempt to /v1/metrics or /v1/logs) |
-| `genai_otel_bridge_emitted_logs_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | log records emitted (logs-export loop) |
-| `genai_otel_bridge_emitted_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | samples emitted |
+| `genai_otel_bridge_emitted_logs_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | log records emitted (logs-export loop) |
+| `genai_otel_bridge_emitted_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | samples emitted |
 | `genai_otel_bridge_go_heap_inuse_bytes` | gauge | `By` |  | bytes in in-use heap spans (runtime.MemStats.HeapInuse) |
 | `genai_otel_bridge_go_memory_limit_bytes` | gauge | `By` |  | the Go runtime soft memory limit (GOMEMLIMIT); 0 when no limit is set |
-| `genai_otel_bridge_guard_dropped_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | data points or log records dropped by the governance guard |
-| `genai_otel_bridge_last_success_timestamp_seconds` | gauge | `s` | `loop`, `pipeline`, `source`, `tenant` | unix time of the last fully handled window |
+| `genai_otel_bridge_guard_dropped_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | data points or log records dropped by the governance guard |
 | `genai_otel_bridge_leader` | gauge | `1` |  | 1 while this replica holds leadership, 0 while it is a standby; recorded by every replica from startup |
-| `genai_otel_bridge_loop_degraded` | gauge | `1` | `loop`, `pipeline`, `reason`, `source`, `tenant` | 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends |
-| `genai_otel_bridge_metadata_fields_omitted_total` | counter | - | `loop`, `pipeline`, `reason`, `source`, `tenant` | Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again. |
-| `genai_otel_bridge_metadata_selected_bytes_total` | counter | - | `loop`, `pipeline`, `source`, `tenant` | UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again. |
+| `genai_otel_bridge_loop_degraded` | gauge | `1` | `io.m7kni.exporter.collector.name`, `pipeline`, `reason`, `source`, `tenant` | 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends |
+| `genai_otel_bridge_metadata_fields_omitted_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `reason`, `source`, `tenant` | Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again. |
+| `genai_otel_bridge_metadata_selected_bytes_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again. |
 | `genai_otel_bridge_new_label_values_total` | counter | - | `pipeline`, `series`, `tenant` | new label-value combinations seen per series |
-| `genai_otel_bridge_queue_depth` | gauge | `1` | `loop`, `pipeline`, `source`, `tenant` | 1 while a batch is queued or being emitted, else 0 |
-| `genai_otel_bridge_samples_capped_total` | counter | - | `loop`, `pipeline`, `reason`, `source`, `tenant` | samples suppressed by the DPM cap (coalesced last-write-wins per series-minute) |
-| `genai_otel_bridge_samples_skipped_total` | counter | - | `loop`, `pipeline`, `reason`, `source`, `tenant` | data points or log records skipped with a counted gap |
+| `genai_otel_bridge_queue_depth` | gauge | `1` | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | 1 while a batch is queued or being emitted, else 0 |
+| `genai_otel_bridge_samples_capped_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `reason`, `source`, `tenant` | samples suppressed by the DPM cap (coalesced last-write-wins per series-minute) |
+| `genai_otel_bridge_samples_skipped_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `reason`, `source`, `tenant` | data points or log records skipped with a counted gap |
 | `genai_otel_bridge_scope_assertion_total` | counter | - | `pipeline`, `result`, `tenant` | scope assertion calls by result: matched, mismatch, unverifiable or error |
 | `genai_otel_bridge_scope_match_write_failures_total` | counter | - | `pipeline`, `tenant` | failed checkpoint saves of a pipeline's remembered scope match, including clears and retry attempts |
 | `genai_otel_bridge_scope_state` | gauge | - | `pipeline`, `state`, `tenant` | 1 for the scope gate's current state (matched, unverified or mismatched) and 0 for the others; all 0 with no result, which is what a replica that is not leading reports |
-| `genai_otel_bridge_source_capability_total` | counter | - | `graph`, `loop`, `pipeline`, `source`, `state`, `tenant` | source capability or permission condition observed for a configured sub-stream; state is a closed vocabulary |
-| `genai_otel_bridge_source_data_incomplete_total` | counter | - | `loop`, `pipeline`, `reason`, `source`, `tenant` | source data was incomplete for a closed, enumerated reason |
+| `genai_otel_bridge_source_capability_total` | counter | - | `graph`, `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `state`, `tenant` | source capability or permission condition observed for a configured sub-stream; state is a closed vocabulary |
+| `genai_otel_bridge_source_data_incomplete_total` | counter | - | `io.m7kni.exporter.collector.name`, `pipeline`, `reason`, `source`, `tenant` | source data was incomplete for a closed, enumerated reason |
 | `genai_otel_bridge_tenant_blocked` | gauge | - | `reason`, `tenant` | 1 while a tenant is not built for the reason (secret_unreadable or duplicate_key), else 0; recorded at assembly by every replica from its own read of the secrets |
 | `genai_otel_bridge_upstream_request_duration_seconds` | histogram | `s` | `method`, `pipeline`, `status_class`, `target`, `tenant` | outbound request latency to upstream source APIs (time to response headers) |
-| `genai_otel_bridge_window_lag_seconds` | gauge | `s` | `loop`, `pipeline`, `source`, `tenant` | now minus the watermark frontier |
+| `genai_otel_bridge_window_lag_seconds` | gauge | `s` | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | now minus the watermark frontier |
+| `io.m7kni.exporter.collector.duration` | histogram | `s` | `error.type`, `io.m7kni.exporter.collector.name` | Time one collection took, whether it succeeded or failed. |
+| `io.m7kni.exporter.collector.errors` | counter | `{error}` | `error.type`, `io.m7kni.exporter.collector.name` | Errors a collector met, including those that did not fail the whole collection. |
+| `io.m7kni.exporter.collector.last_success.timestamp` | gauge | `s` | `io.m7kni.exporter.collector.name` | Unix time at which the collector last finished a collection without failing. |
 
 ## Spans
 
@@ -113,10 +115,23 @@ Portkey logs export lifecycle step: start created export job.
 
 ## Attributes
 
+### `error.type`
+
+Describes a class of error the operation ended with.
+
+| Value | Meaning |
+| --- | --- |
+| `_OTHER` | A fallback error value to be used when the instrumentation doesn't define a custom value. |
+
 ### `graph`
 
 Upstream analytics graph or sub-stream name.
 Type `string`, for example `requests`.
+
+### `io.m7kni.exporter.collector.name`
+
+Name of the collector, the unit inside the exporter that fetches one area.
+Type `string`, for example `devices`.
 
 ### `kind`
 

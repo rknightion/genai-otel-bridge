@@ -239,54 +239,56 @@ func TestTenantPayloadGolden(t *testing.T) {
 // attribute sets with values. leader, the two memory gauges and tenant_blocked carry no pipeline, and the
 // two unlabelled partial-reject series are NewMetrics' own seeds.
 var goldenSelfLabelSets = map[string][]string{
-	"genai_otel_bridge_auth_errors_total":                       {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_bucket_revised_after_settle_age_seconds": {"loop=analytics,pipeline=team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_bucket_revised_after_settle_total":       {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_auth_errors_total":                       {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_bucket_revised_after_settle_age_seconds": {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_bucket_revised_after_settle_total":       {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
 	"genai_otel_bridge_emit_errors_total": {
-		"kind=bad_encoding,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=checkpoint_fenced,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=checkpoint_load,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=checkpoint_save,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=collect,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=granularity_unexpected,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=retryable_exhausted,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
-		"kind=unknown_4xx,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=bad_encoding,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=checkpoint_fenced,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=checkpoint_load,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=checkpoint_save,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=collect,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=granularity_unexpected,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=retryable_exhausted,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,kind=unknown_4xx,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a",
 	},
 	"genai_otel_bridge_emit_partial_success_rejected_total": {
 		"pipeline=team-a.prod,plane=logs,tenant=team-a", "pipeline=team-a.prod,plane=metrics,tenant=team-a", "plane=logs", "plane=metrics",
 	},
-	"genai_otel_bridge_emit_request_duration_seconds":  {"pipeline=team-a.prod,plane=metrics,status_class=2xx,tenant=team-a"},
-	"genai_otel_bridge_emitted_logs_total":             {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_emitted_total":                  {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_go_heap_inuse_bytes":            {""},
-	"genai_otel_bridge_go_memory_limit_bytes":          {""},
-	"genai_otel_bridge_guard_dropped_total":            {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_last_success_timestamp_seconds": {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_leader":                         {""},
-	"genai_otel_bridge_loop_degraded":                  {"loop=analytics,pipeline=team-a.prod,reason=scope_mismatch,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_metadata_fields_omitted_total":  {"loop=logs_export,pipeline=team-a.prod,reason=field_limit,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_metadata_selected_bytes_total":  {"loop=logs_export,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_new_label_values_total":         {"pipeline=team-a.prod,series=portkey_api_requests,tenant=team-a"},
-	"genai_otel_bridge_queue_depth":                    {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
-	"genai_otel_bridge_samples_capped_total":           {"loop=analytics,pipeline=team-a.prod,reason=dpm,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_emit_request_duration_seconds":    {"pipeline=team-a.prod,plane=metrics,status_class=2xx,tenant=team-a"},
+	"genai_otel_bridge_emitted_logs_total":               {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_emitted_total":                    {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_go_heap_inuse_bytes":              {""},
+	"genai_otel_bridge_go_memory_limit_bytes":            {""},
+	"genai_otel_bridge_guard_dropped_total":              {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"io.m7kni.exporter.collector.last_success.timestamp": {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_leader":                           {""},
+	"genai_otel_bridge_loop_degraded":                    {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=scope_mismatch,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_metadata_fields_omitted_total":    {"io.m7kni.exporter.collector.name=logs_export,pipeline=team-a.prod,reason=field_limit,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_metadata_selected_bytes_total":    {"io.m7kni.exporter.collector.name=logs_export,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_new_label_values_total":           {"pipeline=team-a.prod,series=portkey_api_requests,tenant=team-a"},
+	"genai_otel_bridge_queue_depth":                      {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_samples_capped_total":             {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=dpm,source=mt.team-a.prod,tenant=team-a"},
 	"genai_otel_bridge_samples_skipped_total": {
-		"loop=analytics,pipeline=team-a.prod,reason=duplicate_timestamp,source=mt.team-a.prod,tenant=team-a",
-		"loop=analytics,pipeline=team-a.prod,reason=payload_too_large,source=mt.team-a.prod,tenant=team-a",
-		"loop=analytics,pipeline=team-a.prod,reason=too_old,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=duplicate_timestamp,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=payload_too_large,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=too_old,source=mt.team-a.prod,tenant=team-a",
 	},
 	"genai_otel_bridge_scope_assertion_total":            {"pipeline=team-a.prod,result=matched,tenant=team-a"},
 	"genai_otel_bridge_scope_match_write_failures_total": {"pipeline=team-a.prod,tenant=team-a"},
 	"genai_otel_bridge_scope_state": {
 		"pipeline=team-a.prod,state=matched,tenant=team-a", "pipeline=team-a.prod,state=mismatched,tenant=team-a", "pipeline=team-a.prod,state=unverified,tenant=team-a",
 	},
-	"genai_otel_bridge_source_capability_total": {"graph=requests,loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,state=no-data,tenant=team-a"},
+	"genai_otel_bridge_source_capability_total": {"graph=requests,io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,state=no-data,tenant=team-a"},
 	"genai_otel_bridge_source_data_incomplete_total": {
-		"loop=analytics,pipeline=team-a.prod,reason=export_failed,source=mt.team-a.prod,tenant=team-a", "loop=analytics,pipeline=team-a.prod,reason=export_stuck,source=mt.team-a.prod,tenant=team-a",
-		"loop=analytics,pipeline=team-a.prod,reason=window_oversize,source=mt.team-a.prod,tenant=team-a", "loop=analytics,pipeline=team-a.prod,reason=window_truncated,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=export_failed,source=mt.team-a.prod,tenant=team-a", "io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=export_stuck,source=mt.team-a.prod,tenant=team-a",
+		"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=window_oversize,source=mt.team-a.prod,tenant=team-a", "io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,reason=window_truncated,source=mt.team-a.prod,tenant=team-a",
 	},
 	"genai_otel_bridge_tenant_blocked":                    {"reason=duplicate_key,tenant=team-a"},
 	"genai_otel_bridge_upstream_request_duration_seconds": {"method=GET,pipeline=team-a.prod,status_class=2xx,target=api.portkey.ai,tenant=team-a"},
-	"genai_otel_bridge_window_lag_seconds":                {"loop=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"io.m7kni.exporter.collector.duration":                {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"io.m7kni.exporter.collector.errors":                  {"error.type=auth,io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
+	"genai_otel_bridge_window_lag_seconds":                {"io.m7kni.exporter.collector.name=analytics,pipeline=team-a.prod,source=mt.team-a.prod,tenant=team-a"},
 }
 
 // TestTenantSelfMetricLabelSetsGolden (AC6): the label set, key and value, of every self-metric recorded
@@ -319,6 +321,8 @@ func TestTenantSelfMetricLabelSetsGolden(t *testing.T) {
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1700, 0))
 	m.WindowLag(id, time.Minute)
+	m.CollectionDone(id, time.Second, "")
+	m.CollectorError(id, "auth")
 	m.LoopDegraded(id, "scope_mismatch", true)
 	m.ObserveEmitRequest("metrics", 200, nil, time.Second)
 	m.ObserveEmitPartialReject("metrics", 1)

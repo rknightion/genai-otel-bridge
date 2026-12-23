@@ -4,7 +4,7 @@
 package semconv
 
 // AuthErrorsTotal is the counter genai_otel_bridge_auth_errors_total: upstream source API responded 401/403 - a credential failure (wrong/expired key, missing scope) distinct from a slow/erroring endpoint; alert on rate(...) > 0
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	AuthErrorsTotalName        = "genai_otel_bridge_auth_errors_total"
 	AuthErrorsTotalUnit        = ""
@@ -12,7 +12,7 @@ const (
 )
 
 // BucketRevisedAfterSettleAgeSeconds is the histogram genai_otel_bridge_bucket_revised_after_settle_age_seconds: age (now - bucketEnd) of a settled bucket observed to change after bucket_settle - how late the late arrival is
-// Attributes: loop, pipeline, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, tenant.
 const (
 	BucketRevisedAfterSettleAgeSecondsName        = "genai_otel_bridge_bucket_revised_after_settle_age_seconds"
 	BucketRevisedAfterSettleAgeSecondsUnit        = "s"
@@ -20,7 +20,7 @@ const (
 )
 
 // BucketRevisedAfterSettleTotal is the counter genai_otel_bridge_bucket_revised_after_settle_total: settled buckets observed to change value after settle (late arrival beyond bucket_settle)
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	BucketRevisedAfterSettleTotalName        = "genai_otel_bridge_bucket_revised_after_settle_total"
 	BucketRevisedAfterSettleTotalUnit        = ""
@@ -28,7 +28,7 @@ const (
 )
 
 // EmitErrorsTotal is the counter genai_otel_bridge_emit_errors_total: emit errors by kind
-// Attributes: kind, loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, kind, pipeline, source, tenant.
 const (
 	EmitErrorsTotalName        = "genai_otel_bridge_emit_errors_total"
 	EmitErrorsTotalUnit        = ""
@@ -52,7 +52,7 @@ const (
 )
 
 // EmittedLogsTotal is the counter genai_otel_bridge_emitted_logs_total: log records emitted (logs-export loop)
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	EmittedLogsTotalName        = "genai_otel_bridge_emitted_logs_total"
 	EmittedLogsTotalUnit        = ""
@@ -60,7 +60,7 @@ const (
 )
 
 // EmittedTotal is the counter genai_otel_bridge_emitted_total: samples emitted
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	EmittedTotalName        = "genai_otel_bridge_emitted_total"
 	EmittedTotalUnit        = ""
@@ -82,19 +82,11 @@ const (
 )
 
 // GuardDroppedTotal is the counter genai_otel_bridge_guard_dropped_total: data points or log records dropped by the governance guard
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	GuardDroppedTotalName        = "genai_otel_bridge_guard_dropped_total"
 	GuardDroppedTotalUnit        = ""
 	GuardDroppedTotalDescription = "data points or log records dropped by the governance guard"
-)
-
-// LastSuccessTimestampSeconds is the gauge genai_otel_bridge_last_success_timestamp_seconds: unix time of the last fully handled window
-// Attributes: loop, pipeline, source, tenant.
-const (
-	LastSuccessTimestampSecondsName        = "genai_otel_bridge_last_success_timestamp_seconds"
-	LastSuccessTimestampSecondsUnit        = "s"
-	LastSuccessTimestampSecondsDescription = "unix time of the last fully handled window"
 )
 
 // Leader is the gauge genai_otel_bridge_leader: 1 while this replica holds leadership, 0 while it is a standby; recorded by every replica from startup
@@ -105,7 +97,7 @@ const (
 )
 
 // LoopDegraded is the gauge genai_otel_bridge_loop_degraded: 1 while a loop is degraded (reason attribute), 0 after the clearing commit or when leadership ends
-// Attributes: loop, pipeline, reason, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	LoopDegradedName        = "genai_otel_bridge_loop_degraded"
 	LoopDegradedUnit        = "1"
@@ -113,7 +105,7 @@ const (
 )
 
 // MetadataFieldsOmittedTotal is the counter genai_otel_bridge_metadata_fields_omitted_total: Request metadata fields omitted from processed log chunks, grouped by reason (denied, excluded, non_scalar, collision, invalid, value_bytes, field_limit or total_bytes). Reprocessing a chunk counts its omissions again.
-// Attributes: loop, pipeline, reason, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	MetadataFieldsOmittedTotalName        = "genai_otel_bridge_metadata_fields_omitted_total"
 	MetadataFieldsOmittedTotalUnit        = ""
@@ -121,7 +113,7 @@ const (
 )
 
 // MetadataSelectedBytesTotal is the counter genai_otel_bridge_metadata_selected_bytes_total: UTF-8 bytes of request metadata names and values selected before delivery, including each record and resource copy. Reprocessing a chunk counts its bytes again.
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	MetadataSelectedBytesTotalName        = "genai_otel_bridge_metadata_selected_bytes_total"
 	MetadataSelectedBytesTotalUnit        = ""
@@ -137,7 +129,7 @@ const (
 )
 
 // QueueDepth is the gauge genai_otel_bridge_queue_depth: 1 while a batch is queued or being emitted, else 0
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	QueueDepthName        = "genai_otel_bridge_queue_depth"
 	QueueDepthUnit        = "1"
@@ -145,7 +137,7 @@ const (
 )
 
 // SamplesCappedTotal is the counter genai_otel_bridge_samples_capped_total: samples suppressed by the DPM cap (coalesced last-write-wins per series-minute)
-// Attributes: loop, pipeline, reason, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	SamplesCappedTotalName        = "genai_otel_bridge_samples_capped_total"
 	SamplesCappedTotalUnit        = ""
@@ -153,7 +145,7 @@ const (
 )
 
 // SamplesSkippedTotal is the counter genai_otel_bridge_samples_skipped_total: data points or log records skipped with a counted gap
-// Attributes: loop, pipeline, reason, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	SamplesSkippedTotalName        = "genai_otel_bridge_samples_skipped_total"
 	SamplesSkippedTotalUnit        = ""
@@ -185,7 +177,7 @@ const (
 )
 
 // SourceCapabilityTotal is the counter genai_otel_bridge_source_capability_total: source capability or permission condition observed for a configured sub-stream; state is a closed vocabulary
-// Attributes: graph, loop, pipeline, source, state, tenant.
+// Attributes: graph, io.m7kni.exporter.collector.name, pipeline, source, state, tenant.
 const (
 	SourceCapabilityTotalName        = "genai_otel_bridge_source_capability_total"
 	SourceCapabilityTotalUnit        = ""
@@ -193,7 +185,7 @@ const (
 )
 
 // SourceDataIncompleteTotal is the counter genai_otel_bridge_source_data_incomplete_total: source data was incomplete for a closed, enumerated reason
-// Attributes: loop, pipeline, reason, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, reason, source, tenant.
 const (
 	SourceDataIncompleteTotalName        = "genai_otel_bridge_source_data_incomplete_total"
 	SourceDataIncompleteTotalUnit        = ""
@@ -217,9 +209,33 @@ const (
 )
 
 // WindowLagSeconds is the gauge genai_otel_bridge_window_lag_seconds: now minus the watermark frontier
-// Attributes: loop, pipeline, source, tenant.
+// Attributes: io.m7kni.exporter.collector.name, pipeline, source, tenant.
 const (
 	WindowLagSecondsName        = "genai_otel_bridge_window_lag_seconds"
 	WindowLagSecondsUnit        = "s"
 	WindowLagSecondsDescription = "now minus the watermark frontier"
+)
+
+// IoM7kniExporterCollectorDuration is the histogram io.m7kni.exporter.collector.duration: Time one collection took, whether it succeeded or failed.
+// Attributes: error.type, io.m7kni.exporter.collector.name.
+const (
+	IoM7kniExporterCollectorDurationName        = "io.m7kni.exporter.collector.duration"
+	IoM7kniExporterCollectorDurationUnit        = "s"
+	IoM7kniExporterCollectorDurationDescription = "Time one collection took, whether it succeeded or failed."
+)
+
+// IoM7kniExporterCollectorErrors is the counter io.m7kni.exporter.collector.errors: Errors a collector met, including those that did not fail the whole collection.
+// Attributes: error.type, io.m7kni.exporter.collector.name.
+const (
+	IoM7kniExporterCollectorErrorsName        = "io.m7kni.exporter.collector.errors"
+	IoM7kniExporterCollectorErrorsUnit        = "{error}"
+	IoM7kniExporterCollectorErrorsDescription = "Errors a collector met, including those that did not fail the whole collection."
+)
+
+// IoM7kniExporterCollectorLastSuccessTimestamp is the gauge io.m7kni.exporter.collector.last_success.timestamp: Unix time at which the collector last finished a collection without failing.
+// Attributes: io.m7kni.exporter.collector.name.
+const (
+	IoM7kniExporterCollectorLastSuccessTimestampName        = "io.m7kni.exporter.collector.last_success.timestamp"
+	IoM7kniExporterCollectorLastSuccessTimestampUnit        = "s"
+	IoM7kniExporterCollectorLastSuccessTimestampDescription = "Unix time at which the collector last finished a collection without failing."
 )

@@ -416,8 +416,8 @@ func (c *countingMetrics) EmittedLogs(_ LoopID, n int)       { c.emittedLogs += 
 func (c *countingMetrics) GuardDropped(_ LoopID, n int)      { c.guardDrop += n }
 func (c *countingMetrics) LastSuccess(_ LoopID, t time.Time) { c.lastSuccess = t; c.lastSuccessN++ }
 
-// TestProcessBatchLogsRecordsLastSuccess: a clean logs emit must stamp last_success with the committed
-// window-end (Watermark.Time), mirroring the metrics path — otherwise scrape_healthy and the
+// TestProcessBatchLogsRecordsLastSuccess: a clean logs emit must stamp last_success with the time the
+// collection finished, mirroring the metrics path — otherwise scrape_healthy and the
 // poller-stale/leader-absent alerts silently exclude the logs loops (logs_export, runs).
 func TestProcessBatchLogsRecordsLastSuccess(t *testing.T) {
 	key := model.CheckpointKey{SourceInstance: "s", Loop: "logs_export", OutputFingerprint: "fp"}
@@ -431,9 +431,10 @@ func TestProcessBatchLogsRecordsLastSuccess(t *testing.T) {
 		Logs:      []model.LogRecord{{Timestamp: ts, IndexedAttributes: map[string]string{"ai_model": "gpt-5"}}},
 		Watermark: model.Watermark{Time: ts, Cursor: "win1:done", Epoch: 1},
 	}
+	started := time.Now()
 	r.ProcessBatch(coordinate.WithEpoch(context.Background(), 1), b)
-	if m.lastSuccessN != 1 || !m.lastSuccess.Equal(ts) {
-		t.Fatalf("clean logs emit must record last_success=%v once; got n=%d t=%v", ts, m.lastSuccessN, m.lastSuccess)
+	if m.lastSuccessN != 1 || m.lastSuccess.Before(started) {
+		t.Fatalf("clean logs emit must record last_success once, at completion; got n=%d t=%v", m.lastSuccessN, m.lastSuccess)
 	}
 }
 

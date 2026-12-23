@@ -36,6 +36,7 @@ func PrometheusName(s signal.Signal) string {
 	}
 	name := s.Name
 	if s.Plane == signal.PlaneSelf {
+		name = strings.ReplaceAll(name, ".", "_") // the shared names are dotted
 		switch s.Unit {
 		case "1":
 			if s.Instrument == "gauge" {

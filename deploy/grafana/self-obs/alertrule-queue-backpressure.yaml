@@ -21,8 +21,8 @@ spec:
   labels:
     severity: warning
   annotations:
-    summary: "genai-otel-bridge {{ $labels.loop }} loop has had a batch in flight for 15m"
-    description: "genai_otel_bridge_queue_depth_ratio for the {{ $labels.loop }} loop has been 1 for 15m: one batch has been in flight for the whole period, so its emit is slow or failing. Healthy operation is 0 between emits. Check emit latency / OTLP backend availability / genai_otel_bridge_emit_errors_total. The loop collects nothing new while the batch is in flight, so window_lag rises and windows past max_backfill are eventually skipped (counted). See deploy/grafana/README.md."
+    summary: "genai-otel-bridge {{ $labels.io_m7kni_exporter_collector_name }} loop has had a batch in flight for 15m"
+    description: "genai_otel_bridge_queue_depth_ratio for the {{ $labels.io_m7kni_exporter_collector_name }} loop has been 1 for 15m: one batch has been in flight for the whole period, so its emit is slow or failing. Healthy operation is 0 between emits. Check emit latency / OTLP backend availability / genai_otel_bridge_emit_errors_total. The loop collects nothing new while the batch is in flight, so window_lag rises and windows past max_backfill are eventually skipped (counted). See deploy/grafana/README.md."
   expressions:
     query:
       datasourceUID: grafanacloud-prom
@@ -30,7 +30,7 @@ spec:
       relativeTimeRange: {from: 16m0s, to: 0s}
       model:
         datasource: {type: prometheus, uid: grafanacloud-prom}
-        expr: 'max by (tenant, pipeline, source, loop) (genai_otel_bridge_queue_depth_ratio) > 0'
+        expr: 'max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_queue_depth_ratio) > 0'
         instant: true
         range: false
         intervalMs: 1000

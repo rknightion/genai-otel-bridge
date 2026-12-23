@@ -25,8 +25,14 @@ PYRO = "${pyroscope}"
 # metadata_*, auth_errors) keep the bare Key().Loop and match it exactly (HOOK_LOOP). Selecting a loop therefore
 # shows both kinds. TestDashboardLoopFilterMatchesEveryInstrument (internal/selfobs) checks every
 # selector against the label each metric really carries.
-LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}'
-HOOK_LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop"}'
+LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}'
+HOOK_LOOP = '{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop"}'
+# Only the leader's lag counts: a replica that loses the lease keeps exporting the last lag it recorded.
+LAG = (
+    "genai_otel_bridge_window_lag_seconds"
+    + LOOP
+    + " and on (service_instance_id) (genai_otel_bridge_leader_ratio == 1)"
+)
 RI = "$__rate_interval"
 # The poller's OWN operational logs (Go slog -> stdout -> Alloy -> Loki). This is the
 # integrator process, NOT the high-volume republished product logs (service_namespace=genai-otel-bridge).
@@ -388,7 +394,7 @@ add(
         100,
         "Loops healthy",
         "HEALTHY when no selected loop is staler than 2x its OWN 6h baseline (max freshness_ratio < 2) AND none is older than the 3h absolute ceiling of GenaiOtelBridgePollerStale (a long stall absorbs the self-relative baseline, so the ratio alone turns green again). Self-relative — won't read STALE just because a slow log-export loop is legitimately tens of minutes behind. Needs the recording rules pushed.",
-        '(max(genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}) < bool 2) * (max(time() - max by (tenant, pipeline, source, loop) (genai_otel_bridge_last_success_timestamp_seconds{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"})) < bool 10800)',
+        '(max(genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}) < bool 2) * (max(time() - max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (io_m7kni_exporter_collector_last_success_timestamp_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"})) < bool 10800)',
         "none",
         color="background",
         steps_=steps((None, "red"), (1, "green")),
@@ -400,7 +406,7 @@ add(
         101,
         "Leader present",
         "1 (PRESENT) if any selected loop exported a timestamp in the last 15m. ABSENT => leader gone / never emitted (distinct from stale). Inline — no recording rule required.",
-        'max(present_over_time(genai_otel_bridge_last_success_timestamp_seconds{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}[15m]))',
+        'max(present_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}[15m]))',
         "none",
         color="background",
         steps_=steps((None, "red"), (1, "green")),
@@ -423,7 +429,7 @@ add(
         103,
         "Worst freshness ratio",
         "max(genai_otel_bridge:freshness_ratio): each loop's staleness over its OWN trailing-6h p90 baseline. <1.5 normal, >2 = much staler than this loop's normal. Uniform scale across loops of any cadence. Needs the recording rules pushed.",
-        'max(genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"})',
+        'max(genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"})',
         "none",
         color="background",
         graph="area",
@@ -434,8 +440,8 @@ add(
     stat(
         104,
         "Max window lag",
-        "now - watermark frontier, worst loop. Floors at ~bucket_settle+cadence by design; a sustained rise = a loop falling behind.",
-        'max(genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"})',
+        "now - watermark frontier on the leader, worst loop. Floors at ~bucket_settle+cadence by design; a sustained rise = a loop falling behind.",
+        f"max({LAG})",
         "s",
         color="value",
         graph="area",
@@ -447,7 +453,7 @@ add(
         105,
         "Fatal emit errors (1h)",
         "sum(increase(genai_otel_bridge_emit_errors_total{kind!='collect'}[1h])) — fatal kinds only (retryable_exhausted / checkpoint_* / bad_encoding); the benign upstream-fetch 'collect' retries are excluded. >0 => emit/commit is failing.",
-        '(sum(increase(genai_otel_bridge_emit_errors_total{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?",kind!="collect"}[1h])) or vector(0))',
+        '(sum(increase(genai_otel_bridge_emit_errors_total{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?",kind!="collect"}[1h])) or vector(0))',
         "short",
         color="background",
         steps_=steps((None, "green"), (1, "red")),
@@ -461,8 +467,8 @@ add(
         "none",
         [
             (
-                'genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}',
-                "{{source}} / {{loop}}",
+                'genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}',
+                "{{source}} / {{io_m7kni_exporter_collector_name}}",
             )
         ],
         thresholds=RATIO_LINES,
@@ -476,12 +482,12 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_emitted_total{LOOP}[{RI}]))",
-                "{{loop}} samples",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_emitted_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}} samples",
             ),
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_emitted_logs_total{LOOP}[{RI}]))",
-                "{{loop}} logs",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_emitted_logs_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}} logs",
             ),
         ],
     )
@@ -492,12 +498,12 @@ add(
     ts(
         120,
         "Window lag by loop",
-        "genai_otel_bridge_window_lag_seconds per loop (now - watermark frontier). Flat-low is healthy; a sustained climb means the loop is not advancing its watermark.",
+        "genai_otel_bridge_window_lag_seconds per loop (now - watermark frontier), from the leader only. Flat-low is healthy; a sustained climb means the loop is not advancing its watermark.",
         "s",
         [
             (
-                'genai_otel_bridge_window_lag_seconds{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}',
-                "{{source}} / {{loop}}",
+                LAG,
+                "{{source}} / {{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -506,16 +512,16 @@ add(
     ts(
         121,
         "Last-success age vs each loop's baseline",
-        "Solid = time() - last_success (age). Dashed = genai_otel_bridge:last_success_age:baseline6h (the loop's own 6h-p90 normal). Age sawtoothing under its baseline is healthy; age pulling away above the baseline is the staleness signal GenaiOtelBridgePollerStale fires on.",
+        "Solid = time() - last success (age). Dashed = genai_otel_bridge:last_success_age:baseline6h (the loop's own 6h-p90 normal). Age sawtoothing under its baseline is healthy; age pulling away above the baseline is the staleness signal GenaiOtelBridgePollerStale fires on.",
         "s",
         [
             (
-                'time() - max by (tenant, pipeline, source, loop) (genai_otel_bridge_last_success_timestamp_seconds{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"})',
-                "{{source}} / {{loop}} age",
+                'time() - max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (io_m7kni_exporter_collector_last_success_timestamp_seconds{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"})',
+                "{{source}} / {{io_m7kni_exporter_collector_name}} age",
             ),
             (
-                'genai_otel_bridge:last_success_age:baseline6h{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}',
-                "{{source}} / {{loop}} baseline",
+                'genai_otel_bridge:last_success_age:baseline6h{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}',
+                "{{source}} / {{io_m7kni_exporter_collector_name}} baseline",
             ),
         ],
     )
@@ -540,7 +546,7 @@ add(
         123,
         "Freshness ratio",
         "Per-loop staleness vs the loop's own 6h baseline (repeats once per selected loop). Green <1.5, red >2.",
-        'genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",loop=~"$loop(,.*)?"}',
+        'genai_otel_bridge:freshness_ratio{tenant=~"$tenant",pipeline=~"$pipeline",io_m7kni_exporter_collector_name=~"$loop(,.*)?"}',
         "none",
         viz="gauge",
         steps_=RATIO_STEPS,
@@ -556,8 +562,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_emitted_total{LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_emitted_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -570,8 +576,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_emitted_logs_total{LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_emitted_logs_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -584,8 +590,36 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop, kind) (rate(genai_otel_bridge_emit_errors_total{LOOP}[{RI}]))",
-                "{{loop}} / {{kind}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name, kind) (rate(genai_otel_bridge_emit_errors_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}} / {{kind}}",
+            )
+        ],
+    )
+)
+add(
+    ts(
+        147,
+        "Collection duration by loop",
+        "io_m7kni_exporter_collector_duration_seconds p95 by loop: the time one fetch from the upstream took, successful or not. Emit time is not included.",
+        "s",
+        [
+            (
+                f"histogram_quantile(0.95, sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (rate(io_m7kni_exporter_collector_duration_seconds{LOOP}[{RI}])))",
+                "{{source}} / {{io_m7kni_exporter_collector_name}}",
+            )
+        ],
+    )
+)
+add(
+    ts(
+        148,
+        "Collection errors /s by loop & type",
+        "rate(io_m7kni_exporter_collector_errors_total) by error_type. Only the fetch side is counted here; emit and checkpoint failures are in emit errors.",
+        "cps",
+        [
+            (
+                f"sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name, error_type) (rate(io_m7kni_exporter_collector_errors_total{LOOP}[{RI}]))",
+                "{{source}} / {{io_m7kni_exporter_collector_name}} / {{error_type}}",
             )
         ],
     )
@@ -598,8 +632,8 @@ add(
         "short",
         [
             (
-                f"max by (tenant, pipeline, source, loop) (genai_otel_bridge_queue_depth_ratio{LOOP})",
-                "{{source}} / {{loop}}",
+                f"max by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_queue_depth_ratio{LOOP})",
+                "{{source}} / {{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -612,8 +646,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop, reason) (rate(genai_otel_bridge_samples_skipped_total{LOOP}[{RI}]))",
-                "{{loop}} / {{reason}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name, reason) (rate(genai_otel_bridge_samples_skipped_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}} / {{reason}}",
             )
         ],
     )
@@ -626,8 +660,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_samples_capped_total{LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_samples_capped_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -640,8 +674,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_guard_dropped_total{LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_guard_dropped_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -654,8 +688,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_bucket_revised_after_settle_total{HOOK_LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_bucket_revised_after_settle_total{HOOK_LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -668,12 +702,12 @@ add(
         "s",
         [
             (
-                f"histogram_quantile(0.50, sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_bucket_revised_after_settle_age_seconds{HOOK_LOOP}[{RI}])))",
-                "p50 {{loop}}",
+                f"histogram_quantile(0.50, sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_bucket_revised_after_settle_age_seconds{HOOK_LOOP}[{RI}])))",
+                "p50 {{io_m7kni_exporter_collector_name}}",
             ),
             (
-                f"histogram_quantile(0.95, sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_bucket_revised_after_settle_age_seconds{HOOK_LOOP}[{RI}])))",
-                "p95 {{loop}}",
+                f"histogram_quantile(0.95, sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_bucket_revised_after_settle_age_seconds{HOOK_LOOP}[{RI}])))",
+                "p95 {{io_m7kni_exporter_collector_name}}",
             ),
         ],
         fillop=0,
@@ -688,8 +722,8 @@ add(
         "short",
         [
             (
-                f"max by (tenant, pipeline, source, loop, reason) (genai_otel_bridge_loop_degraded_ratio{LOOP})",
-                "{{source}} / {{loop}} / {{reason}}",
+                f"max by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (genai_otel_bridge_loop_degraded_ratio{LOOP})",
+                "{{source}} / {{io_m7kni_exporter_collector_name}} / {{reason}}",
             )
         ],
         thresholds=steps((None, "green"), (1, "red")),
@@ -768,8 +802,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop, source) (rate(genai_otel_bridge_auth_errors_total{HOOK_LOOP}[{RI}]))",
-                "{{loop}} / {{source}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name, source) (rate(genai_otel_bridge_auth_errors_total{HOOK_LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}} / {{source}}",
             )
         ],
     )
@@ -782,8 +816,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop, graph, state) (rate(genai_otel_bridge_source_capability_total{HOOK_LOOP}[{RI}]))",
-                "{{loop}} / {{graph}} / {{state}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name, graph, state) (rate(genai_otel_bridge_source_capability_total{HOOK_LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}} / {{graph}} / {{state}}",
             )
         ],
     )
@@ -796,8 +830,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, source, loop, reason) (rate(genai_otel_bridge_source_data_incomplete_total{HOOK_LOOP}[{RI}]))",
-                "{{tenant}} / {{pipeline}} / {{source}} / {{loop}} / {{reason}}",
+                f"sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (rate(genai_otel_bridge_source_data_incomplete_total{HOOK_LOOP}[{RI}]))",
+                "{{tenant}} / {{pipeline}} / {{source}} / {{io_m7kni_exporter_collector_name}} / {{reason}}",
             )
         ],
     )
@@ -827,8 +861,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_guard_dropped_total{LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_guard_dropped_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -841,8 +875,8 @@ add(
         "cps",
         [
             (
-                f"sum by (tenant, pipeline, loop) (rate(genai_otel_bridge_samples_capped_total{LOOP}[{RI}]))",
-                "{{loop}}",
+                f"sum by (tenant, pipeline, io_m7kni_exporter_collector_name) (rate(genai_otel_bridge_samples_capped_total{LOOP}[{RI}]))",
+                "{{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -856,8 +890,8 @@ add(
         "bytes",
         [
             (
-                f"sum by (tenant, pipeline, source, loop) (genai_otel_bridge_metadata_selected_bytes_total{HOOK_LOOP})",
-                "{{tenant}} / {{pipeline}} / {{source}} / {{loop}}",
+                f"sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name) (genai_otel_bridge_metadata_selected_bytes_total{HOOK_LOOP})",
+                "{{tenant}} / {{pipeline}} / {{source}} / {{io_m7kni_exporter_collector_name}}",
             )
         ],
     )
@@ -870,8 +904,8 @@ add(
         "short",
         [
             (
-                f"sum by (tenant, pipeline, source, loop, reason) (genai_otel_bridge_metadata_fields_omitted_total{HOOK_LOOP})",
-                "{{tenant}} / {{pipeline}} / {{source}} / {{loop}} / {{reason}}",
+                f"sum by (tenant, pipeline, source, io_m7kni_exporter_collector_name, reason) (genai_otel_bridge_metadata_fields_omitted_total{HOOK_LOOP})",
+                "{{tenant}} / {{pipeline}} / {{source}} / {{io_m7kni_exporter_collector_name}} / {{reason}}",
             )
         ],
     )
@@ -1050,7 +1084,11 @@ tabs = [
     ),
     tab(
         "Emit pipeline",
-        auto_grid([gi(f"panel-{i}") for i in range(130, 140)] + [gi("panel-146")], cols=3),
+        auto_grid(
+            [gi(f"panel-{i}") for i in range(130, 140)]
+            + [gi(f"panel-{i}") for i in (146, 147, 148)],
+            cols=3,
+        ),
     ),
     tab("Upstream source health", auto_grid([gi(f"panel-{i}") for i in range(140, 146)], cols=2)),
     tab(
@@ -1207,7 +1245,7 @@ variables = [
         "spec": {
             "name": "loop",
             "label": "Loop",
-            "definition": "label_values(genai_otel_bridge_window_lag_seconds,loop)",
+            "definition": "label_values(genai_otel_bridge_window_lag_seconds,io_m7kni_exporter_collector_name)",
             "current": {"text": ["All"], "value": ["$__all"]},
             "hide": "dontHide",
             "includeAll": True,
@@ -1225,7 +1263,7 @@ variables = [
                 "version": "v0",
                 "datasource": {"name": PROM},
                 "spec": {
-                    "query": "label_values(genai_otel_bridge_window_lag_seconds,loop)",
+                    "query": "label_values(genai_otel_bridge_window_lag_seconds,io_m7kni_exporter_collector_name)",
                     "refId": "PrometheusVariableQueryEditor-VariableQuery",
                 },
             },

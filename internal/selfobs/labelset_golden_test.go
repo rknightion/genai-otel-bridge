@@ -17,33 +17,35 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/loopid"
 )
 
-// legacySelfMetricLabelKeys is the attribute-key set each of the 22 self-metric instruments records
+// legacySelfMetricLabelKeys is the attribute-key set each of the 24 self-metric instruments records
 // today, written out by name. [unit 1, G6] The list is deliberately literal: it does not iterate
 // Signals() and does not check completeness. A unit that adds an instrument pins its label set in its
 // own test and does not edit this list.
 var legacySelfMetricLabelKeys = map[string]string{
-	"genai_otel_bridge_emitted_total":                           "loop,source",
-	"genai_otel_bridge_emitted_logs_total":                      "loop,source",
-	"genai_otel_bridge_samples_skipped_total":                   "loop,reason,source",
-	"genai_otel_bridge_emit_errors_total":                       "kind,loop,source",
-	"genai_otel_bridge_guard_dropped_total":                     "loop,source",
-	"genai_otel_bridge_bucket_revised_after_settle_total":       "loop,source",
+	"genai_otel_bridge_emitted_total":                           "io.m7kni.exporter.collector.name,source",
+	"genai_otel_bridge_emitted_logs_total":                      "io.m7kni.exporter.collector.name,source",
+	"genai_otel_bridge_samples_skipped_total":                   "io.m7kni.exporter.collector.name,reason,source",
+	"genai_otel_bridge_emit_errors_total":                       "io.m7kni.exporter.collector.name,kind,source",
+	"genai_otel_bridge_guard_dropped_total":                     "io.m7kni.exporter.collector.name,source",
+	"genai_otel_bridge_bucket_revised_after_settle_total":       "io.m7kni.exporter.collector.name,source",
 	"genai_otel_bridge_new_label_values_total":                  "series",
-	"genai_otel_bridge_samples_capped_total":                    "loop,reason,source",
-	"genai_otel_bridge_source_capability_total":                 "graph,loop,source,state",
-	"genai_otel_bridge_source_data_incomplete_total":            "loop,reason,source",
-	"genai_otel_bridge_auth_errors_total":                       "loop,source",
+	"genai_otel_bridge_samples_capped_total":                    "io.m7kni.exporter.collector.name,reason,source",
+	"genai_otel_bridge_source_capability_total":                 "graph,io.m7kni.exporter.collector.name,source,state",
+	"genai_otel_bridge_source_data_incomplete_total":            "io.m7kni.exporter.collector.name,reason,source",
+	"genai_otel_bridge_auth_errors_total":                       "io.m7kni.exporter.collector.name,source",
 	"genai_otel_bridge_emit_partial_success_rejected_total":     "plane",
-	"genai_otel_bridge_last_success_timestamp_seconds":          "loop,source",
-	"genai_otel_bridge_window_lag_seconds":                      "loop,source",
-	"genai_otel_bridge_queue_depth":                             "loop,source",
-	"genai_otel_bridge_loop_degraded":                           "loop,reason,source",
+	"io.m7kni.exporter.collector.last_success.timestamp":        "io.m7kni.exporter.collector.name,source",
+	"io.m7kni.exporter.collector.duration":                      "io.m7kni.exporter.collector.name,source",
+	"io.m7kni.exporter.collector.errors":                        "error.type,io.m7kni.exporter.collector.name,source",
+	"genai_otel_bridge_window_lag_seconds":                      "io.m7kni.exporter.collector.name,source",
+	"genai_otel_bridge_queue_depth":                             "io.m7kni.exporter.collector.name,source",
+	"genai_otel_bridge_loop_degraded":                           "io.m7kni.exporter.collector.name,reason,source",
 	"genai_otel_bridge_leader":                                  "",
 	"genai_otel_bridge_go_heap_inuse_bytes":                     "",
 	"genai_otel_bridge_go_memory_limit_bytes":                   "",
 	"genai_otel_bridge_upstream_request_duration_seconds":       "method,status_class,target",
 	"genai_otel_bridge_emit_request_duration_seconds":           "plane,status_class",
-	"genai_otel_bridge_bucket_revised_after_settle_age_seconds": "loop",
+	"genai_otel_bridge_bucket_revised_after_settle_age_seconds": "io.m7kni.exporter.collector.name",
 }
 
 func attrKeys(set attribute.Set) string {
@@ -82,6 +84,8 @@ func TestSelfMetricLabelSetsGolden(t *testing.T) {
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1700, 0))
 	m.WindowLag(id, time.Minute)
+	m.CollectionDone(id, time.Second, "")
+	m.CollectorError(id, "auth")
 	m.LoopDegraded(id, "r", true)
 	m.SetLeader(true)
 	m.ObserveEmitRequest("metrics", 200, nil, time.Millisecond)
@@ -93,8 +97,8 @@ func TestSelfMetricLabelSetsGolden(t *testing.T) {
 	for name, want := range legacySelfMetricLabelKeys {
 		assertLabelSet(t, got, name, want)
 	}
-	assertLabelSet(t, got, "genai_otel_bridge_metadata_selected_bytes_total", "loop,source")
-	assertLabelSet(t, got, "genai_otel_bridge_metadata_fields_omitted_total", "loop,reason,source")
+	assertLabelSet(t, got, "genai_otel_bridge_metadata_selected_bytes_total", "io.m7kni.exporter.collector.name,source")
+	assertLabelSet(t, got, "genai_otel_bridge_metadata_fields_omitted_total", "io.m7kni.exporter.collector.name,reason,source")
 
 	// Check the legacy sets before With also seeds a pipeline-labelled partial reject series.
 	pipelineMetrics := m.With("tenant", "pipeline")

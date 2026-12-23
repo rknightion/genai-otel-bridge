@@ -362,6 +362,7 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	}
 	if err != nil {
 		m.EmitError(id, "checkpoint_load")
+		m.CollectorError(id, "checkpoint_load")
 		if s.lim.Allow(sp.Pipeline.limitKey("checkpoint_load", name)) {
 			slog.Warn("checkpoint load failed; skipping tick", append([]any{"loop", name, "err", err}, pattrs...)...)
 		}
@@ -394,6 +395,11 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 		// The scope assertion failed: like a failed collect, counted and logged against this loop, which
 		// retries with nothing advanced.
 		m.EmitError(id, "collect")
+		if errors.Is(scopeErr, source.ErrAuth) {
+			m.CollectorError(id, "auth")
+		} else {
+			m.CollectorError(id, "scope_assertion")
+		}
 		if s.lim.Allow(sp.Pipeline.limitKey("scope_assertion", name)) {
 			slog.Warn("scope assertion failed; skipping collect", append([]any{"loop", name, "err", scopeErr}, pattrs...)...)
 		}
@@ -401,7 +407,16 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 		span.SetStatus(codes.Error, "scope_assertion")
 		return tickOutcome{auth: gateAuth}
 	}
+	started := time.Now()
 	batch, err := sp.Loop.Collect(ctx, wm)
+	// A collection cut short by leadership loss or shutdown is neither a success nor a failure.
+	if err == nil || ctx.Err() == nil {
+		errorType := collectErrorType(err)
+		m.CollectionDone(id, time.Since(started), errorType)
+		if errorType != "" {
+			m.CollectorError(id, errorType)
+		}
+	}
 	switch {
 	case errors.Is(err, source.ErrQuotaExceeded):
 		// Discard, no advance (F34); the tick loop stretches the wait while the streak lasts [#370].
@@ -462,6 +477,24 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	// and the busy path above still never accelerates a Window==0 loop on a slow emit.
 	draining := batch.Watermark.Cursor != "" && len(batch.Logs) > 0
 	return tickOutcome{collected: true, more: backlog || draining}
+}
+
+// collectErrorType is the error.type of a Collect result, from a closed set; empty for a success.
+func collectErrorType(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, source.ErrQuotaExceeded):
+		return "quota_exceeded"
+	case errors.Is(err, source.ErrGranularityUnexpected):
+		return "granularity_unexpected"
+	case errors.Is(err, source.ErrAuth):
+		return "auth"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return "_OTHER"
+	}
 }
 
 // jitter returns d ± frac (uniform), used on every tick to de-align loops/replicas.

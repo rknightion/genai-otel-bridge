@@ -253,6 +253,10 @@ var sanctionedSemconvLiterals = map[string][]string{
 	"internal/tenancy/plan.go": {
 		"service.namespace",
 	},
+	// The generated constant that replaces the literal: telemetry/registry refs error.type.
+	"internal/telemetry/semconv/attributes.go": {
+		"error.type",
+	},
 }
 
 // TestNoBareSemconvLiterals blocks un-sanctioned bare OTel semantic-convention string literals

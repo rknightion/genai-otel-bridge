@@ -26,7 +26,8 @@ type Metrics struct {
 	partialRejected                                                                                                                  metric.Int64Counter
 	scopeAssertion, scopeMatchWriteFailures                                                                                          metric.Int64Counter
 	lastSuccess, windowLag, queueDepth, loopDegraded, leader, scopeState, tenantBlocked                                              metric.Float64Gauge
-	upstreamDur, revisedAge, emitDur                                                                                                 metric.Float64Histogram
+	upstreamDur, revisedAge, emitDur, collectDur                                                                                     metric.Float64Histogram
+	collectErr                                                                                                                       metric.Int64Counter
 	// extra are the pipeline labels (tenant, pipeline) a With copy appends to every per-pipeline series
 	// [#521]. Empty on the value NewMetrics returns and on With("", ""), so the legacy label sets hold.
 	extra []attribute.KeyValue
@@ -38,6 +39,13 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	m := &Metrics{}
 	mk := func(n, desc string) metric.Int64Counter {
 		c, e := me.Int64Counter(n, metric.WithDescription(desc))
+		if e != nil {
+			err = e
+		}
+		return c
+	}
+	mu := func(n, desc, unit string) metric.Int64Counter { // a counter with a unit
+		c, e := me.Int64Counter(n, metric.WithDescription(desc), metric.WithUnit(unit))
 		if e != nil {
 			err = e
 		}
@@ -87,7 +95,11 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	for _, plane := range []attribute.KeyValue{semconv.PlaneMetrics, semconv.PlaneLogs} {
 		m.partialRejected.Add(context.Background(), 0, metric.WithAttributes(plane))
 	}
-	m.lastSuccess = mg(semconv.LastSuccessTimestampSecondsName, semconv.LastSuccessTimestampSecondsDescription, semconv.LastSuccessTimestampSecondsUnit)
+	// The collector names are shared by every exporter. last_success is absent until a collector first
+	// succeeds; nothing creates it at 0.
+	m.lastSuccess = mg(semconv.IoM7kniExporterCollectorLastSuccessTimestampName, semconv.IoM7kniExporterCollectorLastSuccessTimestampDescription, semconv.IoM7kniExporterCollectorLastSuccessTimestampUnit)
+	m.collectDur = mh(semconv.IoM7kniExporterCollectorDurationName, semconv.IoM7kniExporterCollectorDurationDescription, semconv.IoM7kniExporterCollectorDurationUnit)
+	m.collectErr = mu(semconv.IoM7kniExporterCollectorErrorsName, semconv.IoM7kniExporterCollectorErrorsDescription, semconv.IoM7kniExporterCollectorErrorsUnit)
 	m.windowLag = mg(semconv.WindowLagSecondsName, semconv.WindowLagSecondsDescription, semconv.WindowLagSecondsUnit)
 	m.queueDepth = mg(semconv.QueueDepthName, semconv.QueueDepthDescription, semconv.QueueDepthUnit)
 	// [#120] Degraded-state gauge: 1 while a loop is in the degraded state (with the degrade reason as an
@@ -207,7 +219,7 @@ func (m *Metrics) SeedLoop(id loopid.ID, hookLoop string) {
 		m.emitErr.Add(ctx, 0, m.idAttrs(id, semconv.KindKey.String(kind)))
 	}
 	m.authErr.Add(ctx, 0, m.attrs(
-		semconv.LoopKey.String(hookLoop), semconv.SourceKey.String(id.Source)))
+		semconv.IoM7kniExporterCollectorNameKey.String(hookLoop), semconv.SourceKey.String(id.Source)))
 }
 
 // SeedScope creates, at 0, every scope_assertion_total result for the pipeline this copy labels, so the
@@ -221,15 +233,15 @@ func (m *Metrics) SeedScope() {
 }
 
 func (m *Metrics) loopAttr(loop string) metric.MeasurementOption {
-	return m.attrs(semconv.LoopKey.String(loop))
+	return m.attrs(semconv.IoM7kniExporterCollectorNameKey.String(loop))
 }
 
 // idAttrs are the per-loop-instance attributes [#387]: source (the configured source_instance) and
-// loop. Both are configuration-bounded, so two same-named loop instances keep distinct series without
+// the collector name (the loop). Both are configuration-bounded, so two same-named loop instances keep distinct series without
 // opening the label set to data. A With copy's tenant and pipeline follow them [#521].
 func (m *Metrics) idAttrs(id loopid.ID, extra ...attribute.KeyValue) metric.MeasurementOption {
 	return m.attrs(append([]attribute.KeyValue{
-		semconv.SourceKey.String(id.Source), semconv.LoopKey.String(id.Loop)}, extra...)...)
+		semconv.SourceKey.String(id.Source), semconv.IoM7kniExporterCollectorNameKey.String(id.Loop)}, extra...)...)
 }
 
 func (m *Metrics) EmittedSamples(id loopid.ID, n int) {
@@ -285,13 +297,27 @@ func (m *Metrics) MetadataFieldsOmitted(loop, source, reason string, n int) {
 
 func (m *Metrics) AuthError(loop, source string) {
 	m.authErr.Add(context.Background(), 1, m.attrs(
-		semconv.LoopKey.String(loop), semconv.SourceKey.String(source)))
+		semconv.IoM7kniExporterCollectorNameKey.String(loop), semconv.SourceKey.String(source)))
 }
 func (m *Metrics) QueueDepth(id loopid.ID, depth int) {
 	m.queueDepth.Record(context.Background(), float64(depth), m.idAttrs(id))
 }
 func (m *Metrics) LastSuccess(id loopid.ID, t time.Time) {
 	m.lastSuccess.Record(context.Background(), float64(t.Unix()), m.idAttrs(id))
+}
+
+// CollectionDone records how long one collection took. errorType is empty for a success.
+func (m *Metrics) CollectionDone(id loopid.ID, d time.Duration, errorType string) {
+	var kv []attribute.KeyValue
+	if errorType != "" {
+		kv = append(kv, semconv.ErrorTypeKey.String(errorType))
+	}
+	m.collectDur.Record(context.Background(), d.Seconds(), m.idAttrs(id, kv...))
+}
+
+// CollectorError counts one error that a collector met while collecting.
+func (m *Metrics) CollectorError(id loopid.ID, errorType string) {
+	m.collectErr.Add(context.Background(), 1, m.idAttrs(id, semconv.ErrorTypeKey.String(errorType)))
 }
 func (m *Metrics) WindowLag(id loopid.ID, lag time.Duration) {
 	m.windowLag.Record(context.Background(), lag.Seconds(), m.idAttrs(id))

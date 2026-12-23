@@ -49,6 +49,8 @@ func loopValuesByInstrument(t *testing.T) map[string]string {
 	m.QueueDepth(id, 1)
 	m.LastSuccess(id, time.Unix(1, 0))
 	m.WindowLag(id, time.Second)
+	m.CollectionDone(id, time.Second, "")
+	m.CollectorError(id, "auth")
 	m.LoopDegraded(id, "r", true)
 	// Hook-fed (bare loop name from the source).
 	m.BucketRevisedAfterSettle(fanoutBase, id.Source, time.Second)
@@ -76,6 +78,9 @@ func loopValuesByInstrument(t *testing.T) map[string]string {
 					return
 				}
 				add(mt.Name, loop)
+				if prom, shared := sharedPromNames[mt.Name]; shared {
+					add(prom, loop)
+				}
 				if mt.Unit == "1" { // the OTLP->Prometheus translation adds _ratio to a unit-1 gauge
 					add(mt.Name+"_ratio", loop)
 				}
@@ -83,22 +88,22 @@ func loopValuesByInstrument(t *testing.T) map[string]string {
 			switch d := mt.Data.(type) {
 			case metricdata.Sum[int64]:
 				for _, dp := range d.DataPoints {
-					v, ok := dp.Attributes.Value("loop")
+					v, ok := dp.Attributes.Value("io.m7kni.exporter.collector.name")
 					collect(v.AsString(), ok)
 				}
 			case metricdata.Gauge[float64]:
 				for _, dp := range d.DataPoints {
-					v, ok := dp.Attributes.Value("loop")
+					v, ok := dp.Attributes.Value("io.m7kni.exporter.collector.name")
 					collect(v.AsString(), ok)
 				}
 			case metricdata.Histogram[float64]:
 				for _, dp := range d.DataPoints {
-					v, ok := dp.Attributes.Value("loop")
+					v, ok := dp.Attributes.Value("io.m7kni.exporter.collector.name")
 					collect(v.AsString(), ok)
 				}
 			case metricdata.ExponentialHistogram[float64]:
 				for _, dp := range d.DataPoints {
-					v, ok := dp.Attributes.Value("loop")
+					v, ok := dp.Attributes.Value("io.m7kni.exporter.collector.name")
 					collect(v.AsString(), ok)
 				}
 			}
@@ -107,7 +112,7 @@ func loopValuesByInstrument(t *testing.T) map[string]string {
 	// Completeness: every catalogued instrument with a loop attribute was exercised above.
 	for _, s := range Signals() {
 		for _, a := range s.Attributes {
-			if _, ok := out[s.Name]; a == "loop" && !ok {
+			if _, ok := out[s.Name]; a == collectorName && !ok {
 				t.Fatalf("instrument %s has a loop attribute but was not exercised; add its call above", s.Name)
 			}
 		}
@@ -115,9 +120,16 @@ func loopValuesByInstrument(t *testing.T) map[string]string {
 	return out
 }
 
+// sharedPromNames are the Prometheus names of the shared metrics, which the dashboard and rules query.
+var sharedPromNames = map[string]string{
+	"io.m7kni.exporter.collector.last_success.timestamp": "io_m7kni_exporter_collector_last_success_timestamp_seconds",
+	"io.m7kni.exporter.collector.duration":               "io_m7kni_exporter_collector_duration_seconds",
+	"io.m7kni.exporter.collector.errors":                 "io_m7kni_exporter_collector_errors_total",
+}
+
 var (
-	selectorRe  = regexp.MustCompile(`(genai_otel_bridge_[a-zA-Z0-9_]+|genai_otel_bridge:[a-zA-Z0-9_:]+)(\{[^}]*\})?`)
-	loopMatchRe = regexp.MustCompile(`(?:^\{|,)\s*loop\s*(=~|=)\s*"([^"]*)"`)
+	selectorRe  = regexp.MustCompile(`(io_m7kni_exporter_[a-z_]+|genai_otel_bridge_[a-zA-Z0-9_]+|genai_otel_bridge:[a-zA-Z0-9_:]+)(\{[^}]*\})?`)
+	loopMatchRe = regexp.MustCompile(`(?:^\{|,)\s*io_m7kni_exporter_collector_name\s*(=~|=)\s*"([^"]*)"`)
 )
 
 // exprs returns every string under an "expr" key, and the recording rule's "metric" name if any.
@@ -213,9 +225,9 @@ func TestDashboardLoopFilterMatchesEveryInstrument(t *testing.T) {
 		if v.Spec.Name != "loop" {
 			continue
 		}
-		src := regexp.MustCompile(`^label_values\(([a-zA-Z0-9_:]+),\s*loop\)$`).FindStringSubmatch(v.Spec.Definition)
+		src := regexp.MustCompile(`^label_values\(([a-zA-Z0-9_:]+),\s*io_m7kni_exporter_collector_name\)$`).FindStringSubmatch(v.Spec.Definition)
 		if src == nil {
-			t.Fatalf("$loop definition %q is not label_values(<metric>, loop)", v.Spec.Definition)
+			t.Fatalf("$loop definition %q is not label_values(<metric>, io_m7kni_exporter_collector_name)", v.Spec.Definition)
 		}
 		srcVal, ok := fanout[src[1]]
 		if !ok {
@@ -335,8 +347,8 @@ func TestDashboardHasTenantAndPipelineFilters(t *testing.T) {
 	}
 
 	for name, labels := range map[string][]string{
-		"genai_otel_bridge_metadata_selected_bytes_total": {"tenant", "pipeline", "source", "loop"},
-		"genai_otel_bridge_metadata_fields_omitted_total": {"tenant", "pipeline", "source", "loop", "reason"},
+		"genai_otel_bridge_metadata_selected_bytes_total": {"tenant", "pipeline", "source", "io_m7kni_exporter_collector_name"},
+		"genai_otel_bridge_metadata_fields_omitted_total": {"tenant", "pipeline", "source", "io_m7kni_exporter_collector_name", "reason"},
 	} {
 		found := false
 		for _, e := range es {
@@ -345,7 +357,11 @@ func TestDashboardHasTenantAndPipelineFilters(t *testing.T) {
 			}
 			found = true
 			for _, variable := range []string{"tenant", "pipeline", "loop"} {
-				if !strings.Contains(e, variable+`=~"$`+variable+`"`) {
+				label := variable
+				if variable == "loop" {
+					label = "io_m7kni_exporter_collector_name"
+				}
+				if !strings.Contains(e, label+`=~"$`+variable+`"`) {
 					t.Errorf("%s missing $%s filter: %s", name, variable, e)
 				}
 			}

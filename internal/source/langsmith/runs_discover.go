@@ -47,10 +47,10 @@ type discoveredProject struct {
 
 func (p discoveredProject) projectID() string { return p.ID }
 
-// listSessionIDs collects the project UUIDs that session_filter matches, up to maxSessions. Over-cap is a
-// LOUD truncation (never silent). A project with no ID is skipped, because it cannot scope runs/query.
+// listSessionIDs collects the project UUIDs that session_filter matches, up to maxSessions.
+// Incomplete discovery is counted. A project with no ID is skipped, because it cannot scope runs/query.
 func (l *runsLoop) listSessionIDs(ctx context.Context) ([]string, error) {
-	projects, capped, err := listProjects[discoveredProject](ctx, l.api(), projectQuery{
+	projects, end, err := listProjects[discoveredProject](ctx, l.api(), projectQuery{
 		filter: l.sessionFilter, pageLimit: 100, maxSessions: l.maxSessions,
 		maxBytes: l.respCap(), skipEmptyID: true,
 		fail: func(_, status int, snippet string, err error) error {
@@ -67,9 +67,11 @@ func (l *runsLoop) listSessionIDs(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if capped {
+	if end == projectListCapped {
 		slog.Warn("langsmith runs: session discovery truncated at max_sessions cap",
 			"max_sessions", l.maxSessions, "source", l.sourceInstance)
+	}
+	if end != projectListExhausted {
 		l.reporter.DataIncomplete(source.IncompleteSessionsTruncated) // [adversarial-review M1] counted + alertable, not just logged
 	}
 	ids := make([]string, len(projects))

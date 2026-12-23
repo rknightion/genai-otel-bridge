@@ -269,7 +269,7 @@ func (l *sessionsLoop) Collect(ctx context.Context, since model.Watermark) (mode
 		params.Set("use_approx_stats", "true")
 	}
 	params.Set("stats_start_time", now.Add(-l.statsWindow).UTC().Format(time.RFC3339))
-	sessions, capped, err := listProjects[tracerSession](ctx, l.api, projectQuery{
+	sessions, end, err := listProjects[tracerSession](ctx, l.api, projectQuery{
 		params: params, filter: l.sessionFilter, pageLimit: l.pageLimit, maxSessions: l.maxSessions,
 		maxBytes: maxResponseBytes,
 		fail:     snapshotListFailure("langsmith", l.reporter),
@@ -277,11 +277,11 @@ func (l *sessionsLoop) Collect(ctx context.Context, since model.Watermark) (mode
 	if err != nil {
 		return model.Batch{}, err
 	}
-	if capped {
-		// Never silent: a bounded-coverage truncation is counted (data-incomplete) and logged so a too-small
-		// MaxSessions vs a growing session population is observable (operationally honest).
+	if end == projectListCapped {
 		slog.Warn("langsmith sessions truncated at MaxSessions cap",
 			"source", l.sourceInstance, "max_sessions", l.maxSessions)
+	}
+	if end != projectListExhausted {
 		l.reporter.DataIncomplete(source.IncompleteSessionsTruncated)
 	}
 

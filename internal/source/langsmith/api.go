@@ -99,9 +99,17 @@ type projectQuery struct {
 	fail func(offset, status int, snippet string, err error) error
 }
 
-// listProjects pages GET /sessions and returns each project once. capped reports that it stopped at
-// maxSessions; the caller must log and count that.
-func listProjects[P project](ctx context.Context, a api, q projectQuery) (projects []P, capped bool, err error) {
+type projectListEnd uint8
+
+const (
+	projectListExhausted projectListEnd = iota
+	projectListCapped
+	projectListStalled
+)
+
+// listProjects pages GET /sessions and returns each project once. On success, the end of the list
+// distinguishes exhaustion from bounded, incomplete coverage; the caller must count incomplete coverage.
+func listProjects[P project](ctx context.Context, a api, q projectQuery) (projects []P, end projectListEnd, err error) {
 	query := url.Values{}
 	maps.Copy(query, q.params)
 	seen := map[string]bool{}
@@ -112,7 +120,7 @@ func listProjects[P project](ctx context.Context, a api, q projectQuery) (projec
 			method: http.MethodGet, path: "/sessions", query: query, maxBytes: q.maxBytes,
 		}, &page)
 		if err != nil || status != http.StatusOK {
-			return nil, false, q.fail(offset, status, snippet, err)
+			return nil, projectListExhausted, q.fail(offset, status, snippet, err)
 		}
 		added := 0
 		for _, p := range page {
@@ -124,13 +132,16 @@ func listProjects[P project](ctx context.Context, a api, q projectQuery) (projec
 			projects = append(projects, p)
 			added++
 			if len(projects) >= q.maxSessions {
-				return projects, true, nil
+				return projects, projectListCapped, nil
 			}
 		}
-		// Stop on a short (final) page, or on one with nothing new: a server that ignores offset would
-		// otherwise loop forever.
-		if len(page) < q.pageLimit || added == 0 {
-			return projects, false, nil
+		if len(page) < q.pageLimit {
+			return projects, projectListExhausted, nil
+		}
+		// A full page with no new IDs can still hide later projects. Stop rather than keep
+		// paging indefinitely against a server that ignores offset.
+		if added == 0 {
+			return projects, projectListStalled, nil
 		}
 	}
 }

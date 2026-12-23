@@ -360,6 +360,8 @@ chunk. Earlier committed chunks remain delivered. Request metadata cannot establ
 ownership. Each target writes to its own configured destination. The six-day scoped
 lookback also applies on resume. A stale cursor returns to the normal backfill clamp,
 which counts skipped history and leaves time to complete the job at the six-day boundary.
+A parked window is exempt from the resume age check, so age alone does not clear it or
+create another draft. See the [parked window runbook](alerts.md#genaiotelbridgeexportpipelinedataincomplete).
 
 Changing the indexed key set or target scope starts a new export checkpoint and can
 replay a bootstrap window. Other selection changes apply from the next processed chunk.

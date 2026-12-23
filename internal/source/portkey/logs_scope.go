@@ -35,7 +35,9 @@ func (l *logsExportLoop) scopedResume(cur exportCursor, now time.Time) (expired 
 	if !ok || !end.After(start) {
 		return false, fmt.Errorf("portkey logs_export: invalid scoped export window")
 	}
-	if start.Before(now.Add(-scopeMaxLookback)) {
+	// A parked window has no job to resume, so its age alone must not clear it and make another draft (#818).
+	// Once a setting clears it, stepIdle plans a window inside the lookback.
+	if cur.Phase != phaseBlocked && start.Before(now.Add(-scopeMaxLookback)) {
 		return true, nil
 	}
 	pageRollover := cur.Phase == phaseCreated && cur.Page > 0

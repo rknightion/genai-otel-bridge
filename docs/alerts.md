@@ -207,7 +207,8 @@ its scope or window. The number of undrained records is unknown because the loop
 produce the target's data. `window_oversize` means a Portkey `logs_export` window needed more pages
 than `logs_export.max_pages_per_window` in Portkey v2 or `settings.max_pages_per_window` in
 unversioned configuration: the loop fires the counter once, parks the window and stops
-advancing. Nothing was dropped, but the loop is stalled until the window changes.
+advancing until a setting changes the window. The parked logs keep ageing. On recovery, logs older than
+`max_backfill` are skipped and counted as `backfill_skipped`.
 
 **Query:** see the [bundled incomplete-export rule](https://github.com/rknightion/genai-otel-bridge/blob/main/deploy/grafana/self-obs/alertrule-export-pipeline-data-incomplete.yaml).
 It groups by tenant, pipeline, source, loop and reason. A metadata field omitted by
@@ -218,9 +219,9 @@ policy or a byte limit does not fire this alert. Use the
 `reason` labels distinguish a failed export from a stuck one.
 
 For `reason=window_oversize`, shrink `logs_export.window` in Portkey v2 or `settings.window`
-on the unversioned `logs_export` loop. Raising
-`max_pages_per_window` is not the remedy here and no records were dropped; the parked window is
-re-planned once the window setting changes. The counter fires once per park, so use
+on the unversioned `logs_export` loop to less than the length given in the error. Raising
+`max_pages_per_window` is not the remedy here. Act before the parked logs pass `max_backfill`, because
+older logs are skipped on recovery and counted as `backfill_skipped`. The counter fires once per park, so use
 `GenaiOtelBridgePollerStale` for the lasting signal that the loop is not advancing.
 
 ---

@@ -19,7 +19,7 @@ spec:
     severity: critical
   annotations:
     summary: "genai-otel-bridge {{ if $labels.tenant }}tenant {{ $labels.tenant }} pipeline {{ $labels.pipeline }} {{ end }}{{ if $labels.source }}{{ $labels.source }}/{{ end }}{{ $labels.io_m7kni_exporter_collector_name }} export pipeline has incomplete data ({{ $labels.reason }})"
-    description: "genai_otel_bridge_source_data_incomplete_total{reason=\"{{ $labels.reason }}\"} increased for the {{ $labels.io_m7kni_exporter_collector_name }} loop in the last 15m. export_failed/export_stuck mean the export-job lifecycle cannot produce the target's data; check export-job status plus retry/backoff behaviour. window_oversize means the logs_export window needed more pages than max_pages_per_window and is parked (nothing was dropped, but the loop does not advance): shrink settings.window; the block clears when the window changes. See deploy/grafana/README.md."
+    description: "genai_otel_bridge_source_data_incomplete_total{reason=\"{{ $labels.reason }}\"} increased for the {{ $labels.io_m7kni_exporter_collector_name }} loop in the last 15m. export_failed/export_stuck mean the export-job lifecycle cannot produce the target's data; check export-job status plus retry/backoff behaviour. window_oversize means the logs_export window needed more pages than max_pages_per_window and is parked, so the loop does not advance until a setting changes the window. The parked logs keep ageing, and on recovery any older than max_backfill are skipped and counted as backfill_skipped. Shrink settings.window to less than the length given in the error. See deploy/grafana/README.md."
   expressions:
     query:
       datasourceUID: grafanacloud-prom

@@ -14,8 +14,9 @@ loops and `Reset()` after goroutines join.
   (prevents false staleness, #371). Interior commits carry empty `Cursor`.
 - **Epoch-fenced commit:** `commit()` re-checks `ctx.Err()` before `Save()`. Genuine fences (durable
   time behind attempt, or same-time cursor step under higher epoch) fire `checkpoint_fenced` and
-  degrade; all stale writes resync the in-memory frontier to durable. Self-tracing emits `loop.commit`
-  with fixed `outcome` (`committed|fenced|stale|error`).
+  degrade; all stale writes resync the in-memory frontier to durable. If that reload fails the cause is
+  unknown: count `checkpoint_save`, warn, leave the frontier alone and do not degrade (#812). Self-tracing
+  emits `loop.commit` with fixed `outcome` (`committed|fenced|stale|error`).
 - **Leadership-loss & cancellation:** `Run()` and `ProcessBatch()` re-check `ctx.Err()` before emit.
   Post-cancellation errors (shutdown/lease loss) never count in `emit_errors_total` or degrade.
 - **Scope gate handling:** `ScopeWait` records no lag/error; `ScopeMismatched` degrades (`scope_mismatch`);

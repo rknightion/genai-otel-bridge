@@ -151,9 +151,10 @@ func derive(sessions []tracerSession, cfg deriveConfig, now time.Time) []model.S
 	return out
 }
 
-// label returns the session's label value per policy: name when useName, else the stable id.
+// label returns the session's label value per policy: name when useName and the project has one, else
+// the stable id.
 func (s tracerSession) label(useName bool) string {
-	if useName {
+	if useName && s.Name != "" {
 		return s.Name
 	}
 	return s.ID

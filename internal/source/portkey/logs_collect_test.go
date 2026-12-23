@@ -826,6 +826,67 @@ func TestLogsCollectOversizeWindowParksNoOrphanSpam(t *testing.T) {
 	}
 }
 
+// TestLogsCollectOversizeFirstWindowParksAsClockMoves (#810): with no saved position the window start
+// comes from the clock, so it moves between checks. A parked window must still make one draft export and
+// one window_oversize count, stay loud, and be re-planned once `window` is shrunk.
+func TestLogsCollectOversizeFirstWindowParksAsClockMoves(t *testing.T) {
+	for name, maxBackfill := range map[string]string{
+		"start from window":       "24h",
+		"start from max_backfill": "40m",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+			f := newFakeExport(t, 10, func(int) string { return nLines(2, "m") })
+			var reasons []source.IncompleteReason
+			deps := source.Deps{OnDataIncomplete: func(_, _ string, reason source.IncompleteReason) {
+				reasons = append(reasons, reason)
+			}}
+			// page_size 2, total 10: 5 pages against a limit of 1.
+			l := mkLogsLoopDeps(t, logsCfg(f.srv, map[string]string{
+				"window": "1h", "settle": "10m", "max_backfill": maxBackfill, "page_size": "2", "max_pages_per_window": "1",
+			}), deps, now)
+			l.now = func() time.Time { return now }
+
+			// The scheduler saves the watermark of a check that succeeds and keeps the old one on an error.
+			var wm model.Watermark
+			const checks = 20
+			loud := 0
+			for range checks {
+				b, err := l.Collect(ctx, wm)
+				if err == nil {
+					wm = b.Watermark
+				} else if strings.Contains(err.Error(), "max_pages_per_window") {
+					loud++
+				} else {
+					t.Fatal(err)
+				}
+				now = now.Add(time.Minute)
+			}
+			if f.seq != 1 {
+				t.Fatalf("%d checks of one oversize first window made %d export jobs, want 1", checks, f.seq)
+			}
+			if loud != checks-1 {
+				t.Fatalf("every check after the first must report the parked window, got %d of %d", loud, checks-1)
+			}
+			if len(reasons) != 1 || reasons[0] != source.IncompleteWindowOversize {
+				t.Fatalf("OnDataIncomplete = %v, want exactly one window_oversize", reasons)
+			}
+
+			// The operator shrinks `window` and the smaller window fits in one page.
+			l.window = 30 * time.Minute
+			f.total = 2
+			logs, done := drive(t, l, wm, 10)
+			if f.seq != 2 || len(logs) != 2 {
+				t.Fatalf("recovery made %d export jobs in total and %d records, want 2 and 2", f.seq, len(logs))
+			}
+			if want := now.Add(-10 * time.Minute); !done.Time.Equal(want) {
+				t.Fatalf("recovered window ended at %s, want the settled cutoff %s", done.Time, want)
+			}
+		})
+	}
+}
+
 // mkLogsLoopDeps mirrors mkLogsLoop but injects source.Deps (for hook assertions).
 func mkLogsLoopDeps(t *testing.T, cfg config.SourceConfig, deps source.Deps, now time.Time) *logsExportLoop {
 	t.Helper()

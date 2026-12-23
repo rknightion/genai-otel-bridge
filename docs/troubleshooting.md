@@ -87,10 +87,16 @@ for one or more loops. `io_m7kni_exporter_collector_last_success_timestamp_secon
 - **Source API slow or unavailable:** `genai_otel_bridge_upstream_request_duration_seconds` shows
   elevated latency or errors.
 - **Checkpoint save failing:** `genai_otel_bridge_emit_errors_total{kind=~"checkpoint_(load|save|fenced)"}`
-  is non-zero. The watermark was emitted but not saved — the loop appears stuck even though data
-  is flowing. Check ConfigMap RBAC.
+  is non-zero. The loop cannot load or advance its watermark. Check access to the configured
+  checkpoint store, including ConfigMap RBAC if applicable.
 - **Batch stuck in flight:** `genai_otel_bridge_queue_depth_ratio > 0` sustained — see
   [Queue backpressure](#queue-backpressure).
+
+If the log says `checkpoint write refused and the stored position could not be read; not advancing`,
+check the `load_err` field and restore access to the checkpoint store. The bridge cannot tell whether
+the write was fenced or the stored position had already advanced. It counts `checkpoint_save`, keeps
+its in-memory position and retries on the next tick. This failure alone does not degrade the loop.
+The warning is limited to one per minute per loop; the counter records each failure.
 
 **For the log-export loops** (`logs_export`, `runs`): these loops legitimately take longer
 than snapshot loops because they process windowed data page by page. The

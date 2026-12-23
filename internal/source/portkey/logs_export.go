@@ -434,14 +434,20 @@ func (l *logsExportLoop) windowBoundsFor(sinceTime, now time.Time) (winMin, winM
 }
 
 // stepBlocked re-surfaces a window-exceeds-max_pages_per_window stall each tick WITHOUT re-creating the
-// export draft (the orphan-spam fix, #141). It recomputes the window with the CURRENT settings/clock: if
-// it still resolves to the same [winMin, winMax] the block stands — re-raise the loud error (no advance,
-// window_lag grows). If the window has changed (operator shrank `window`, or the settled/backfill bounds
+// export draft (the orphan-spam fix, #141). It recomputes the window with the CURRENT settings and clock
+// (for a first window, the clock at which it was planned): if it still resolves to the same
+// [winMin, winMax] the block stands — re-raise the loud error (no advance, window_lag grows). If the window has changed (operator shrank `window`, or the settled/backfill bounds
 // shifted) OR nothing settles now, drop the block and restart from idle so the (possibly smaller) window
 // is created + sized afresh next tick.
 func (l *logsExportLoop) stepBlocked(since model.Watermark, cur exportCursor, now time.Time) (model.Batch, error) {
-	winMin, winMax, settled := l.windowBoundsFor(since.Time, now)
 	curMin, curMax, ok := cur.windowBounds()
+	if since.Time.IsZero() {
+		// With no saved position both bounds come from the clock, so a later `now` always gives a different
+		// window and would make a new draft every second tick (#810). That first window ended at now-settle,
+		// so go back to the time it was planned: the bounds then differ only if the settings changed.
+		now = curMax.Add(l.settle)
+	}
+	winMin, winMax, settled := l.windowBoundsFor(since.Time, now)
 	if !settled || !ok || !winMin.Equal(curMin) || !winMax.Equal(curMax) {
 		return model.Batch{Key: l.Key(), Watermark: l.resetIdle(since.Time)}, nil
 	}

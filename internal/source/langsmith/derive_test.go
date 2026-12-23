@@ -65,6 +65,20 @@ func TestDeriveLatencyQuantiles(t *testing.T) {
 	}
 }
 
+func TestDeriveUnnamedProjectUsesID(t *testing.T) {
+	now := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+	sessions := []tracerSession{{ID: "s1", RunCount: new(3)}}
+
+	got := derive(sessions, deriveConfig{prefix: "langsmith", sessionLabelKey: "session", useName: true}, now)
+
+	if len(got) != 1 {
+		t.Fatalf("samples=%d want 1", len(got))
+	}
+	if got[0].Labels["session"] != "s1" {
+		t.Fatalf("unnamed project: session label=%q want s1 (id)", got[0].Labels["session"])
+	}
+}
+
 // Only NUMERIC feedback (avg != null) becomes a gauge. Categorical / id-like keys (avg null) — which
 // is where high-cardinality identifiers like portkey_trace_id / user_id live — must produce NO sample.
 // This is the content-minimisation + cardinality rule, enforced structurally.

@@ -218,7 +218,23 @@ func TestSessionsListPaging(t *testing.T) {
 	}{
 		{name: "repeats_dropped_and_short_page_ends", handler: moving, want: projectIDs(0, 150), offsets: []int{0, 100}},
 		{name: "server_ignores_offset", handler: func(w http.ResponseWriter, _ *http.Request) { writeProjects(w, projectIDs(0, 100)) },
-			want: projectIDs(0, 100), offsets: []int{0, 100}},
+			want: projectIDs(0, 100), offsets: []int{0, 100}, signal: "sessions_truncated"},
+		{name: "full_repeat_before_older_projects", handler: func(w http.ResponseWriter, r *http.Request) {
+			// A moving list can repeat a full page even though older projects are still reachable.
+			switch r.URL.Query().Get("offset") {
+			case "0", "100":
+				writeProjects(w, projectIDs(0, 100))
+			default:
+				writeProjects(w, projectIDs(100, 101))
+			}
+		}, want: projectIDs(0, 100), offsets: []int{0, 100}, signal: "sessions_truncated"},
+		{name: "short_repeat_is_exhausted", handler: func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("offset") == "0" {
+				writeProjects(w, projectIDs(0, 100))
+				return
+			}
+			writeProjects(w, projectIDs(90, 100))
+		}, want: projectIDs(0, 100), offsets: []int{0, 100}},
 		{name: "cap", handler: moving, settings: map[string]string{"max_sessions": "120"},
 			want: projectIDs(0, 120), offsets: []int{0, 100}, signal: "sessions_truncated"},
 		{name: "cap_on_first_page", handler: moving, settings: map[string]string{"max_sessions": "100"},

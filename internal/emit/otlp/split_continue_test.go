@@ -78,7 +78,7 @@ func logMarkers(n int) []string {
 func requireAdvancePast(t *testing.T, err error) {
 	t.Helper()
 	var re *emit.RejectError
-	if !errors.As(err, &re) || !re.AdvancesPast() {
+	if outcome, _ := emit.OutcomeOf(err); !errors.As(err, &re) || outcome != emit.AdvancePast {
 		t.Fatalf("want an advance-past reject, got %v", err)
 	}
 }

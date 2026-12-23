@@ -292,19 +292,18 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 			frontier, advanced = bucketTime, true // [AR-C3] whole bucket guard-dropped → advance past (counted)
 			continue
 		}
-		err := r.em.Emit(leaderCtx, sub)
-		switch {
-		case err == nil:
+		switch outcome, reason := emit.OutcomeOf(r.em.Emit(leaderCtx, sub)); outcome {
+		case emit.Delivered:
 			frontier, advanced = bucketTime, true
 			r.m.EmittedSamples(r.id, len(sub.Samples))
-		case isAdvancePast(err): // duplicate-timestamp / too-old / 413: known sample-reject → skip-with-gap
-			r.m.SamplesSkipped(r.id, rejectReason(err), len(sub.Samples))
-			if r.lim.Allow("skip:" + r.name + ":" + rejectReason(err)) {
-				slog.Warn("samples skipped (advancing past, counted gap)", r.logArgs("loop", r.name, "reason", rejectReason(err), "count", len(sub.Samples))...)
+		case emit.AdvancePast:
+			r.m.SamplesSkipped(r.id, reason, len(sub.Samples))
+			if r.lim.Allow("skip:" + r.name + ":" + reason) {
+				slog.Warn("samples skipped (advancing past, counted gap)", r.logArgs("loop", r.name, "reason", reason, "count", len(sub.Samples))...)
 			}
 			frontier, advanced = bucketTime, true
-		case isTerminalHalt(err): // [CP-C7/C8] bad-encoding OR unknown request-level 400 → degrade, no advance
-			r.m.EmitError(r.id, rejectReason(err))
+		case emit.Halt: // [CP-C7/C8] degrade without advancing past the rejected bucket
+			r.m.EmitError(r.id, reason)
 			if advanced {
 				// [round3-#2] partial advance to an INTERIOR bucket (`frontier`), NOT the window end —
 				// so it must carry an EMPTY cursor, not b.Watermark.Cursor (the window-END resume token).
@@ -369,21 +368,21 @@ func (r *LoopRunner) processLogs(leaderCtx context.Context, b model.Batch) bool 
 		return true // nothing to emit (all guard-dropped / empty) — still commit the cursor/time
 	}
 	err := r.em.Emit(leaderCtx, model.Batch{Key: b.Key, Logs: kept})
-	switch {
-	case err == nil:
+	switch outcome, reason := emit.OutcomeOf(err); outcome {
+	case emit.Delivered:
 		r.m.EmittedLogs(r.id, len(kept))
 		// [self-obs] last_success for the logs loops (logs_export, runs) is stamped at the shared commit in
 		// ProcessBatch [#371], only at a non-zero window Time, so they feed scrape_healthy and the
 		// poller-stale/leader-absent alerts. Stamping here as well would land before the commit did.
 		return true
-	case isAdvancePast(err): // known per-record reject → skip-with-gap, advance
-		r.m.SamplesSkipped(r.id, rejectReason(err), len(kept))
-		if r.lim.Allow("skip:" + r.name + ":" + rejectReason(err)) {
-			slog.Warn("log records skipped (advancing past, counted gap)", r.logArgs("loop", r.name, "reason", rejectReason(err), "count", len(kept))...)
+	case emit.AdvancePast:
+		r.m.SamplesSkipped(r.id, reason, len(kept))
+		if r.lim.Allow("skip:" + r.name + ":" + reason) {
+			slog.Warn("log records skipped (advancing past, counted gap)", r.logArgs("loop", r.name, "reason", reason, "count", len(kept))...)
 		}
 		return true
-	case isTerminalHalt(err): // [CP-C7/C8] bad-encoding / unknown 4xx → degrade, no advance
-		r.m.EmitError(r.id, rejectReason(err))
+	case emit.Halt: // [CP-C7/C8] degrade without advancing the cursor
+		r.m.EmitError(r.id, reason)
 		r.enterDegraded("terminal emit reject (logs)")
 		return false
 	default: // retryable exhausted → no advance, re-pull (idempotent: cursor not committed)
@@ -566,36 +565,4 @@ func splitByBucket(b model.Batch) []model.Batch {
 		out = append(out, model.Batch{Key: b.Key, Samples: groups[k]})
 	}
 	return out
-}
-
-func isAdvancePast(err error) bool {
-	var re *emit.RejectError
-	return errors.As(err, &re) && re.AdvancesPast()
-}
-
-// isTerminalHalt: a non-retryable reject that must NOT advance the watermark — bad-encoding (our
-// bug) OR an unknown request-level 400 ([CP-C7]: advancing past it would be silent data loss on a
-// misconfiguration). Both degrade the loop (loud, scheduler backs off) rather than hammer/lose.
-func isTerminalHalt(err error) bool {
-	var re *emit.RejectError
-	return errors.As(err, &re) && (re.Reason == emit.ReasonBadEncoding || re.Reason == emit.ReasonUnknown)
-}
-
-func rejectReason(err error) string {
-	var re *emit.RejectError
-	if errors.As(err, &re) {
-		switch re.Reason {
-		case emit.ReasonDuplicateTimestamp:
-			return "duplicate_timestamp"
-		case emit.ReasonTooOld:
-			return "too_old"
-		case emit.ReasonPayloadTooLarge:
-			return "payload_too_large"
-		case emit.ReasonBadEncoding:
-			return "bad_encoding"
-		case emit.ReasonUnknown:
-			return "unknown_4xx"
-		}
-	}
-	return "unknown"
 }

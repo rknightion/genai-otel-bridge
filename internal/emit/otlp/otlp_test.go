@@ -233,10 +233,9 @@ func assertEachDeliveredOnce(t *testing.T, body []byte, names []string) {
 }
 
 // TestSamples413TriggersReactiveSplit [CP-C11 / #137] mirrors TestLogs413TriggersReactiveSplit for the
-// METRICS plane: emitSamples' reactive 413 midpoint recursion had no test (TestEmitClassifies400's 413
-// case uses a single sample, short-circuiting the len(samples)>1 split). A multi-sample batch whose first
-// whole POST 413s must recursively split and re-deliver every sample EXACTLY once across the accepted
-// (2xx) requests — never dropping a bucket and never double-emitting one.
+// METRICS plane: the 413 case in TestEmitClassifies400 uses a single sample and does not split.
+// A multi-sample batch whose first whole POST 413s must recursively split and re-deliver every
+// sample EXACTLY once across the accepted (2xx) requests — never dropping or double-emitting one.
 func TestSamples413TriggersReactiveSplit(t *testing.T) {
 	var reqCount int32
 	var mu sync.Mutex
@@ -269,8 +268,8 @@ func TestSamples413TriggersReactiveSplit(t *testing.T) {
 }
 
 // TestSamplesProactiveMaxBytesSplit [CP-C11 / #137] covers the proactive branch for the METRICS plane:
-// with a tiny MaxBytes every multi-sample gzipped payload exceeds the cap, so emitSamples must split
-// BEFORE transmit (no 413 needed), recursing to singletons, and still deliver every sample exactly once.
+// with a tiny MaxBytes every multi-sample gzipped payload exceeds the cap, so the emitter must
+// split BEFORE transmit (no 413 needed), recursing to singletons, and deliver every sample exactly once.
 func TestSamplesProactiveMaxBytesSplit(t *testing.T) {
 	var reqCount int32
 	var mu sync.Mutex

@@ -4,9 +4,7 @@ package portkey
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,7 +13,6 @@ import (
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/config"
-	"github.com/rknightion/genai-otel-bridge/internal/httpx"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
@@ -147,7 +144,7 @@ func defaultGroupsSettings() groupsSettings {
 // LoopConfig. The httpx client is SHARED with the analytics loop (one rate limiter ⇒ both loops stay
 // within Portkey's tenant-wide request budget). ucs is the resolved set of use-case passes (nil when
 // api_key_use_cases is empty — a single unlabelled pass using the legacy settings.api_key_ids is used).
-func newGroupsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.Deps, hc *httpx.Client, ucs []resolvedUseCase) (*groupsLoop, error) {
+func newGroupsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.Deps, api *apiClient, ucs []resolvedUseCase) (*groupsLoop, error) {
 	prefix := lpCfg.MetricPrefix
 	if prefix == "" {
 		prefix = "portkey_api"
@@ -167,8 +164,7 @@ func newGroupsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source
 		passes = []resolvedUseCase{{slug: "", apiKeyIDsCSV: gs.apiKeyIDs}}
 	}
 	return &groupsLoop{
-		baseURL: cfg.BaseURL, authHdr: cfg.Auth.Header, authVal: cfg.Auth.Value,
-		hc: hc, prefix: prefix, sourceInstance: cfg.SourceInstance,
+		api: api, prefix: prefix, sourceInstance: cfg.SourceInstance,
 		cadence: cadence, windowSpan: gs.windowSpan, settle: gs.settle,
 		pageSize: gs.pageSize, maxGroups: gs.maxGroups,
 		metadataKeys: gs.metadataKeys, emitCost: gs.emitCost, emitPrompts: gs.emitPrompts,
@@ -189,18 +185,17 @@ func newGroupsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source
 // timestamp) no Mimir duplicate-timestamp hazard. (groups PoC §a + the watermarking decision.) NOTE: the
 // minute-truncated stamp can repeat across two polls; Collect guards that from the committed watermark.
 type groupsLoop struct {
-	baseURL, authHdr, authVal string
-	hc                        *httpx.Client
-	prefix, sourceInstance    string
-	cadence, windowSpan       time.Duration
-	settle                    time.Duration
-	pageSize, maxGroups       int
-	metadataKeys              []string
-	emitCost                  bool
-	emitPrompts               bool
-	authFailed                bool   // an endpoint saw 401/403 in the current Collect (single-flight, so unsynchronised) [#537]
-	expectedWorkspace         string // optional key-scope guardrail (settings.expected_workspace); see scope.go
-	workspaceSlug             string // the source's scope name, sent as workspace_slug on every page; empty (no scope) sends none
+	api                    *apiClient
+	prefix, sourceInstance string
+	cadence, windowSpan    time.Duration
+	settle                 time.Duration
+	pageSize, maxGroups    int
+	metadataKeys           []string
+	emitCost               bool
+	emitPrompts            bool
+	authFailed             bool   // an endpoint saw 401/403 in the current Collect (single-flight, so unsynchronised) [#537]
+	expectedWorkspace      string // optional key-scope guardrail (settings.expected_workspace); see scope.go
+	workspaceSlug          string // the source's scope name, sent as workspace_slug on every page; empty (no scope) sends none
 	// passes is the set of filtered passes to run each Collect. Empty use-cases ⇒ a single pass with
 	// slug "" and the legacy settings.api_key_ids filter (backward compatible). Each pass stamps its slug.
 	// Key() is NOT folded with the slug — one instance, one watermark (M7 ownership invariant).
@@ -306,7 +301,7 @@ func (l *groupsLoop) Collect(ctx context.Context, since model.Watermark) (model.
 		return model.Batch{Key: l.Key(), Watermark: wm}, nil
 	}
 	if l.expectedWorkspace != "" && !l.scopeVerified {
-		ok, err := verifyScopeForCollect(ctx, l.hc, l.baseURL, l.authHdr, l.authVal, l.expectedWorkspace, l.Key().Loop, l.sourceInstance, now, l.onCapability, l.onAuthError)
+		ok, err := verifyScopeForCollect(ctx, l.api, l.expectedWorkspace, l.Key().Loop, l.sourceInstance, now, l.onCapability, l.onAuthError)
 		if err != nil {
 			return model.Batch{}, err // refuse to emit (mismatch) or retry (transient) — never silently advance
 		}
@@ -476,10 +471,6 @@ func (l *groupsLoop) fireIncomplete(r source.IncompleteReason) {
 // fetchPage issues a single paginated request for the given groups endpoint path. apiKeyIDs is the
 // per-pass UUID filter CSV (passed down from collectEndpoint; empty ⇒ workspace-wide).
 func (l *groupsLoop) fetchPage(ctx context.Context, path string, from, until time.Time, page int, apiKeyIDs string) (groupsResponse, int, error) {
-	u, err := url.Parse(l.baseURL + "/analytics/groups/" + path)
-	if err != nil {
-		return groupsResponse{}, 0, err
-	}
 	q := url.Values{}
 	// time_of_generation_min/max are REQUIRED (omit ⇒ 400 AB01). We request ONLY aggregate + paging
 	// params — never any content/PII field (groups carry no message bodies; this stays content-clean).
@@ -493,27 +484,7 @@ func (l *groupsLoop) fetchPage(ctx context.Context, path string, from, until tim
 	if l.workspaceSlug != "" { // the source's scope (design §5.1); with none the query is unchanged
 		q.Set("workspace_slug", l.workspaceSlug)
 	}
-	u.RawQuery = q.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return groupsResponse{}, 0, err
-	}
-	req.Header.Set(l.authHdr, l.authVal)
-	resp, err := l.hc.Do(req)
-	if err != nil {
-		return groupsResponse{}, 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
-		return groupsResponse{}, resp.StatusCode, nil
-	}
-	var gr groupsResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&gr); err != nil {
-		return groupsResponse{}, resp.StatusCode, fmt.Errorf("decode: %w", err)
-	}
-	return gr, resp.StatusCode, nil
+	return getAnalytics[groupsResponse](ctx, l.api, "/analytics/groups/"+path, q)
 }
 
 var (

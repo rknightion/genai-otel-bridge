@@ -3,7 +3,6 @@
 package portkey
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -161,28 +160,11 @@ func isLostJob(err error) bool {
 	return errors.As(err, &se) && (se.code == http.StatusNotFound || se.code == http.StatusGone)
 }
 
-// lifecycle performs one control-plane call via the SHARED httpx client (rate-limited + egress-guarded),
-// sets the vendor auth header, and decodes a 2xx JSON body into out (nil ⇒ discard). A non-2xx is a
-// plain error carrying the status — these calls drive the step machine, where any error means "no
-// advance, re-pull next tick" (the loud, idempotent path), so they need no reject taxonomy of their own.
+// lifecycle decodes a 2xx response into out (nil ⇒ discard). Non-2xx
+// responses carry their status so the loop can distinguish auth and lost jobs
+// from ordinary retryable errors.
 func (l *logsExportLoop) lifecycle(ctx context.Context, method, path string, reqBody, out any) error {
-	var rdr io.Reader
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return err
-		}
-		rdr = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, l.baseURL+path, rdr)
-	if err != nil {
-		return err
-	}
-	req.Header.Set(l.authHdr, l.authVal)
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := l.hc.Do(req)
+	resp, err := l.api.do(ctx, method, path, nil, reqBody)
 	if err != nil {
 		return err
 	}

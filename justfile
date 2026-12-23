@@ -52,7 +52,7 @@ cloud-bootstrap: setup _tools-betterleaks
 
 # The pre-commit gate: every CI leg that runs with only the language toolchain installed.
 [group('check')]
-check: fmt-check build typecheck lint (gen-check 'locked') test test-race test-acceptance test-envtest spec-check secret-scan forbidden-words spdx-check (helm-lint 'locked') tf-validate
+check: fmt-check build typecheck lint (gen-check 'locked') test test-race test-acceptance test-envtest spec-check secret-scan forbidden-words spdx-check (helm-lint 'locked') tf-validate docs-check
 
 # CI superset: semconv-check and e2e need a Docker daemon; test-dynamodb needs the DynamoDB Local service container.
 [group('check')]
@@ -188,6 +188,17 @@ forbidden-words:
 [no-exit-message]
 spdx-check:
     bash scripts/spdx-check.sh
+
+# Check page kinds, links and the configuration reference, with the same release of the check as CI.
+[group('check')]
+[no-exit-message]
+[script('bash')]
+docs-check:
+    set -euo pipefail
+    sha=$(sed -n 's|.*/actions/docs-check@\([0-9a-f]\{40\}\).*|\1|p' .github/workflows/ci.yml)
+    uv run "https://raw.githubusercontent.com/rknightion/.github/${sha:?}/.github/actions/docs-check/docs_check.py" \
+      --settings-command='{{ go }} run -mod=readonly ./internal/config/listsettings' \
+      --settings-pages=config-reference.md
 
 # Lint the bundled Helm chart.
 [group('check')]

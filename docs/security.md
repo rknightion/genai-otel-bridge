@@ -1,6 +1,8 @@
 ---
 title: Security
 description: Security model for genai-otel-bridge — SSRF guard, secret handling, content-free design, and vulnerability reporting.
+kind: explanation
+reader: operator
 ---
 
 # Security

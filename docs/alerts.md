@@ -1,6 +1,8 @@
 ---
 title: Alerts & Runbooks
 description: Bundled self-observability alert rules for genai-otel-bridge, with runbooks for each.
+kind: guide
+reader: operator
 ---
 
 # Alerts & Runbooks

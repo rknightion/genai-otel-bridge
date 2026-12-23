@@ -1,6 +1,8 @@
 ---
 title: Configuration reference
 description: Complete reference for every genai-otel-bridge config key, with types, defaults, and descriptions.
+kind: reference
+reader: operator
 ---
 
 # Configuration reference
@@ -29,12 +31,13 @@ For a narrative walk-through, see [Configuration](./configuration.md).
 
 ## emit
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `emit.telemetry.otlp.endpoint` | string | _(required)_ | Grafana Cloud OTLP gateway base URL (no trailing `/v1/metrics`). Must be `https://` or loopback. |
 | `emit.telemetry.otlp.instance_id` | string | `${GC_INSTANCE_ID}` | Grafana Cloud instance ID (Basic auth username). |
 | `emit.telemetry.otlp.token` | string | `${GC_OTLP_TOKEN}` | Grafana Cloud access-policy token (Basic auth password). |
 | `emit.telemetry.otlp.allow_insecure` | bool | `false` | Opt out of the https-only gate for an in-cluster cleartext OTLP receiver. Requires empty credentials and a private/DNS target. |
+| `emit.telemetry.metric_interval` | duration | _(unset)_ | Not honoured. The validator rejects a non-zero value. Use `emit.self.metric_interval`. |
 | `emit.self.otlp.*` | — | _(optional)_ | Same structure as `emit.telemetry.otlp`. When the whole `emit.self` block is absent, self-observability signals use the product endpoint. A present `emit.self` block with an empty `otlp.endpoint` is rejected. |
 | `emit.self.metric_interval` | duration | `60s` | Self-obs PeriodicReader export period. Must be at least `60s / governance.max_dpm` (60s at the default `max_dpm` of 1); unset means 60s. |
 
@@ -48,7 +51,7 @@ the explicit view remains authoritative.
 
 ## identity
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `identity.service_namespace` | string | `genai-otel-bridge` | OTLP resource attribute `service.namespace`. Appears as a Loki stream label. |
 | `identity.deployment_environment` | string | `${ENV}` | OTLP resource attribute `deployment.environment.name` (e.g. `dev`, `prod`). |
@@ -57,7 +60,7 @@ the explicit view remains authoritative.
 
 ## ha
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `ha.coordinator` | string | `lease` | `lease` — Kubernetes Lease leader election. `none` — single-replica / dev. `dynamodb` — DynamoDB lock (ECS/AWS). |
 | `ha.checkpoint` | string | `configmap` | `configmap` — watermarks in a Kubernetes ConfigMap (required with `coordinator=lease`). `file` — local file (dev only; unsafe with `coordinator=lease`). `dynamodb` — DynamoDB item (ECS/AWS). |
@@ -75,7 +78,7 @@ the explicit view remains authoritative.
 
 ## queue
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `queue.max_batches` | int | `256` | Per-loop queue capacity (batches). Accepted for compatibility: collection is single-flight with the emit, so at most one batch is ever queued or in flight and no backlog is buffered. |
 | `queue.max_batch_bytes` | int | `1048576` | Per-batch size cap in bytes (~1 MiB). Over-cap batches are split proactively; a 413 from the gateway triggers a reactive split. |
@@ -85,7 +88,7 @@ the explicit view remains authoritative.
 
 ## governance
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `governance.per_metric_cardinality_budget` | int | `10000` | Max distinct label-sets per metric name active within the last hour. Over-budget series are dropped and counted as `genai_otel_bridge_guard_dropped_total`. |
 | `governance.max_dpm` | int | `1` | Hard cap on data points per minute per series (both planes). Drives the product-plane LWW coalesce and clamps the self-obs PeriodicReader interval. |
@@ -98,7 +101,7 @@ the explicit view remains authoritative.
 
 ## log
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `log.format` | string | `logfmt` | `logfmt` or `json`. Applies to the bridge's own operational stdout logs (not OTLP). |
 | `log.level` | string | `info` | `debug`, `info`, `warn`, or `error`. |
@@ -107,7 +110,7 @@ the explicit view remains authoritative.
 
 ## selfobs
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
 | `selfobs.profiling.enabled` | bool | `false` | Enable continuous profiling of the bridge's own runtime. |
 | `selfobs.profiling.mode` | string | `pull` | `pull` — expose `net/http/pprof` on a dedicated listener. `push` — push to Grafana Cloud Profiles via the pyroscope-go agent. |
@@ -123,34 +126,35 @@ the explicit view remains authoritative.
 
 Each entry in the `sources` list has:
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
-| `type` | string | `portkey` | Source type. Currently: `portkey`, `langsmith`. |
-| `enabled` | bool | `false` when omitted | Enable this source. The generated chart default sets `true`. |
-| `base_url` | string | `https://api.portkey.ai/v1` | Source API base URL. Must be `https://` unless `http.allow_private=true`. |
-| `source_instance` | string | `portkey-${ENV}` | Stable per-environment identifier. Part of the CheckpointKey; changing it resets the watermark. Must not contain `/`. |
-| `auth.header` | string | `x-portkey-api-key` | HTTP request header name for the API key. |
-| `auth.value` | string | `${PORTKEY_API_KEY}` | API key value (use a `${ENV_VAR}` or `file:` reference). |
-| `rate_limit.rps` | float | `1` | Sustained outbound request rate (requests/second). |
-| `rate_limit.burst` | int | `3` | Token bucket burst size. |
-| `http.user_agent` | string | — | Override User-Agent (required for some endpoints, e.g. LangSmith behind a WAF). |
-| `http.allow_hosts` | []string | — | Hostname allow-list for the egress/SSRF guard on this source's outbound client. Empty ⇒ any host that passes the IP guard; non-empty restricts requests (incl. redirects) to exactly these hosts, so `base_url`'s host must be included. |
-| `http.allow_private` | bool | `false` | Allow non-loopback, non-`https` base URLs (for in-VPC sources). |
-| `api_key_use_cases` | list | — | Maps human use-case labels to Portkey API key UUIDs. See the [Portkey guide](./portkey.md). |
+| `sources[].type` | string | `portkey` | Source type. Currently: `portkey`, `langsmith`. |
+| `sources[].enabled` | bool | `false` when omitted | Enable this source. The generated chart default sets `true`. |
+| `sources[].base_url` | string | `https://api.portkey.ai/v1` | Source API base URL. Must be `https://` unless `http.allow_private=true`. |
+| `sources[].source_instance` | string | `portkey-${ENV}` | Stable per-environment identifier. Part of the CheckpointKey; changing it resets the watermark. Must not contain `/`. |
+| `sources[].auth.header` | string | `x-portkey-api-key` | HTTP request header name for the API key. |
+| `sources[].auth.value` | string | `${PORTKEY_API_KEY}` | API key value (use a `${ENV_VAR}` or `file:` reference). |
+| `sources[].rate_limit.rps` | float | `1` | Sustained outbound request rate (requests/second). |
+| `sources[].rate_limit.burst` | int | `3` | Token bucket burst size. |
+| `sources[].http.user_agent` | string | — | Override User-Agent (required for some endpoints, e.g. LangSmith behind a WAF). |
+| `sources[].http.allow_hosts` | []string | — | Hostname allow-list for the egress/SSRF guard on this source's outbound client. Empty ⇒ any host that passes the IP guard; non-empty restricts requests (incl. redirects) to exactly these hosts, so `base_url`'s host must be included. |
+| `sources[].http.allow_private` | bool | `false` | Allow non-loopback, non-`https` base URLs (for in-VPC sources). |
+| `sources[].api_key_use_cases[].label` | string | _(none)_ | Portkey only. Use-case name, normalised into the `api_key_use_case` label and record attribute. Two labels must not normalise to the same value. See the [Portkey guide](./portkey.md). |
+| `sources[].api_key_use_cases[].api_key_ids` | []string | _(none)_ | Portkey only. API key UUIDs for this use case, at least one. Do not combine with `settings.api_key_ids` on an enabled loop. |
 
 ### Per-loop config (`sources[].loops.<name>`)
 
-| Key | Type | Default | Description |
+| Setting | Type | Default | Description |
 |---|---|---|---|
-| `enabled` | bool | `false` when omitted | Enable this loop. The generated chart default sets `true` on `analytics`; the default chart leaves Portkey `logs_export` off. |
-| `cadence` | duration | `60s` | Poll interval (±10% jitter). Must be ≥ 10s. |
-| `window` | duration | `50m` | Time range queried per collect. Must be ≤ 55m (Portkey granularity clamp). |
-| `bucket_settle` | duration | `10m` | Age at which a bucket is considered final. |
-| `bootstrap_lookback` | duration | `50m` | How far back to bootstrap on first run or watermark reset. Must be ≤ `max_backfill`. |
-| `max_backfill` | duration | `90m` | Maximum backfill depth. On Grafana Cloud, the Mimir out-of-order accept window is 2h; 90m leaves margin. |
-| `metric_prefix` | string | `portkey_api` | Prefix applied to all metrics emitted by this loop. |
-| `graphs` | []string | `[requests, cost, tokens, latency, errors]` | Which Portkey analytics graphs to collect. |
-| `settings` | map[string]string | — | Source-specific knobs. Each source package documents its own keys. See the [Portkey guide](./portkey.md) and [LangSmith guide](./langsmith.md). |
+| `sources[].loops.<name>.enabled` | bool | `false` when omitted | Enable this loop. The generated chart default sets `true` on `analytics`; the default chart leaves Portkey `logs_export` off. |
+| `sources[].loops.<name>.cadence` | duration | `60s` | Poll interval (±10% jitter). Must be ≥ 10s. |
+| `sources[].loops.<name>.window` | duration | `50m` | Time range queried per collect. Must be ≤ 55m (Portkey granularity clamp). |
+| `sources[].loops.<name>.bucket_settle` | duration | `10m` | Age at which a bucket is considered final. |
+| `sources[].loops.<name>.bootstrap_lookback` | duration | `50m` | How far back to bootstrap on first run or watermark reset. Must be ≤ `max_backfill`. |
+| `sources[].loops.<name>.max_backfill` | duration | `90m` | Maximum backfill depth. On Grafana Cloud, the Mimir out-of-order accept window is 2h; 90m leaves margin. |
+| `sources[].loops.<name>.metric_prefix` | string | `portkey_api` | Prefix applied to all metrics emitted by this loop. |
+| `sources[].loops.<name>.graphs` | []string | `[requests, cost, tokens, latency, errors]` | Which Portkey analytics graphs to collect. |
+| `sources[].loops.<name>.settings` | map[string]string | — | Source-specific knobs. Each source package documents its own keys. See the [Portkey guide](./portkey.md) and [LangSmith guide](./langsmith.md). |
 
 !!! note "Window constraint"
     The window must satisfy `window ≥ cadence × 1.2 + bucket_settle` to ensure no time is left uncovered between jittered ticks. The config validator enforces this and reports the constraint in the error message.
@@ -192,18 +196,32 @@ With no tenants the legacy shape applies and `defaults` must be empty. The top-l
 identifies the install's self-telemetry. The `governance`, `queue`, `ha`, `log` and `selfobs`
 settings apply to the whole install. See [Multi-tenancy](./multi-tenancy.md) for a worked example.
 
-| Key | Meaning |
+| Setting | Meaning |
 | --- | --- |
-| `emit.self.otlp` | Required. Where self-telemetry goes; it never falls back to a tenant's destination. |
-| `defaults.<type>.loops.<loop>` | Shared loop configuration for all targets of this type. Set cadence and other loop fields here. A target has no `loops` block. |
+| `emit.self.otlp.*` | Required. Where self-telemetry goes; it never falls back to a tenant's destination. |
+| `defaults.<type>.loops.<loop>` | Shared loop configuration for all targets of this type, with the [per-loop keys](#per-loop-config-sourcesloopsname). Set cadence and other loop fields here. A target has no `loops` block. |
 | `tenants.<id>.overrides.<type>.loops.<loop>.enabled` | Optional boolean. Omit to inherit the default. Use `true` to enable or `false` to disable for every target of this type in this tenant. |
 | `tenants.<id>.overrides.<type>.loops.<loop>.settings` | Optional string map. Each supplied value replaces that setting for the tenant. Unspecified settings stay in place. Use `""` to clear a list such as `metadata_keys`. |
-| `tenants.<id>.identity` | Required, with `service_namespace` and `deployment_environment`. It does not fall back to the top-level `identity`. |
-| `tenants.<id>.destinations.<name>.otlp` | `endpoint`, `instance_id` and `token_file`, all required. `token_file` is a bare file name in the tenant's secrets directory. |
-| `tenants.<id>.targets.<name>.source` | `type`, `base_url`, `auth` (`header` and `value_file`), `rate_limit` and the optional HTTP settings. No `enabled`, `source_instance` or `loops`. |
-| `tenants.<id>.targets.<name>.scope` | Required. For Portkey, set `name` to the workspace slug and `id` to its workspace ID. |
+| `tenants.<id>.identity.service_namespace` | Required. The tenant's identity does not fall back to the top-level `identity`. |
+| `tenants.<id>.identity.deployment_environment` | Required. |
+| `tenants.<id>.destinations.<name>.otlp.endpoint` | Required. The destination's OTLP base URL. |
+| `tenants.<id>.destinations.<name>.otlp.instance_id` | Required. The destination's instance ID. |
+| `tenants.<id>.destinations.<name>.otlp.token_file` | Required. A bare file name in the tenant's secrets directory. |
+| `tenants.<id>.targets.<name>.source.type` | Source type, as in `sources[].type`. |
+| `tenants.<id>.targets.<name>.source.base_url` | Source API base URL, as in `sources[].base_url`. |
+| `tenants.<id>.targets.<name>.source.auth.header` | HTTP request header name for the API key. |
+| `tenants.<id>.targets.<name>.source.auth.value_file` | A bare file name in the tenant's secrets directory that holds the API key. |
+| `tenants.<id>.targets.<name>.source.rate_limit.rps` | As in `sources[].rate_limit.rps`. |
+| `tenants.<id>.targets.<name>.source.rate_limit.burst` | As in `sources[].rate_limit.burst`. |
+| `tenants.<id>.targets.<name>.source.http.user_agent` | Optional, as in `sources[].http.user_agent`. |
+| `tenants.<id>.targets.<name>.source.http.allow_hosts` | Optional, as in `sources[].http.allow_hosts`. |
+| `tenants.<id>.targets.<name>.source.http.allow_private` | Optional, as in `sources[].http.allow_private`. |
+| `tenants.<id>.targets.<name>.scope.name` | Required. For Portkey, the workspace slug. |
+| `tenants.<id>.targets.<name>.scope.id` | Required. For Portkey, the workspace ID. |
 | `tenants.<id>.targets.<name>.destination` | The name of a destination of the same tenant. |
-| `tenants.<id>.targets.<name>.identity` | Optional. Replaces the tenant's identity whole. |
+| `tenants.<id>.targets.<name>.identity` | Optional. Replaces the tenant's identity whole, with the same two keys. |
+
+A target has no `enabled`, `source_instance` or `loops` key.
 
 Rules the loader and the config check enforce:
 

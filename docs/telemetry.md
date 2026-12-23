@@ -1,6 +1,8 @@
 ---
 title: Telemetry reference
 description: Every metric, log, and trace genai-otel-bridge can emit, and which config each depends on.
+kind: reference
+reader: user
 ---
 # Telemetry reference
 

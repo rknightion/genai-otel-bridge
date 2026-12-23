@@ -1,6 +1,8 @@
 ---
 title: LangSmith
 description: How genai-otel-bridge collects and emits telemetry from the LangSmith eval platform.
+kind: reference
+reader: operator
 ---
 
 # LangSmith

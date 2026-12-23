@@ -1,6 +1,8 @@
 ---
 title: Dashboards
 description: Bundled Grafana dashboards and recording rules for genai-otel-bridge self-observability and product telemetry.
+kind: guide
+reader: operator
 ---
 
 # Dashboards

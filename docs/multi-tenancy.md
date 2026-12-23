@@ -1,3 +1,8 @@
+---
+kind: guide
+reader: operator
+---
+
 # Multi-tenancy
 
 For Portkey, see [typed tenant overrides](portkey-configuration.md#tenant-overrides)
@@ -222,7 +227,7 @@ What it proves, and what it does not:
 Use a [workspace-level key](#least-privilege-keys) for each target. Log export also requires a
 separate check on each job.
 
-**Re-running Q6.** The [launch design](https://github.com/rknightion/genai-otel-bridge/blob/main/docs/designs/multi-tenancy.md)
+**Re-running Q6.** The [launch design](designs/multi-tenancy.md)
 records a test of whether every analytics and groups endpoint honours `workspace_slug` for an
 organisation key. It requires two workspaces with traffic. Ask each endpoint for one workspace
 and check that every row belongs to it. Organisation keys remain unsupported, even if the

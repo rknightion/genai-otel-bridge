@@ -1,6 +1,8 @@
 ---
 title: Installation
 description: Install genai-otel-bridge from source or deploy it to Kubernetes with the bundled Helm chart.
+kind: guide
+reader: operator
 ---
 
 # Installation

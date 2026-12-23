@@ -1,6 +1,8 @@
 ---
 title: Getting started
 description: Understand the mental model and core vocabulary of genai-otel-bridge before installing and configuring it.
+kind: explanation
+reader: operator
 ---
 
 # Getting started

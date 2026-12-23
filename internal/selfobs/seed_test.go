@@ -297,16 +297,24 @@ func TestSeedScopeCoversEveryResultTheRulesRead(t *testing.T) {
 	if len(named) == 0 {
 		t.Fatal("no rule reads scope_assertion_total; the check proved nothing")
 	}
+	m, reader := newTestMetrics(t)
+	m.With("tenant", "pipeline").SeedScope()
+	var results []string
+	for _, attrs := range seriesByName(t, reader)["genai_otel_bridge_scope_assertion_total"] {
+		result, _ := attrs.Value("result")
+		results = append(results, result.AsString())
+	}
+	slices.Sort(results)
 	want := []string{"error", "matched", "mismatch", "unverifiable"}
-	if got := slices.Sorted(slices.Values(alertedScopeResults)); !slices.Equal(got, want) {
-		t.Errorf("seeded scope results %v, want %v", got, want)
+	if !slices.Equal(results, want) {
+		t.Errorf("seeded scope results %v, want %v", results, want)
 	}
 	for _, n := range named {
-		if !slices.Contains(alertedScopeResults, n) {
+		if !slices.Contains(results, n) {
 			t.Errorf("a rule reads scope_assertion_total result %q, which SeedScope does not seed", n)
 		}
 	}
-	if negated && len(alertedScopeResults) != len(want) {
+	if negated && len(results) != len(want) {
 		t.Errorf("a rule reads result!=..., so every result must be seeded")
 	}
 }

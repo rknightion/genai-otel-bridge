@@ -14,11 +14,14 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/rknightion/genai-otel-bridge/internal/loopid"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 )
 
+const collectorName = string(semconv.IoM7kniExporterCollectorNameKey)
+
 type registeredMetric struct {
-	kind, unit string
-	attrs      []string
+	kind, unit, description string
+	attrs                   []string
 }
 
 // TestInstrumentsMatchTelemetryRegistry compares telemetry/registry with the instruments NewMetrics
@@ -57,14 +60,14 @@ func TestInstrumentsMatchTelemetryRegistry(t *testing.T) {
 			attrs = append(attrs, a.Ref)
 		}
 		slices.Sort(attrs)
-		want[m.Name] = registeredMetric{m.Instrument, m.Unit, attrs}
+		want[m.Name] = registeredMetric{kind: m.Instrument, unit: m.Unit, attrs: attrs}
 	}
 	// The shared registry defines these. This exporter also records its own source, tenant and pipeline
 	// on them, so that same-named loops keep distinct series.
 	sharedWant := map[string]registeredMetric{
-		"io.m7kni.exporter.collector.last_success.timestamp": {"gauge", "s", []string{collectorName, "pipeline", "source", "tenant"}},
-		"io.m7kni.exporter.collector.duration":               {"histogram", "s", []string{"error.type", collectorName, "pipeline", "source", "tenant"}},
-		"io.m7kni.exporter.collector.errors":                 {"counter", "{error}", []string{"error.type", collectorName, "pipeline", "source", "tenant"}},
+		"io.m7kni.exporter.collector.last_success.timestamp": {kind: "gauge", unit: "s", attrs: []string{collectorName, "pipeline", "source", "tenant"}},
+		"io.m7kni.exporter.collector.duration":               {kind: "histogram", unit: "s", attrs: []string{"error.type", collectorName, "pipeline", "source", "tenant"}},
+		"io.m7kni.exporter.collector.errors":                 {kind: "counter", unit: "{error}", attrs: []string{"error.type", collectorName, "pipeline", "source", "tenant"}},
 	}
 	for _, name := range shared.Imports.Metrics {
 		m, ok := sharedWant[name]
@@ -74,6 +77,24 @@ func TestInstrumentsMatchTelemetryRegistry(t *testing.T) {
 		want[name] = m
 	}
 
+	got := collectSelfMetrics(t)
+	for name, w := range want {
+		g, ok := got[name]
+		if !ok {
+			t.Errorf("%s is in the registry but not registered", name)
+		} else if g.kind != w.kind || g.unit != w.unit || !slices.Equal(g.attrs, w.attrs) {
+			t.Errorf("%s is %+v, registry says %+v", name, g, w)
+		}
+	}
+	for name := range got {
+		if _, ok := want[name]; !ok {
+			t.Errorf("%s is registered but not in the registry", name)
+		}
+	}
+}
+
+func collectSelfMetrics(t *testing.T) map[string]registeredMetric {
+	t.Helper()
 	reader := metric.NewManualReader()
 	mp := metric.NewMeterProvider(metric.WithReader(reader), metric.WithView(selfHistogramView()))
 	t.Cleanup(func() { _ = mp.Shutdown(context.Background()) })
@@ -119,21 +140,11 @@ func TestInstrumentsMatchTelemetryRegistry(t *testing.T) {
 				t.Fatalf("%s: unexpected data type %T", mt.Name, mt.Data)
 			}
 			slices.Sort(sets)
-			got[mt.Name] = registeredMetric{kind, mt.Unit, slices.Compact(sets)}
+			if _, ok := got[mt.Name]; ok {
+				t.Errorf("instrument %q collected more than once", mt.Name)
+			}
+			got[mt.Name] = registeredMetric{kind, mt.Unit, mt.Description, slices.Compact(sets)}
 		}
 	}
-
-	for name, w := range want {
-		g, ok := got[name]
-		if !ok {
-			t.Errorf("%s is in the registry but not registered", name)
-		} else if g.kind != w.kind || g.unit != w.unit || !slices.Equal(g.attrs, w.attrs) {
-			t.Errorf("%s is %+v, registry says %+v", name, g, w)
-		}
-	}
-	for name := range got {
-		if _, ok := want[name]; !ok {
-			t.Errorf("%s is registered but not in the registry", name)
-		}
-	}
+	return got
 }

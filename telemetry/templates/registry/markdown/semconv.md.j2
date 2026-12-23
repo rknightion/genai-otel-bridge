@@ -21,7 +21,10 @@ bounded enum or a configured low-cardinality name, so each is safe as a label.
 | Metric | Instrument | Unit | Attributes | Description |
 | --- | --- | --- | --- | --- |
 {%- for m in ctx.metrics %}
-| `{{ m.metric_name }}` | {{ m.instrument }} | {% if m.unit %}`{{ m.unit }}`{% else %}-{% endif %} | {% for a in m.attributes %}`{{ a.name }}`{% if not loop.last %}, {% endif %}{% endfor %} | {{ m.brief | trim | replace("\n", " ") }} |
+| `{{ m.metric_name }}` | {{ m.instrument }} | {% if m.unit %}`{{ m.unit }}`{% else %}-{% endif %} | {% for a in m.attributes %}`{{ a.name }}`{% if not loop.last %}, {% endif %}{% endfor %} | {{ m.brief | trim | replace("\n", " ") }}
+{%- for a in m.attributes if a.annotations and a.annotations["genai_otel_bridge.closed_values"] %}
+{%- set values = a.annotations["genai_otel_bridge.closed_values"] %} Allowed `{{ a.name }}` values: {% for v in (a.type.members | map(attribute="value") if values == true else values) %}`{{ v }}`{% if not loop.last %}, {% endif %}{% endfor %}.
+{%- endfor %} |
 {%- endfor %}
 
 ## Spans

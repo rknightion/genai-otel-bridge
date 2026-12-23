@@ -189,10 +189,7 @@ var (
 	alertedIncompleteReasons = []string{"export_failed", "export_stuck", "window_oversize", "window_truncated"}
 	alertedSkipReasons       = []string{"duplicate_timestamp", "payload_too_large", "too_old"}
 	// alertedEmitKinds are the emit_errors_total kinds the emit-failing rule reads (#517).
-	// alertedScopeResults are the scope_assertion_total results the scope-assertion-errors rule reads:
-	// result="error" and result!="error" (every other result), all four the gate reports.
-	alertedScopeResults = []string{"matched", "mismatch", "unverifiable", "error"}
-	alertedEmitKinds    = []string{"bad_encoding", "checkpoint_fenced", "checkpoint_load", "checkpoint_save",
+	alertedEmitKinds = []string{"bad_encoding", "checkpoint_fenced", "checkpoint_load", "checkpoint_save",
 		"granularity_unexpected", "retryable_exhausted", "unknown_4xx"}
 )
 
@@ -227,7 +224,7 @@ func (m *Metrics) SeedLoop(id loopid.ID, hookLoop string) {
 // Call it once for each pipeline that has a scope gate and for no other: a legacy install exports no
 // scope_assertion series. On a With copy every seed carries the copy's tenant and pipeline.
 func (m *Metrics) SeedScope() {
-	for _, result := range alertedScopeResults {
+	for _, result := range semconv.ScopeAssertionTotalResultValues() {
 		m.scopeAssertion.Add(context.Background(), 0, m.attrs(semconv.ResultKey.String(result)))
 	}
 }
@@ -286,9 +283,7 @@ func (m *Metrics) MetadataSelectedBytes(loop, source string, n int) {
 // MetadataFieldsOmitted counts omitted fields. Keep the reason bounded even if a source
 // accidentally passes a request key or value.
 func (m *Metrics) MetadataFieldsOmitted(loop, source, reason string, n int) {
-	switch reason {
-	case "denied", "excluded", "non_scalar", "collision", "invalid", "value_bytes", "field_limit", "total_bytes":
-	default:
+	if !slices.Contains(semconv.MetadataFieldsOmittedTotalReasonValues(), reason) {
 		reason = "invalid"
 	}
 	m.metadataFieldsOmitted.Add(context.Background(), int64(n), m.idAttrs(loopid.ID{Source: source, Loop: loop},
@@ -338,13 +333,10 @@ func (m *Metrics) LoopDegraded(id loopid.ID, reason string, degraded bool) {
 	m.loopDegraded.Record(context.Background(), v, m.idAttrs(id, semconv.ReasonKey.String(reason)))
 }
 
-// scopeStates are the scope_state gauge's state values. No result is all of them at 0.
-var scopeStates = []string{"matched", "unverified", "mismatched"}
-
-// ScopeState records the scope gate's state: 1 on the named state and 0 on the other two; an empty
-// state (no result) records all three at 0. A With copy adds tenant and pipeline.
+// ScopeState records 1 on the named state and 0 on the others; an empty state (no result)
+// records all states at 0. A With copy adds tenant and pipeline.
 func (m *Metrics) ScopeState(state string) {
-	for _, s := range scopeStates {
+	for _, s := range semconv.ScopeStateStateValues() {
 		v := 0.0
 		if s == state {
 			v = 1.0

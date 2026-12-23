@@ -9,7 +9,16 @@ templates:
     application_mode: single
     file_name: attributes.go
   - template: metrics.go.j2
-    filter: '[.groups[] | select(.type == "metric")] | sort_by(.metric_name)'
+    filter: >-
+      (.groups[] | select(.id == "genai_otel_bridge.shared_collector")) as $shared |
+      [.groups[] | select(.type == "metric") |
+        if (.metric_name | startswith("io.m7kni.exporter.collector.")) then
+          .attributes += $shared.attributes |
+          if .instrument == "histogram" then .brief = ($shared.annotations.histogram_description_prefix + .brief) else . end
+        else . end |
+        .closed_attributes = [.attributes[]? | .annotations["genai_otel_bridge.closed_values"] as $closed |
+          select($closed != null) | {name, values: (if $closed == true then [.type.members[].value] else $closed end)}]] |
+      sort_by(.metric_name)
     application_mode: single
     file_name: metrics.go
   - template: spans.go.j2

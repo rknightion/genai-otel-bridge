@@ -15,7 +15,7 @@ telemetry (Portkey, LangSmith signals). Push each role to the appropriate stack.
 
 ```text
 deploy/grafana/
-├── self-obs/     # genai_otel_bridge_* signals — push to your self-obs stack
+├── self-obs/     # bridge health signals - push to your self-obs stack
 │   ├── folder.yaml
 │   ├── dashboard-self-obs.yaml
 │   ├── alertrule-*.yaml          (21 alert rules)
@@ -69,7 +69,7 @@ edit the generator and run `just gen-dashboard` to regenerate it.
 |-----|---------------|
 | Overview / SLO | At-a-glance badges: loops-healthy, leader present, replicas, worst freshness ratio, max window lag, fatal emit errors; freshness-by-loop + throughput |
 | Liveness & leadership | Window lag, last-success age vs each loop's own baseline, replicas over time, per-loop freshness gauge (repeats per `$loop`), scope state by pipeline (`genai_otel_bridge_scope_state`, tenant shape) |
-| Emit pipeline | Emitted samples/logs, emit errors by kind, queue depth, samples skipped/capped, guard dropped, buckets revised after settle |
+| Emit pipeline | Emitted samples/logs, emit errors by kind, collection duration and errors by loop, queue depth, samples skipped/capped, guard dropped, buckets revised after settle |
 | Upstream source health | Request rate/latency/error-ratio per target, auth errors, capability outcomes, and data incompleteness |
 | Cardinality & governance | New-label-value growth, guard drops, DPM capping |
 | Logs | The poller's own stdout logs (not the high-volume product logs) |
@@ -86,10 +86,11 @@ being deployed.
 
 ### "No data" on some panels
 
-`emitted`, `emitted_logs`, `collector.last_success.timestamp`, and `window_lag` are only recorded on
-a **successful** emit (the watermark must leave zero). Panels for these metrics show "No data"
-until the loop has committed at least once — this is a real signal that emit is failing, not
-a broken panel.
+The last-success gauge is absent until a batch is handled and a non-zero watermark is committed.
+The lag gauge is recorded on a tick when a non-zero watermark is available, including one loaded
+from a checkpoint. Emitted sample and log counters are recorded when their respective emits succeed.
+A quiet loop can therefore have no emitted sample or log series even when its checkpoint commits
+successfully.
 
 ### Dashboard variables
 
@@ -159,7 +160,7 @@ Before deploying to production:
 
 - **GS2** — raise Mimir `out_of_order_time_window` and `reject_old_samples_max_age` to match
   your tolerated downtime SLA, or long-outage backfill will be rejected.
-- **GS3** — exempt `genai_otel_bridge_*` from Adaptive Metrics aggregation, or the staleness
+- **GS3** - exempt `genai_otel_bridge_*` and `io_m7kni_exporter_collector_*` from Adaptive Metrics aggregation, or the staleness
   and error signals that detect poller failure will be rolled up and the health rules will
   become unreliable.
 
@@ -167,6 +168,6 @@ Before deploying to production:
 
 ## See also
 
-- [Alerts & Runbooks](./alerts.md) — the twenty bundled alert rules with runbooks
+- [Alerts & Runbooks](./alerts.md) - the bundled alert rules with runbooks
 - [Telemetry reference](./telemetry.md) — full signal catalogue
 - [Troubleshooting](./troubleshooting.md) — common failure modes

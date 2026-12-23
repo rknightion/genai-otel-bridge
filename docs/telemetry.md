@@ -26,10 +26,11 @@ The `io.m7kni.exporter.*` metrics and the `io.m7kni.exporter.collector.name` att
 exporter uses to report on itself. A collector is one polling loop. They are defined in the shared
 registry that `telemetry/registry/manifest.yaml` pins.
 
-- `collector.last_success.timestamp` is the time a collection last finished without failing, after its
-  data was emitted and its checkpoint saved. It is absent until the first success. How far behind the data
-  is belongs to `genai_otel_bridge_window_lag_seconds`.
+- `collector.last_success.timestamp` is stamped with the wall clock after a batch is handled and its
+  non-zero watermark is saved. This includes empty batches and counted skips. It is absent until the
+  first such commit. Use `genai_otel_bridge_window_lag_seconds` to see how far behind the data is.
 - `collector.duration` times the fetch from the upstream, not the emit. Failed fetches carry `error.type`.
+  A failed fetch cut short by shutdown or leadership loss is not recorded.
 - `collector.errors` counts failures on the collection side: `_OTHER`, `auth`, `timeout`,
   `quota_exceeded`, `granularity_unexpected`, `scope_assertion` and `checkpoint_load`. Emit and checkpoint
   save failures stay in `genai_otel_bridge_emit_errors_total`.
@@ -45,8 +46,9 @@ rules and recording rules when you upgrade, and update your own queries, routes 
 | label `loop` | label `io_m7kni_exporter_collector_name` | attribute `loop` | attribute `io.m7kni.exporter.collector.name` |
 
 The last success value also changes meaning: it was the end of the last handled window, and is now
-the time the collection finished, so a loop that falls behind is now caught by the
-`GenaiOtelBridgeWindowLagGrowing` alert. Checkpoints hold no metric names, so they carry over unchanged.
+the time the checkpoint is saved. Use the `GenaiOtelBridgeWindowLagGrowing` alert to detect a loop
+that keeps committing while it falls behind. Old queries and rules will not match the new series.
+Checkpoints hold no metric names, so they carry over unchanged.
 
 ### OTLP resource attributes and Prometheus labels
 

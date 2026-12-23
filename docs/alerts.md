@@ -5,8 +5,8 @@ description: Bundled self-observability alert rules for genai-otel-bridge, with 
 
 # Alerts & Runbooks
 
-genai-otel-bridge ships twenty self-observability alert rules under
-`deploy/grafana/self-obs/alertrule-*.yaml`. All rules query `genai_otel_bridge_*` metrics
+genai-otel-bridge ships 21 self-observability alert rules under
+`deploy/grafana/self-obs/alertrule-*.yaml`. The rules query self-observability metrics
 directly (no recording-rule dependency) and use `noDataState: Ok` so the healthy case (no
 series at all) never fires spuriously.
 
@@ -22,7 +22,7 @@ gcx resources push -p deploy/grafana/self-obs --context self-obs-stack
 
 | Alert | Severity | When it fires |
 |-------|----------|---------------|
-| [GenaiOtelBridgeLeaderAbsent](#genaiotelbridgeleaderabsent) | critical | No successful emit from any replica in 15m |
+| [GenaiOtelBridgeLeaderAbsent](#genaiotelbridgeleaderabsent) | critical | No last-success series for 15m, or no replica reports leadership |
 | [GenaiOtelBridgePollerStale](#genaiotelbridgepollerstale) | warning | A loop is staler than 2× its own 6h baseline AND > 300s, or older than 3h |
 | [GenaiOtelBridgeEmitFailing](#genaiotelbridgeemitfailing) | critical | Fatal emit errors in the last 10m |
 | [GenaiOtelBridgeAuthErrors](#genaiotelbridgeautherrors) | critical | Upstream returned 401/403 (credential failure) |
@@ -56,8 +56,8 @@ ageing past its own normal baseline (leader wedged or loop stuck).
 
 **Severity:** critical
 
-**Fires when:** `absent_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m])` is true
-for 10 minutes — no replica has successfully emitted in 15 minutes.
+**Fires when:** `absent_over_time(io_m7kni_exporter_collector_last_success_timestamp_seconds[15m])` is true,
+or no replica reports leadership in the last 5 minutes, for 10 minutes.
 
 **What to check:**
 
@@ -70,8 +70,8 @@ for 10 minutes — no replica has successfully emitted in 15 minutes.
 5. Check RBAC — the pod's ServiceAccount must be able to `get`/`update` the Lease and
    the `genai-otel-bridge-checkpoints` ConfigMap.
 
-**Note:** this alert fires as soon as the metric goes absent; it does not require the loop to have
-been running previously. On a fresh deployment it will fire until the first successful emit.
+**Note:** the absence condition does not require the loop to have run previously. On a fresh deployment,
+it clears after the first commit with a non-zero watermark.
 
 See also: [Troubleshooting](./troubleshooting.md), [High Availability](./high-availability.md).
 
@@ -289,9 +289,10 @@ than 30 minutes above its lowest over the last 7 days, for 15 minutes.
 
 The loop still commits, so its last success stays fresh, but it is slower than the data arrives. The
 exporter does not publish each loop's settle time, window or cadence, so the rule compares a loop with
-itself. Only the leader's lag is read, because a replica that loses leadership keeps exporting its last
-value. A long `bucket_settle` cancels out. Disabled loops and tenant pipelines without a matched scope are
-left out.
+itself. The rule selects the leader by joining on `service_instance_id`, because a replica that loses
+leadership keeps exporting its last value. Your backend must expose that label on both the lag and leader
+series for the selection to distinguish replicas. A long `bucket_settle` cancels out. Disabled loops and
+tenant pipelines without a matched scope are left out.
 
 **Limits:** a window or cadence longer than 2 hours needs a longer short range in the rule. Raising a loop's
 settle time by more than 30 minutes fires the alert until the old low point is 7 days old, so silence it.
@@ -415,7 +416,7 @@ GOMEMLIMIT is a soft target: the container is still OOM-killed at its hard limit
 
 ## Tenant and pipeline alerts
 
-In the tenant shape the per-pipeline rules group by `tenant, pipeline` as well as `source, loop`, so each pipeline alerts on its own and the alert labels name the tenant and pipeline. A series with no `tenant` label (a legacy install) is judged exactly as before. `GenaiOtelBridgePollerStale` judges a tenant-shape pipeline only while its scope state is matched; `GenaiOtelBridgeLeaderAbsent` is unchanged, so a new install whose tenants have never matched fires it. The four alerts below are inert until a tenant exists, take the max across replicas and treat no data as healthy.
+In the tenant shape the per-pipeline rules group by `tenant, pipeline` as well as `source, io_m7kni_exporter_collector_name`, so each pipeline alerts on its own and the alert labels name the tenant and pipeline. A series with no `tenant` label (a legacy install) is judged exactly as before. `GenaiOtelBridgePollerStale` judges a tenant-shape pipeline only while its scope state is matched; `GenaiOtelBridgeLeaderAbsent` is unchanged, so a new install whose tenants have never matched fires it. The four alerts below are inert until a tenant exists, take the max across replicas and treat no data as healthy.
 
 ### GenaiOtelBridgeScopeMismatched
 
@@ -454,6 +455,6 @@ A short unverified spell is normal at start-up or during an upstream outage. A f
 ## See also
 
 - [Dashboards](./dashboards.md) — the self-obs dashboard and recording rules
-- [Telemetry reference](./telemetry.md) — `genai_otel_bridge_*` metric definitions
+- [Telemetry reference](./telemetry.md) - self-observability metric definitions
 - [Troubleshooting](./troubleshooting.md) — detailed failure mode guidance
 - [High Availability](./high-availability.md) — leader election and failover

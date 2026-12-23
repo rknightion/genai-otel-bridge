@@ -124,8 +124,8 @@ new label-value combinations are being created at a sustained rate — see
 
 !!! note "The real cardinality ceiling is downstream"
     The `per_metric_cardinality_budget` is the in-process guard. The real ceiling is the
-    Mimir / Adaptive Metrics limit on the target stack (Grafana-staff action GS3 — exempt
-    `genai_otel_bridge_*` from Adaptive Metrics aggregation to preserve health signals).
+    Mimir / Adaptive Metrics limit on the target stack. See the
+    [Grafana-staff prerequisites](dashboards.md#grafana-staff-prerequisites) for health signals.
 
 ---
 

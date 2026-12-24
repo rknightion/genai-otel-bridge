@@ -94,6 +94,66 @@ func TestProcessBatchSplitAccounting(t *testing.T) {
 	}
 }
 
+func TestProcessBatchUnsplitPartialSuccess(t *testing.T) {
+	for _, plane := range []string{"metrics", "logs"} {
+		for _, tc := range []struct {
+			name    string
+			body    string
+			emitted int
+			partial int64
+		}{
+			// Export response field 1 (partial_success), rejecting 1 or all 2 records from an unsplit batch.
+			{"partial", "\x0a\x02\x08\x01", 1, 1},
+			{"all_rejected", "\x0a\x02\x08\x02", 0, 2},
+		} {
+			t.Run(plane+"/"+tc.name, func(t *testing.T) {
+				var posts atomic.Int32
+				gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					posts.Add(1)
+					if req.URL.Path != "/v1/"+plane {
+						t.Errorf("unexpected POST to %s", req.URL.Path)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(tc.body))
+				}))
+				defer gw.Close()
+				var rejected int64
+				em := otlp.New(otlp.Config{
+					Endpoint:        gw.URL,
+					OnPartialReject: func(_ string, n int64, _ string) { rejected += n },
+				})
+				ctx := leaderCtx()
+				key := model.CheckpointKey{SourceInstance: "test", Loop: plane, OutputFingerprint: "fp"}
+				batch := batchAt(key, 60, 60)
+				wantSamples, wantLogs := tc.emitted, 0
+				if plane == "logs" {
+					batch.Samples, batch.Logs = nil, allowedRecs(2)
+					batch.Watermark.Cursor = "next"
+					wantSamples, wantLogs = 0, tc.emitted
+				} else {
+					for i, label := range []string{"a", "b"} {
+						batch.Samples[i].Labels = map[string]string{"ai_model": label}
+					}
+				}
+				cp, m := newMemCP(), &deliveryMetrics{recMetrics: newRecMetrics()}
+				r := NewLoopRunner(fakeLoop{key: key}, em, cp, allowModelGuard(), 1, 1, m)
+				r.ProcessBatch(ctx, batch)
+				if int(posts.Load()) != 1 || rejected != tc.partial || len(m.errs) != 0 || len(m.skipped) != 0 || r.Degraded() {
+					t.Errorf("posts=%d partial=%d errors=%v skipped=%v degraded=%t", posts.Load(), rejected, m.errs, m.skipped, r.Degraded())
+				}
+				if got, err := cp.Load(ctx, key); err != nil || !got.Time.Equal(batch.Watermark.Time) || got.Cursor != batch.Watermark.Cursor {
+					t.Errorf("checkpoint=%+v err=%v, want time %v cursor %q", got, err, batch.Watermark.Time, batch.Watermark.Cursor)
+				}
+				if m.samples != wantSamples || m.logs != wantLogs {
+					t.Errorf("samples=%d logs=%d, want %d/%d", m.samples, m.logs, wantSamples, wantLogs)
+				}
+			})
+		}
+	}
+}
+
 func TestProcessBatchGatewayRejectPreservesPlaneProgress(t *testing.T) {
 	for _, tc := range []struct {
 		plane       string

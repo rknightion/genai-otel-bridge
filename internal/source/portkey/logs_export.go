@@ -357,8 +357,13 @@ func (l *logsExportLoop) stepIdle(ctx context.Context, since model.Watermark, no
 func (l *logsExportLoop) stepBlocked(since model.Watermark, cur exportCursor, now time.Time) (model.Batch, error) {
 	curMin, curMax, ok := source.ParseLogWindowBounds(cur.WinMin, cur.WinMax)
 	if ok && l.blockStands(since.Time, curMin, curMax, now) {
-		return model.Batch{}, fmt.Errorf("portkey logs_export: window [%s..%s] needs %d pages > max_pages_per_window %d — shrink `window` below %s",
-			curMin.Format(time.RFC3339), curMax.Format(time.RFC3339), cur.Pages, l.maxPagesPerWindow, curMax.Sub(curMin))
+		span := curMax.Sub(curMin)
+		advice := fmt.Sprintf("shrink `window` below %s", span)
+		if span <= l.settle {
+			advice += " and reduce `settle` below the new `window`"
+		}
+		return model.Batch{}, fmt.Errorf("portkey logs_export: window [%s..%s] needs %d pages > max_pages_per_window %d — %s",
+			curMin.Format(time.RFC3339), curMax.Format(time.RFC3339), cur.Pages, l.maxPagesPerWindow, advice)
 	}
 	if ok && since.Time.IsZero() {
 		// A first window is planned again from the clock, so it can start later than the parked one. Count the

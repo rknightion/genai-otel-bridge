@@ -11,4 +11,4 @@ dependencies:
     registry_path: https://github.com/open-telemetry/semantic-conventions-genai/archive/refs/tags/v0.1.0.zip[model]
   # The names every exporter uses to report on itself, under io.m7kni.exporter.
   - schema_url: https://github.com/rknightion/.github/telemetry/0.1.0
-    registry_path: https://github.com/rknightion/.github.git@v1.64.2[telemetry/registry]
+    registry_path: https://github.com/rknightion/.github.git@v1.64.3[telemetry/registry]

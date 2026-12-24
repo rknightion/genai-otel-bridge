@@ -196,6 +196,11 @@ func (l *logsExportLoop) downloadChunk(ctx context.Context, signedURL string, sk
 			return nil, skip, 0, false, fmt.Errorf("portkey logs_export: stream signed-url body: %w", rerr)
 		}
 	}
+	if resp.StatusCode == http.StatusOK && byteOffset > 0 && consumed < byteOffset {
+		// The 200 fallback ended before the saved byte offset (e.g. truncated partway through the last
+		// skipped line, which readLine treats as a complete unterminated line). Retry instead of advancing.
+		return nil, 0, 0, false, fmt.Errorf("portkey logs_export: stream signed-url body: %w", io.ErrUnexpectedEOF)
+	}
 
 	var stats source.MetadataStats
 	recs = make([]model.LogRecord, 0, min(max, portkeyPageSizeMax))

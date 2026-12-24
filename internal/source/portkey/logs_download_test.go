@@ -5,7 +5,9 @@ package portkey
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -177,6 +179,65 @@ func TestDownloadChunkRangeIgnoredFallback(t *testing.T) {
 	}
 	if lines2 != 4 || !eof2 || len(recs2) != 4 || recs2[0].RecordAttributes["id"] != "r6" || recs2[3].RecordAttributes["id"] != "r9" {
 		t.Fatalf("Range-ignored fallback: want 4 lines r6..r9 via line-skip, got %d lines (ids %v)", lines2, idsOf(recs2))
+	}
+}
+
+// TestDownloadChunkShortRangeFallback (#850): a 200 Range-ignored fallback whose body ends before
+// the saved byte offset — even partway through the last skipped line, which readLine treats as a
+// complete unterminated line — must return io.ErrUnexpectedEOF rather than eof=true, so the loop
+// retries instead of advancing past the missing tail. A body ending cleanly at the exact saved byte
+// offset still completes as eof=true.
+func TestDownloadChunkShortRangeFallback(t *testing.T) {
+	first := exportLine(0, "m")
+	second := exportLine(1, "m")
+	prefix := first + second
+	full := prefix + exportLine(2, "m") + exportLine(3, "m")
+
+	fullSrv := newRangeServer(t, full, true)
+	fullLoop := mkLogsLoop(t, logsCfg(fullSrv.srv, map[string]string{"window": "1h", "settle": "10m"}), time.Now().UTC())
+	_, lines1, off1, eof1, err := fullLoop.downloadChunk(context.Background(), fullSrv.srv.URL+"/f.jsonl", 0, 0, 2, time.Unix(0, 0).UTC())
+	if err != nil || lines1 != 2 || eof1 || off1 != int64(len(prefix)) {
+		t.Fatalf("chunk1: want 2 lines eof=false off=%d, got lines=%d eof=%v off=%d err=%v", len(prefix), lines1, eof1, off1, err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		body    string
+		wantEOF bool
+	}{
+		{
+			name: "truncated_mid_line",
+			body: first + second[:len(second)/2],
+		},
+		{
+			name: "missing_trailing_newline",
+			body: strings.TrimSuffix(prefix, "\n"),
+		},
+		{
+			name:    "exact_saved_offset_at_eof",
+			body:    prefix,
+			wantEOF: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newRangeServer(t, tc.body, true) // ignoreRange ⇒ always 200
+			l := mkLogsLoop(t, logsCfg(srv.srv, map[string]string{"window": "1h", "settle": "10m"}), time.Now().UTC())
+			recs, lines, off, eof, err := l.downloadChunk(context.Background(), srv.srv.URL+"/f.jsonl", lines1, off1, 2, time.Unix(0, 0).UTC())
+			if tc.wantEOF {
+				if err != nil || !eof || len(recs) != 0 || lines != 0 || off != off1 {
+					t.Fatalf("exact saved offset 200 fallback: want eof=true err=nil off=%d, got eof=%v recs=%d lines=%d off=%d err=%v",
+						off1, eof, len(recs), lines, off, err)
+				}
+				return
+			}
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("short 200 fallback (%d bytes < saved offset %d): want io.ErrUnexpectedEOF, got eof=%v recs=%d lines=%d off=%d err=%v",
+					len(tc.body), off1, eof, len(recs), lines, off, err)
+			}
+			if eof || len(recs) != 0 {
+				t.Fatalf("short 200 fallback must not report eof or records: eof=%v recs=%d", eof, len(recs))
+			}
+		})
 	}
 }
 

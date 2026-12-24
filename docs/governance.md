@@ -83,16 +83,16 @@ any opt-in:
 
 ```text
 gen_ai.*  input.value  output.value  request   response
-inputs    outputs      messages      prompts   completions
-metadata  portkeyHeaders
+inputs    outputs      messages      prompts   completion
+completions  metadata  portkeyHeaders
 ```
 
 These fields **cannot** be released by `extra_record_fields` opt-ins. Attempting to
 opt in a floor field is rejected at config load time with an error.
 
-Before upgrading, remove `prompts` and `completions` from `governance.allow_label_keys`
-and any explicit Portkey `logs_export` field selections. Configurations that retain them
-fail validation. Automatically selected Portkey metadata with these names is omitted.
+Before upgrading, remove `prompts`, `completion` and `completions` from
+`governance.allow_label_keys` and any explicit field selections. Configurations that retain
+them fail validation. Automatically selected Portkey metadata with these names is omitted.
 
 Beyond the floor, a configurable gray tier is on the denylist by default but can be
 released per deployment via `extra_record_fields` for specific loops. See [Opt-in fields](#opt-in-fields).

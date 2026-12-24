@@ -238,3 +238,76 @@ func TestLogsBackfillSkipCountedOnceAcrossFailedCreates(t *testing.T) {
 	r.check(t, 1, 0)
 	r.wantReasons(t, source.IncompleteBackfillSkipped)
 }
+
+// TestLogsParkedErrorGuidance (#824): a parked window error tells the operator to reduce `settle`
+// alongside `window` only when the parked span is at or below `settle`, matching validation.
+func TestLogsParkedErrorGuidance(t *testing.T) {
+	for name, tc := range map[string]struct {
+		age        time.Duration
+		wantSpan   string
+		wantSettle bool
+		newWindow  time.Duration
+		newSettle  time.Duration
+	}{
+		"span <= settle": {
+			age:        20 * time.Minute, // [now-20m .. now-10m] => 10m0s == settle
+			wantSpan:   "10m0s",
+			wantSettle: true,
+			newWindow:  5 * time.Minute,
+			newSettle:  time.Minute,
+		},
+		"span > settle": {
+			age:        25 * time.Minute, // [now-25m .. now-10m] => 15m0s > settle
+			wantSpan:   "15m0s",
+			wantSettle: false,
+			newWindow:  12 * time.Minute,
+			newSettle:  10 * time.Minute,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newParkedRig(t, false, nil)
+			r.wm.Time = r.now.Add(-tc.age)
+			r.check(t, 1, 0) // parks at phaseBlocked
+
+			_, err := r.loop.Collect(t.Context(), r.wm)
+			if err == nil {
+				t.Fatal("expected parked-window error, got nil")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "window") || !strings.Contains(msg, tc.wantSpan) {
+				t.Fatalf("error %q must name window and span %s", msg, tc.wantSpan)
+			}
+			if strings.Contains(msg, "settle") != tc.wantSettle {
+				t.Fatalf("error %q settle mention = %v, want %v", msg, !tc.wantSettle, tc.wantSettle)
+			}
+
+			// Shrinking window alone fails validation when span <= settle, and succeeds once settle is lowered.
+			ls := defaultLogsSettings()
+			s := baseLogsSettings()
+			s["window"] = tc.newWindow.String()
+			s["settle"] = "10m"
+			valErr := applyLogsSettings(&ls, s)
+			if tc.wantSettle && valErr == nil {
+				t.Fatalf("shrinking window to %s without reducing settle must fail validation", tc.newWindow)
+			}
+			if !tc.wantSettle && valErr != nil {
+				t.Fatalf("shrinking window to %s with settle 10m should pass validation, got %v", tc.newWindow, valErr)
+			}
+
+			ls = defaultLogsSettings()
+			s["settle"] = tc.newSettle.String()
+			if err := applyLogsSettings(&ls, s); err != nil {
+				t.Fatalf("window=%s settle=%s must pass validation, got %v", tc.newWindow, tc.newSettle, err)
+			}
+			r.loop.window = tc.newWindow
+			r.loop.settle = tc.newSettle
+			r.fake.total = 2
+			r.check(t, 2, 0)
+			start, end := r.lastWindow(t)
+			if r.fake.seq != 2 || !start.Equal(r.now.Add(-tc.age)) || !end.Equal(start.Add(tc.newWindow)) {
+				t.Fatalf("recovery made %d jobs [%s..%s], want 2 and %s window from %s",
+					r.fake.seq, start, end, tc.newWindow, r.now.Add(-tc.age))
+			}
+		})
+	}
+}

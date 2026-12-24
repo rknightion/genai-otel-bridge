@@ -142,7 +142,8 @@ promotion to be queryable as `{label=...}`. Until then they land as structured m
   loud error from cursor state without re-creating, and `window_oversize` fires once on entry.
   Portkey has no delete API and cancel is invalid on a draft, so re-creating every tick would spam
   orphaned drafts and burn rate tokens. The clock never clears it. With a saved position it clears once
-  `window` is shorter than the parked span (the error gives that length), or once a raised
+  `window` is shorter than the parked span (the error gives that length; if it is no greater than
+  `settle`, also reduce `settle` below the new `window` so validation passes), or once a raised
   `max_backfill` brings back older logs that the parked window had to skip.
 - **A parked window can still lose logs to age.** Nothing is dropped while it is parked, but logs that
   pass `max_backfill` in that time are skipped on recovery, with one `backfill_skipped`. A first window

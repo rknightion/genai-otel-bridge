@@ -180,7 +180,7 @@ func (f *fakeExport) checkRequestedData(t *testing.T, wantMetadata bool) []strin
 		switch field {
 		case "metadata":
 			count++
-		case "prompt", "completion", "request", "response", "messages", "inputs", "outputs", "portkeyHeaders":
+		case "prompt", "prompts", "completion", "completions", "request", "response", "messages", "inputs", "outputs", "portkeyHeaders":
 			t.Fatalf("create requested_data named content field %q: %v", field, fields)
 		}
 	}

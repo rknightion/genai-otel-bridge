@@ -47,15 +47,15 @@ bounded enum or a configured low-cardinality name, so each is safe as a label.
 | `genai_otel_bridge_tenant_blocked` | gauge | - | `reason`, `tenant` | 1 while a tenant is not built for the reason (secret_unreadable: a secret file could not be read; duplicate_key: a target's source API key is also another target's), else 0. Recorded at assembly by every replica from its own read of the secrets. Tenant shape only, never labelled with pipeline. |
 | `genai_otel_bridge_upstream_request_duration_seconds` | histogram | `s` | `method`, `pipeline`, `status_class`, `target`, `tenant` | base2 exponential histogram: outbound request latency to upstream source APIs (time to response headers) |
 | `genai_otel_bridge_window_lag_seconds` | gauge | `s` | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | now minus the watermark frontier |
-| `io.m7kni.exporter.collector.duration` | histogram | `s` | `error.type`, `io.m7kni.exporter.collector.name` | Time one collection took, whether it succeeded or failed. |
-| `io.m7kni.exporter.collector.errors` | counter | `{error}` | `error.type`, `io.m7kni.exporter.collector.name` | Errors a collector met, including those that did not fail the whole collection. |
-| `io.m7kni.exporter.collector.last_success.timestamp` | gauge | `s` | `io.m7kni.exporter.collector.name` | Unix time at which the collector last finished a collection without failing. |
+| `io.m7kni.exporter.collector.duration` | histogram | `s` | `error.type`, `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | base2 exponential histogram: Time one collection took, whether it succeeded or failed. |
+| `io.m7kni.exporter.collector.errors` | counter | `{error}` | `error.type`, `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | Errors a collector met, including those that did not fail the whole collection. |
+| `io.m7kni.exporter.collector.last_success.timestamp` | gauge | `s` | `io.m7kni.exporter.collector.name`, `pipeline`, `source`, `tenant` | Unix time at which the collector last finished a collection without failing. |
 
 ## Spans
 
 ### `genai_otel_bridge.upstream.http` (client)
 
-Outbound HTTP call to an upstream AI platform API or OTLP gateway. References standard OpenTelemetry HTTP attributes instead of redefining them.
+Outbound HTTP call to an upstream AI platform API. Emitted by otelhttp with the HTTP method as the span name (for example GET), not genai_otel_bridge.upstream.http. Outbound OTLP emit calls are not traced. References standard OpenTelemetry HTTP attributes instead of redefining them.
 
 | Attribute | Requirement |
 | --- | --- |

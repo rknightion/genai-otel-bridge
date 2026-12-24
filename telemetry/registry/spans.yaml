@@ -82,8 +82,8 @@ groups:
     type: span
     span_kind: client
     stability: development
-    brief: "Outbound HTTP call to an upstream AI platform API or OTLP gateway."
-    note: "References standard OpenTelemetry HTTP attributes instead of redefining them."
+    brief: "Outbound HTTP call to an upstream AI platform API."
+    note: "Emitted by otelhttp with the HTTP method as the span name (for example GET), not genai_otel_bridge.upstream.http. Outbound OTLP emit calls are not traced. References standard OpenTelemetry HTTP attributes instead of redefining them."
     attributes:
       - ref: http.request.method
         requirement_level: required

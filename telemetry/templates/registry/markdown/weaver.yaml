@@ -5,6 +5,16 @@ params:
 
 templates:
   - template: semconv.md.j2
-    filter: '{spans: [.groups[] | select(.type == "span")] | sort_by(.id), metrics: [.groups[] | select(.type == "metric")] | sort_by(.metric_name), attributes: [.groups[] | select(.type == "attribute_group" and (.id == ("registry." + $params.namespace) or (.id | startswith("registry." + $params.namespace + ".")) or .id == "registry.io.m7kni.exporter")) | .attributes[]] | sort_by(.name)}'
+    filter: >-
+      (.groups[] | select(.id == "genai_otel_bridge.shared_collector")) as $shared |
+      {
+        spans: [.groups[] | select(.type == "span")] | sort_by(.id),
+        metrics: [.groups[] | select(.type == "metric") |
+          if (.metric_name | startswith("io.m7kni.exporter.collector.")) then
+            .attributes = ((.attributes + $shared.attributes) | sort_by(.name)) |
+            if .instrument == "histogram" then .brief = ($shared.annotations.histogram_description_prefix + .brief) else . end
+          else . end] | sort_by(.metric_name),
+        attributes: [.groups[] | select(.type == "attribute_group" and (.id == ("registry." + $params.namespace) or (.id | startswith("registry." + $params.namespace + ".")) or .id == "registry.io.m7kni.exporter")) | .attributes[]] | sort_by(.name)
+      }
     application_mode: single
     file_name: semconv.md

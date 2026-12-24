@@ -268,6 +268,8 @@ func (stubMetaDeclarer) IndexedKeys() []string    { return nil }
 // TestLogsExportRejectsCompletionsAndPrompts (#731) verifies that plural content field names
 // (`completions` and `prompts`) are blocked across startup validation, default metadata selection,
 // and the independent guard backstop (both prefixed metadata and unprefixed attributes).
+// (#868) The singular `completion` is also blocked in governance.allow_label_keys and, unprefixed,
+// by the guard.
 func TestLogsExportRejectsCompletionsAndPrompts(t *testing.T) {
 	cp, err := file.New(filepath.Join(t.TempDir(), "wm.yaml"), false)
 	if err != nil {
@@ -297,7 +299,7 @@ func TestLogsExportRejectsCompletionsAndPrompts(t *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"completions", "prompts"} {
+	for _, field := range []string{"completion", "completions", "prompts"} {
 		cfg := logsExportConfig("http://127.0.0.1:1", "127.0.0.1")
 		cfg.Governance.AllowLabelKeys = []string{field}
 		if _, err := Build(context.Background(), cfg, cp, coordinate.Noop{}, ef, tf, Options{}); err == nil {
@@ -379,7 +381,7 @@ func TestLogsExportRejectsCompletionsAndPrompts(t *testing.T) {
 	// 3. Independent guard backstop: both prefixed metadata and unprefixed top-level completions/prompts
 	// must be dropped even if allow-listed, while benign metadata passes.
 	g := source.NewGuard(source.GuardConfig{
-		AllowLabelKeys: []string{"ai_model", "completions", "prompts"},
+		AllowLabelKeys: []string{"ai_model", "completion", "completions", "prompts"},
 		MetadataByLoop: map[string]source.MetadataDeclarer{"logs": stubMetaDeclarer{prefix: "portkey_meta_"}},
 	})
 	for _, tc := range []struct {
@@ -391,6 +393,8 @@ func TestLogsExportRejectsCompletionsAndPrompts(t *testing.T) {
 		{"prefixed completions", map[string]string{"ai_model": "m"}, map[string]string{"portkey_meta_completions": "x"}, 0},
 		{"prefixed prompts", map[string]string{"ai_model": "m"}, map[string]string{"portkey_meta_prompts": "x"}, 0},
 		{"prefixed case variant", map[string]string{"ai_model": "m"}, map[string]string{"portkey_meta_Completions": "x"}, 0},
+		{"top-level record completion", map[string]string{"ai_model": "m"}, map[string]string{"completion": "x"}, 0},
+		{"top-level indexed completion", map[string]string{"ai_model": "m", "completion": "x"}, nil, 0},
 		{"top-level record completions", map[string]string{"ai_model": "m"}, map[string]string{"completions": "x"}, 0},
 		{"top-level record prompts", map[string]string{"ai_model": "m"}, map[string]string{"prompts": "x"}, 0},
 		{"top-level indexed completions", map[string]string{"ai_model": "m", "completions": "x"}, nil, 0},

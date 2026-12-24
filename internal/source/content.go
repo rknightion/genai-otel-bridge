@@ -26,7 +26,7 @@ func AbsoluteNeverDenyKeys() []string {
 	return []string{
 		"gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages", "gen_ai.output.messages",
 		"gen_ai.system_instructions", "input.value", "output.value",
-		"request", "response", "inputs", "outputs", "messages", "prompts", "completions",
+		"request", "response", "inputs", "outputs", "messages", "prompts", "completion", "completions",
 		"inputs_preview", "outputs_preview",
 		"metadata", "portkeyHeaders",
 	}
@@ -88,7 +88,7 @@ func fieldSet(keys []string) map[string]bool {
 
 var grayFields = fieldSet(GrayFields())
 var metadataFloor = fieldSet(append(AbsoluteNeverDenyKeys(),
-	"prompt", "completion", "headers", "authorization", "api_key", "password", "secret", "token"))
+	"prompt", "headers", "authorization", "api_key", "password", "secret", "token"))
 var metadataContentPrefixes = func() []string {
 	prefixes := slices.Clone(genAIContentPrefixes)
 	for i, p := range prefixes {

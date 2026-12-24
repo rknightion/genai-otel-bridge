@@ -1,6 +1,22 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.0...v8.0.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **emit:** subtract rejected records on unsplit partial OTLP success ([#860](https://github.com/rknightion/genai-otel-bridge/issues/860)) ([ab1b0fd](https://github.com/rknightion/genai-otel-bridge/commit/ab1b0fd6e0389e0bccb8c1891585303efd0cb771))
+* **portkey:** advise lowering settle when parked-window span is at or below settle ([#865](https://github.com/rknightion/genai-otel-bridge/issues/865)) ([103f1af](https://github.com/rknightion/genai-otel-bridge/commit/103f1aff4ef94d21f8dff12c20559df0fe15e219))
+* **portkey:** reject short 200 Range fallback downloads ([#861](https://github.com/rknightion/genai-otel-bridge/issues/861)) ([fa35a67](https://github.com/rknightion/genai-otel-bridge/commit/fa35a674c26ce3722c27254a0132e74af8e9b664))
+* **source:** reject completions and prompts in content checks ([#862](https://github.com/rknightion/genai-otel-bridge/issues/862)) ([a6438e5](https://github.com/rknightion/genai-otel-bridge/commit/a6438e5af5c8b97782179085a3825e111770f407))
+
+
+### Documentation
+
+* refresh documentation for changes since v8.0.0 ([#871](https://github.com/rknightion/genai-otel-bridge/issues/871)) ([2703f9f](https://github.com/rknightion/genai-otel-bridge/commit/2703f9f9707cdf06bdbc46a180a176156a82a6e1))
+* **semconv:** align HTTP span registry notes and include shared collector attributes in semconv docs ([#863](https://github.com/rknightion/genai-otel-bridge/issues/863)) ([abcd418](https://github.com/rknightion/genai-otel-bridge/commit/abcd418937c65fe5a4d0181ed2144f946d51e59f))
+
 ## [8.0.0](https://github.com/rknightion/genai-otel-bridge/compare/v7.0.1...v8.0.0) (2026-12-23)
 
 

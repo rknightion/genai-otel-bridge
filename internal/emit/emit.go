@@ -34,14 +34,18 @@ func Deliver(ctx context.Context, em Emitter, b model.Batch) Delivery {
 	total := len(b.Samples) + len(b.Logs)
 	var d Delivery
 	split := false
+	var unsplitRejected int64
 	record := func(n int, rejected int64, err error) {
 		if n == total {
+			if outcome, _ := OutcomeOf(err); outcome == Delivered && rejected > 0 {
+				unsplitRejected = min(rejected, int64(total))
+			}
 			return // unsplit: preserve whole-request accounting
 		}
 		split = true
 		switch outcome, reason := OutcomeOf(err); outcome {
 		case Delivered:
-			d.Emitted += n - int(min(rejected, int64(n)))
+			d.Emitted += n - int(min(max(rejected, 0), int64(n)))
 		case AdvancePast:
 			if d.Skipped == nil {
 				d.Skipped = make(map[string]int)
@@ -53,7 +57,7 @@ func Deliver(ctx context.Context, em Emitter, b model.Batch) Delivery {
 	if !split {
 		switch d.Outcome {
 		case Delivered:
-			d.Emitted = total
+			d.Emitted = total - int(unsplitRejected)
 		case AdvancePast:
 			d.Skipped = map[string]int{d.Reason: total}
 		}

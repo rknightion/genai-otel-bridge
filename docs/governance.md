@@ -82,8 +82,9 @@ floor — a fixed set of message-body and PII fields that are denied regardless 
 any opt-in:
 
 ```text
-gen_ai.*  input.value  output.value  request  response
-inputs    outputs      messages      metadata  portkeyHeaders
+gen_ai.*  input.value  output.value  request   response
+inputs    outputs      messages      prompts   completions
+metadata  portkeyHeaders
 ```
 
 These fields **cannot** be released by `extra_record_fields` opt-ins. Attempting to

@@ -79,7 +79,8 @@ func isHardDeniedLogField(k string) bool {
 // metadata policy can add the metadata column after validation. The raw object
 // remains forbidden in both output tiers.
 var contentRequestKeys = map[string]bool{
-	"prompt": true, "request": true, "response": true, "messages": true,
+	"prompt": true, "prompts": true, "completion": true, "completions": true,
+	"request": true, "response": true, "messages": true,
 	"inputs": true, "outputs": true, "metadata": true, "portkeyHeaders": true,
 }
 

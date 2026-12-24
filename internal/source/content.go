@@ -26,7 +26,7 @@ func AbsoluteNeverDenyKeys() []string {
 	return []string{
 		"gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages", "gen_ai.output.messages",
 		"gen_ai.system_instructions", "input.value", "output.value",
-		"request", "response", "inputs", "outputs", "messages",
+		"request", "response", "inputs", "outputs", "messages", "prompts", "completions",
 		"inputs_preview", "outputs_preview",
 		"metadata", "portkeyHeaders",
 	}

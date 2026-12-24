@@ -234,7 +234,7 @@ the p95 age. This delays the reporting horizon slightly but eliminates under-cou
 A `logs_export.extra_record_fields` or `logs_export.extra_indexed_fields` entry in Portkey v2,
 or the corresponding `settings` entry on an unversioned loop, contains
 a field from the hard-denied content floor: `gen_ai.*`, `input.value`, `output.value`,
-`request`, `response`, `inputs`, `outputs`, `messages`, `metadata`, or `portkeyHeaders`.
+`request`, `response`, `inputs`, `outputs`, `messages`, `prompts`, `completions`, `metadata`, or `portkeyHeaders`.
 
 **Fix:** remove the field from the opt-in list. These fields cannot be emitted. For
 LangSmith, also check that `inputs_s3_urls` and `outputs_s3_urls` are not in the list.

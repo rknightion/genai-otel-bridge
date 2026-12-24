@@ -84,7 +84,7 @@ any opt-in:
 ```text
 gen_ai.*  input.value  output.value  request   response
 inputs    outputs      messages      prompts   completion
-completions  metadata  portkeyHeaders
+completions  metadata  portkeyHeaders  inputs_preview  outputs_preview
 ```
 
 These fields **cannot** be released by `extra_record_fields` opt-ins. Attempting to

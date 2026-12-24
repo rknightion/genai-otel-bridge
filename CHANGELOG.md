@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.2](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.1...v8.0.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **governance:** block the singular completion key ([#872](https://github.com/rknightion/genai-otel-bridge/issues/872)) ([b3800d0](https://github.com/rknightion/genai-otel-bridge/commit/b3800d000c486e98c04e9b4e6c01f734d0b45739))
+
 ## [8.0.1](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.0...v8.0.1) (2026-12-24)
 
 

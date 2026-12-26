@@ -134,12 +134,12 @@ func main() {
 	// env var, parsed in-memory (no temp file, so a read-only root filesystem is fine). Either path
 	// resolves ${ENV}/file: secret refs at load.
 	var cfg *config.Config
-	var reportConfigError func(error) error
+	var diagnostics app.ConfigDiagnostics
 	var err error
 	if inline := os.Getenv("GENAI_OTEL_BRIDGE_CONFIG"); inline != "" {
-		cfg, reportConfigError, err = app.LoadConfigBytes([]byte(inline))
+		cfg, diagnostics, err = app.LoadConfigBytes([]byte(inline))
 	} else {
-		cfg, reportConfigError, err = app.LoadConfig(*cfgPath)
+		cfg, diagnostics, err = app.LoadConfig(*cfgPath)
 	}
 	if err != nil {
 		fatal("load config", err)
@@ -156,7 +156,7 @@ func main() {
 	}
 
 	// Use the same redaction and schema names as config validate for startup errors.
-	fatalRedacted := func(msg string, err error) { fatal(msg, reportConfigError(err)) }
+	fatalRedacted := func(msg string, err error) { fatal(msg, diagnostics.Report(err)) }
 
 	// Operational logs → STDOUT (logfmt by default), scraped by the k8s-monitoring collector → Loki;
 	// NOT pushed via OTLP. Set as the process default so every slog call downstream is structured.
@@ -273,6 +273,7 @@ func main() {
 	// read, or that shares an API key with another target, is left unbuilt and reported on tenant_blocked
 	// (a legacy plan names no secret file and has no tenant, so neither is ever used for it).
 	a, err := app.BuildFromPlan(ctx, cfg, plan, cp, coord, ef, tf, app.Options{
+		Diagnostics:     diagnostics,
 		Secrets:         tenancy.DirSecretReader(tenantSecretsRoot),
 		OnTenantBlocked: metrics.TenantBlocked,
 	})

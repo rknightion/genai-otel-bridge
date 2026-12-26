@@ -255,11 +255,16 @@ func validateLogsSettings(ls *logsSettings) error {
 			return fmt.Errorf("portkey logs_export: trace_id_field and metadata_trace_id_field are mutually exclusive — both map to the OTLP trace_id; set exactly one (top-level field vs metadata sub-key)")
 		}
 	}
-	if err := ls.validateMetadata(); err != nil {
-		return err
-	}
+	return ls.validateMetadata()
+}
+
+func (ls *logsSettings) warnIndexing(format func(string) string) {
 	if ls.metadataMode != "off" && len(ls.metadataIndexedFields) > 0 {
-		slog.Warn("portkey logs_export: use only low-cardinality metadata_indexed_fields, promoted values count towards the stream budget and require indexing on the destination")
+		msg := "portkey logs_export: use only low-cardinality metadata_indexed_fields, promoted values count towards the stream budget and require indexing on the destination"
+		if format != nil {
+			msg = format(msg)
+		}
+		slog.Warn(msg)
 	}
 	if len(ls.extraIndexedFields) > 0 {
 		// Promoting fields to the INDEXED tier creates Loki streams; an un-bounded field explodes
@@ -268,7 +273,6 @@ func validateLogsSettings(ls *logsSettings) error {
 		slog.Warn("portkey logs_export: extra_indexed_fields promotes fields to the indexed (Loki stream-label) tier — ensure they are LOW cardinality; the per-loop cardinality budget will drop over-budget series",
 			"extra_indexed_fields", ls.extraIndexedFields)
 	}
-	return nil
 }
 
 func parsePositiveDuration(name, v string) (time.Duration, error) {
@@ -325,6 +329,7 @@ func newLogsExportLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps so
 	if err := applyLogsSettings(&ls, lpCfg.Settings); err != nil {
 		return nil, err
 	}
+	ls.warnIndexing(deps.FormatConfigWarning)
 	cadence := time.Duration(lpCfg.Cadence)
 	if cadence <= 0 {
 		cadence = time.Minute // defensive; the config validator already enforces the cadence floor

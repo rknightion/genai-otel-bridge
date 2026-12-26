@@ -61,6 +61,8 @@ type EmitterFactory func(EmitterSpec, PipelineTelemetry) emit.Emitter
 // Options carries composition-root inputs that are neither config nor a factory. Later units add fields
 // (see the multi-tenancy design).
 type Options struct {
+	// Diagnostics names config fields in source construction warnings.
+	Diagnostics ConfigDiagnostics
 	// Secrets reads the secret files a tenant-shape row names (AuthValueFile, TokenFile) at assembly.
 	// nil is fine for a plan whose rows name no file, which every legacy row is.
 	Secrets tenancy.SecretReader

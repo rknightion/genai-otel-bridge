@@ -155,7 +155,9 @@ func BuildFromPlan(ctx context.Context, cfg *config.Config, plan tenancy.Plan, c
 		// today's (design §8).
 		t := telemetryFor(row.Tenant, row.Pipeline)
 		sc := row.Source
-		src, err := reg.Build(sc, sourceDeps(t, authLim))
+		deps := sourceDeps(t, authLim)
+		deps.FormatConfigWarning = opts.Diagnostics.warning
+		src, err := reg.Build(sc, deps)
 		if err != nil {
 			return nil, err
 		}

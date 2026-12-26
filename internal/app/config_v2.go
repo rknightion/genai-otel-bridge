@@ -14,46 +14,60 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/source/portkey"
 )
 
-// LoadConfig loads a file for startup and returns a reporter for validation
-// errors that preserves redaction and names fields in the file's schema.
-func LoadConfig(path string) (*config.Config, func(error) error, error) {
+// ConfigDiagnostics retains the input schema for startup and offline messages.
+// It is separate from runtime settings, which are compared during migration.
+type ConfigDiagnostics struct {
+	cfg   *config.Config
+	paths *v2.DiagnosticPaths
+}
+
+// Report names fields in the input schema without exposing resolved secrets.
+func (d ConfigDiagnostics) Report(err error) error {
+	safe := RedactConfigError(d.cfg, err)
+	if d.paths == nil {
+		return safe
+	}
+	instances := make([]string, len(d.cfg.Sources))
+	for i, source := range d.cfg.Sources {
+		instances[i] = source.SourceInstance
+	}
+	// Translate only after removing resolved secrets. Redact once more
+	// because formatting can reintroduce a source map key from the YAML.
+	return RedactConfigError(d.cfg, errors.New(d.paths.Translate(safe.Error(), instances)))
+}
+
+// warning translates static messages only. Sources must not pass user values.
+func (d ConfigDiagnostics) warning(message string) string {
+	return d.paths.Translate(message, nil)
+}
+
+// LoadConfig loads a file and returns its diagnostics alongside its runtime config.
+func LoadConfig(path string) (*config.Config, ConfigDiagnostics, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // G304: operator-selected config path.
 	if err != nil {
-		return nil, nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, ConfigDiagnostics{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	return LoadConfigBytes(raw)
 }
 
 // LoadConfigBytes is LoadConfig for an inline document.
-func LoadConfigBytes(raw []byte) (*config.Config, func(error) error, error) {
+func LoadConfigBytes(raw []byte) (*config.Config, ConfigDiagnostics, error) {
 	return loadConfig(raw, os.Getenv)
 }
 
-func loadConfig(raw []byte, getenv func(string) string) (*config.Config, func(error) error, error) {
+func loadConfig(raw []byte, getenv func(string) string) (*config.Config, ConfigDiagnostics, error) {
 	legacy, paths, err := v2.Normalise(raw, portkey.ConfigV2())
 	if err != nil {
-		return nil, nil, err
+		return nil, ConfigDiagnostics{}, err
 	}
 	cfg, err := config.LoadBytesWithEnv(legacy, getenv)
 	if err != nil {
 		if paths != nil {
 			err = errors.New(paths.Translate(err.Error(), nil))
 		}
-		return nil, nil, err
+		return nil, ConfigDiagnostics{}, err
 	}
-	return cfg, func(err error) error {
-		safe := RedactConfigError(cfg, err)
-		if paths == nil {
-			return safe
-		}
-		instances := make([]string, len(cfg.Sources))
-		for i, source := range cfg.Sources {
-			instances[i] = source.SourceInstance
-		}
-		// Translate only after removing resolved secrets. Redact once more
-		// because formatting can reintroduce a source map key from the YAML.
-		return RedactConfigError(cfg, errors.New(paths.Translate(safe.Error(), instances)))
-	}, nil
+	return cfg, ConfigDiagnostics{cfg, paths}, nil
 }
 
 func ConfigSchema() []byte { return v2.Schema(portkey.ConfigV2(), false) }

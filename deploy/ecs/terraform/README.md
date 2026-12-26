@@ -130,19 +130,19 @@ needed). Override `var.image` to point at:
 
 - **A GHCR pull-through cache** (e.g. via a CodeArtifact or Artifactory proxy):
   ```hcl
-  image = "my-proxy.example.com/rknightion/genai-otel-bridge:8.0.2" # x-release-please-version
+  image = "my-proxy.example.com/rknightion/genai-otel-bridge:8.0.3" # x-release-please-version
   ```
 
 - **An ECR mirror** (avoids GHCR egress; recommended for prod ECS on VPC endpoints):
   ```hcl
-  image = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/genai-otel-bridge:8.0.2" # x-release-please-version
+  image = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/genai-otel-bridge:8.0.3" # x-release-please-version
   ```
   If you use ECR, add an execution-role policy for `ecr:GetAuthorizationToken` + `ecr:BatchGetImage`
   on the mirror repo, and add a VPC endpoint for ECR if you want to avoid NAT egress.
 
 - **A specific digest** (pinned, immutable deployment):
   ```hcl
-  image = "ghcr.io/rknightion/genai-otel-bridge:8.0.2@sha256:abc123..." # x-release-please-version
+  image = "ghcr.io/rknightion/genai-otel-bridge:8.0.3@sha256:abc123..." # x-release-please-version
   ```
 
 ---

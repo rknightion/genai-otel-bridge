@@ -247,21 +247,23 @@ See [Content Governance](./governance.md) for the full model.
 
 ## Checkpoint corruption
 
-**Symptom:** the bridge refuses to start, logging a corrupt checkpoint error.
+**Symptom:** the bridge logs a corrupt checkpoint error.
 
-**For the ConfigMap backend:** the bridge refuses to overwrite a corrupt watermark (it never
-clobbers a real-but-unreadable value). Delete the affected data key from the
-`genai-otel-bridge-checkpoints` ConfigMap to force a bootstrap from `now − bootstrap_lookback`.
-Accept the data gap this creates.
+**For the ConfigMap backend:** if a loop cannot read its watermark, it skips that tick without
+stopping the bridge. The bridge does not overwrite a corrupt watermark. Delete only the affected
+data key from the `genai-otel-bridge-checkpoints` ConfigMap. When the loop next loads that key,
+it starts without a saved watermark. Other loops keep their checkpoints.
 
-**For the file backend:** stop the bridge if it is running. Move the corrupt file at the path
-set by `-checkpoint-file` aside, then restart the bridge with the same settings. Check that
-`/readyz` returns HTTP 200. The response body is empty, so check the status code.
+**For the file backend:** a corrupt checkpoint file prevents startup. Stop the bridge if it is
+running. Move the corrupt file at the path set by `-checkpoint-file` aside, then restart the
+bridge with the same settings. Check that `/readyz` returns HTTP 200. The response body is empty,
+so check the status code. Every loop using the file starts without a saved watermark. Do not
+use the file backend in production HA mode.
 
-Every loop using the file starts without a saved watermark and follows its usual first-run
-behaviour. For example, Portkey analytics starts at `now` minus `bootstrap_lookback`, bounded
-by `max_backfill`. Accept the gap: data older than each loop's starting point is not recovered.
-Do not use the file backend in production HA mode.
+**After either reset:** affected loops follow their first-run behaviour. Portkey analytics
+looks back by `bootstrap_lookback`. Portkey `logs_export` and LangSmith `runs` look back one
+configured window instead. These lookbacks are subject to backfill limits. Data older than a
+loop's new starting point is not recovered.
 
 ---
 

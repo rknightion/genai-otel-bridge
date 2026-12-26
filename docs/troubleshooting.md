@@ -254,8 +254,14 @@ clobbers a real-but-unreadable value). Delete the affected data key from the
 `genai-otel-bridge-checkpoints` ConfigMap to force a bootstrap from `now − bootstrap_lookback`.
 Accept the data gap this creates.
 
-**For the file backend:** start with `ignoreInvalid: true` to log and bootstrap over the
-corrupt file. Do not use the file backend in production HA mode.
+**For the file backend:** stop the bridge if it is running. Move the corrupt file at the path
+set by `-checkpoint-file` aside, then restart the bridge with the same settings. Check that
+`/readyz` returns HTTP 200. The response body is empty, so check the status code.
+
+Every loop using the file starts without a saved watermark and follows its usual first-run
+behaviour. For example, Portkey analytics starts at `now` minus `bootstrap_lookback`, bounded
+by `max_backfill`. Accept the gap: data older than each loop's starting point is not recovered.
+Do not use the file backend in production HA mode.
 
 ---
 

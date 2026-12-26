@@ -134,11 +134,12 @@ func main() {
 	// env var, parsed in-memory (no temp file, so a read-only root filesystem is fine). Either path
 	// resolves ${ENV}/file: secret refs at load.
 	var cfg *config.Config
+	var reportConfigError func(error) error
 	var err error
 	if inline := os.Getenv("GENAI_OTEL_BRIDGE_CONFIG"); inline != "" {
-		cfg, err = app.LoadConfigBytes([]byte(inline))
+		cfg, reportConfigError, err = app.LoadConfigBytes([]byte(inline))
 	} else {
-		cfg, err = app.LoadConfig(*cfgPath)
+		cfg, reportConfigError, err = app.LoadConfig(*cfgPath)
 	}
 	if err != nil {
 		fatal("load config", err)
@@ -154,8 +155,8 @@ func main() {
 		}
 	}
 
-	// Every error from here on may quote a config value: print it with -validate-config's redaction.
-	fatalRedacted := func(msg string, err error) { fatal(msg, app.RedactConfigError(cfg, err)) }
+	// Use the same redaction and schema names as config validate for startup errors.
+	fatalRedacted := func(msg string, err error) { fatal(msg, reportConfigError(err)) }
 
 	// Operational logs → STDOUT (logfmt by default), scraped by the k8s-monitoring collector → Loki;
 	// NOT pushed via OTLP. Set as the process default so every slog call downstream is structured.
@@ -282,7 +283,7 @@ func main() {
 		health.SetLeader(leader)
 		metrics.SetLeader(leader)
 	}); err != nil && ctx.Err() == nil {
-		fatalRedacted("run", err)
+		fatal("run", app.RedactConfigError(cfg, err))
 	}
 	gracefulShutdown(stop, mpShutdown, tpShutdown, profStop)
 	slog.Info("genai-otel-bridge stopped")

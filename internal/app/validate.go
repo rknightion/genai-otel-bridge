@@ -96,11 +96,10 @@ type validatedConfig struct {
 }
 
 func validateConfig(raw []byte) (*validatedConfig, error) {
-	cfg, err := loadForValidation(raw)
+	cfg, safeError, err := loadForValidation(raw)
 	if err != nil {
 		return nil, err
 	}
-	safeError := func(err error) error { return RedactConfigError(cfg, err) }
 	if err := cfg.Validate(knownSourceTypes()); err != nil {
 		return nil, safeError(err)
 	}
@@ -156,7 +155,7 @@ func redactConnectionValues(report string, cfg *config.Config) string {
 	return report
 }
 
-func loadForValidation(raw []byte) (*config.Config, error) {
+func loadForValidation(raw []byte) (*config.Config, func(error) error, error) {
 	// Placeholder any unset ${VAR} (scan raw text — refs can appear anywhere, even in comments, which
 	// config.Load also resolves). Never clobber a real value the caller has set. [#112] Classify a var
 	// by the KEY it is assigned to, not just its name: an endpoint/url/base_url field parameterised by a

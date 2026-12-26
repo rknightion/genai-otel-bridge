@@ -14,26 +14,46 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/source/portkey"
 )
 
-// LoadConfig and LoadConfigBytes are the version-aware startup paths. The
-// composition root supplies the vendor catalogue, keeping config independent.
-func LoadConfig(path string) (*config.Config, error) {
+// LoadConfig loads a file for startup and returns a reporter for validation
+// errors that preserves redaction and names fields in the file's schema.
+func LoadConfig(path string) (*config.Config, func(error) error, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // G304: operator-selected config path.
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	return LoadConfigBytes(raw)
 }
 
-func LoadConfigBytes(raw []byte) (*config.Config, error) {
+// LoadConfigBytes is LoadConfig for an inline document.
+func LoadConfigBytes(raw []byte) (*config.Config, func(error) error, error) {
 	return loadConfig(raw, os.Getenv)
 }
 
-func loadConfig(raw []byte, getenv func(string) string) (*config.Config, error) {
-	legacy, err := v2.Normalise(raw, portkey.ConfigV2())
+func loadConfig(raw []byte, getenv func(string) string) (*config.Config, func(error) error, error) {
+	legacy, paths, err := v2.Normalise(raw, portkey.ConfigV2())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return config.LoadBytesWithEnv(legacy, getenv)
+	cfg, err := config.LoadBytesWithEnv(legacy, getenv)
+	if err != nil {
+		if paths != nil {
+			err = errors.New(paths.Translate(err.Error(), nil))
+		}
+		return nil, nil, err
+	}
+	return cfg, func(err error) error {
+		safe := RedactConfigError(cfg, err)
+		if paths == nil {
+			return safe
+		}
+		instances := make([]string, len(cfg.Sources))
+		for i, source := range cfg.Sources {
+			instances[i] = source.SourceInstance
+		}
+		// Translate only after removing resolved secrets. Redact once more
+		// because formatting can reintroduce a source map key from the YAML.
+		return RedactConfigError(cfg, errors.New(paths.Translate(safe.Error(), instances)))
+	}, nil
 }
 
 func ConfigSchema() []byte { return v2.Schema(portkey.ConfigV2(), false) }

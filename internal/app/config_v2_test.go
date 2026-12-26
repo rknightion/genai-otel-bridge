@@ -35,11 +35,11 @@ sources:
 func TestTypedConfigStartup(t *testing.T) {
 	t.Setenv("TEST_PK", "a: #value\nsecond line")
 	t.Setenv("TEST_TOK", "x: [1, 2]")
-	cfg, err := LoadConfigBytes([]byte(typedSource))
+	cfg, _, err := LoadConfigBytes([]byte(typedSource))
 	if err != nil {
 		t.Fatal(err)
 	}
-	fileCfg, err := LoadConfig(writeCfg(t, typedSource))
+	fileCfg, _, err := LoadConfig(writeCfg(t, typedSource))
 	if err != nil || !reflect.DeepEqual(cfg, fileCfg) {
 		t.Fatalf("file and inline config disagree: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestTypedConfigRefusesAmbiguity(t *testing.T) {
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			raw := strings.Replace(typedSource, tc.old, tc.replacement, 1)
-			_, err := LoadConfigBytes([]byte(raw))
+			_, _, err := LoadConfigBytes([]byte(raw))
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "inline-sensitive-value") {
 				t.Fatalf("want rejection naming %s, got %v", tc.want, err)
 			}
@@ -214,7 +214,7 @@ tenants:`, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
-			after, err := LoadConfigBytes(out)
+			after, _, err := LoadConfigBytes(out)
 			if err != nil {
 				t.Fatal(err)
 			}

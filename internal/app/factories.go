@@ -10,6 +10,7 @@ import (
 	"github.com/rknightion/genai-otel-bridge/internal/emit/otlp"
 	"github.com/rknightion/genai-otel-bridge/internal/logging"
 	"github.com/rknightion/genai-otel-bridge/internal/schedule"
+	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"
 	"github.com/rknightion/genai-otel-bridge/internal/tenancy"
 )
 
@@ -102,10 +103,10 @@ func OTLPEmitterFactory(maxBatchBytes int, retry otlp.RetryPolicy, warn *logging
 			// [#80] A 200 + partial_success response silently drops N items past the reject taxonomy.
 			// Count them into an alertable self-metric AND emit a rate-limited WARN (a persistent
 			// partial-reject would otherwise log every emit).
-			OnPartialReject: func(plane string, rejected int64, msg string) {
+			OnPartialReject: func(plane string, rejected int64, _ string) {
 				t.ObserveEmitPartialReject(plane, rejected)
 				if warn.Allow(partialRejectLimitKey(spec.Pipeline, plane)) {
-					attrs := []any{"plane", plane, "rejected", rejected, "gateway_message", msg}
+					attrs := []any{"plane", plane, "rejected", rejected, string(semconv.ErrorTypeKey), "partial_success"}
 					if spec.Pipeline != "" {
 						attrs = append(attrs, "tenant", spec.Tenant, "pipeline", spec.Pipeline)
 					}

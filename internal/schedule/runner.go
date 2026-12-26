@@ -439,10 +439,10 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 			r.m.EmitError(r.id, "checkpoint_save")
 			if r.saveFails >= checkpointFailThreshold && r.setDegradedLocked("checkpoint-save failures") {
 				slog.Error("loop degraded: repeated checkpoint-save failures",
-					r.logArgs("loop", r.name, "fails", r.saveFails, failureClassKey, checkpointSaveClass(err))...)
+					r.logArgs("loop", r.name, "fails", r.saveFails, failureClassKey, checkpointErrorClass(err))...)
 			} else if r.lim.Allow("save:" + r.name) {
 				slog.Warn("checkpoint save failed",
-					r.logArgs("loop", r.name, "fails", r.saveFails, failureClassKey, checkpointSaveClass(err))...)
+					r.logArgs("loop", r.name, "fails", r.saveFails, failureClassKey, checkpointErrorClass(err))...)
 			}
 			return false
 		}
@@ -505,8 +505,8 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 	return true
 }
 
-// checkpointSaveClass distinguishes known portable failures without logging backend error text.
-func checkpointSaveClass(err error) string {
+// checkpointErrorClass distinguishes portable store failures without formatting backend errors.
+func checkpointErrorClass(err error) string {
 	switch {
 	case errors.Is(err, checkpoint.ErrUnencodable):
 		return "unencodable"

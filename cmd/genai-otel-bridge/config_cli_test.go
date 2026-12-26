@@ -11,6 +11,35 @@ import (
 	"testing"
 )
 
+func TestTopLevelCLI(t *testing.T) {
+	dir := t.TempDir()
+	// Make an accidental config load fail deterministically before any service wiring.
+	t.Setenv("GENAI_OTEL_BRIDGE_CONFIG", "[")
+	t.Setenv("ECS_CONTAINER_METADATA_URI_V4", "")
+
+	t.Run("rejects-positional-arguments", func(t *testing.T) {
+		for _, args := range [][]string{{"confg"}, {"-version", "confg"}} {
+			out, errOut, code := invokeBridgeCLI(t, dir, args...)
+			if code == 0 || out != "" || !strings.Contains(errOut, "Usage") || strings.Contains(errOut, "load config") {
+				t.Errorf("%v: want usage on stderr and non-zero exit without loading config; got exit %d, stdout %q, stderr %q", args, code, out, errOut)
+			}
+		}
+	})
+
+	t.Run("help-lists-config-commands", func(t *testing.T) {
+		out, errOut, code := invokeBridgeCLI(t, dir, "--help")
+		if code != 0 {
+			t.Fatalf("--help: exit %d, stdout %q, stderr %q", code, out, errOut)
+		}
+		words := strings.Fields(out + "\n" + errOut)
+		for _, name := range []string{"validate", "explain", "migrate", "example", "schema"} {
+			if !slices.Contains(words, name) {
+				t.Errorf("--help is missing config command %q", name)
+			}
+		}
+	})
+}
+
 func TestConfigCommandsCLI(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "bridge.yaml")

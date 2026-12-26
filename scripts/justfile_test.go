@@ -17,7 +17,7 @@ func justCommand(t *testing.T, args ...string) *exec.Cmd {
 	t.Helper()
 	just, err := exec.LookPath("just")
 	if err != nil {
-		t.Skip("just is required; use the repository's just test recipe")
+		t.Fatalf("just is required on PATH to run this test: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)

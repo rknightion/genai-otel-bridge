@@ -72,7 +72,7 @@ func main() {
 	validateConfigMode := flag.Bool("validate-config", false, "load, validate and construct (as startup does, no network) the -config file (placeholdering unset ${ENV} refs so secrets aren't needed), print the result, and exit 0/1; does not check the inline GENAI_OTEL_BRIDGE_CONFIG form")
 	healthCheckMode := flag.Bool("healthcheck", false, "probe the local /healthz derived from -health-addr (a 0.0.0.0/[::] bind, or a bare port, is dialed via 127.0.0.1) and exit 0/1 (ECS container health check; distroless has no shell for curl)")
 	versionMode := flag.Bool("version", false, "print the build version and exit")
-	flag.Usage = func() {
+	flag.CommandLine.Usage = func() {
 		out := flag.CommandLine.Output()
 		_, _ = fmt.Fprintln(out, "Usage: genai-otel-bridge [flags]")
 		flag.PrintDefaults()
@@ -81,7 +81,7 @@ func main() {
 	flag.Parse()
 	if flag.NArg() > 0 {
 		_, _ = fmt.Fprintf(flag.CommandLine.Output(), "unexpected positional argument %q\n", flag.Arg(0))
-		flag.Usage()
+		flag.CommandLine.Usage()
 		os.Exit(2)
 	}
 

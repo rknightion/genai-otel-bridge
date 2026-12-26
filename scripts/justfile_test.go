@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package scripts
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func justCommand(t *testing.T, args ...string) *exec.Cmd {
+	t.Helper()
+	just, err := exec.LookPath("just")
+	if err != nil {
+		t.Skip("just is required; use the repository's just test recipe")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, just, args...)
+	cmd.Dir = ".."
+	return cmd
+}
+
+func TestTerraformValidationMissingTools(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []string{"tofu", "tflint", "checkov"}
+	for _, missing := range tools {
+		t.Run(missing, func(t *testing.T) {
+			bin := t.TempDir()
+			if err := os.Symlink(bash, filepath.Join(bin, "bash")); err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range tools {
+				if tool != missing {
+					if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+
+			local := justCommand(t, "tf-validate")
+			local.Env = []string{"PATH=" + bin, "HOME=" + t.TempDir()}
+			if out, err := local.CombinedOutput(); err != nil || !strings.Contains(string(out), "skipping") {
+				t.Fatalf("local validation must skip missing %s and succeed: %v\n%s", missing, err, out)
+			}
+
+			ci := justCommand(t, "tf-validate")
+			ci.Env = append(local.Env, "CI=true")
+			out, err := ci.CombinedOutput()
+			if err == nil {
+				t.Fatalf("CI validation succeeded without %s: %s", missing, out)
+			}
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), missing) {
+				t.Fatalf("CI validation must fail for missing %s: %v\n%s", missing, err, out)
+			}
+		})
+	}
+}

@@ -20,10 +20,11 @@ type Emitter interface {
 // Delivery separates records accepted by the gateway from the decision to advance a
 // bucket or page. A rejection only becomes a skipped gap if that unit advances.
 type Delivery struct {
-	Outcome Outcome
-	Reason  string
-	Emitted int
-	Skipped map[string]int
+	Outcome      Outcome
+	Reason       string
+	FailureClass string // bounded diagnostic for the final outcome; empty on success
+	Emitted      int
+	Skipped      map[string]int
 }
 
 type deliveryKey struct{}
@@ -53,7 +54,12 @@ func Deliver(ctx context.Context, em Emitter, b model.Batch) Delivery {
 			d.Skipped[reason] += n
 		}
 	}
-	d.Outcome, d.Reason = OutcomeOf(em.Emit(context.WithValue(ctx, deliveryKey{}, record), b))
+	err := em.Emit(context.WithValue(ctx, deliveryKey{}, record), b)
+	d.Outcome, d.Reason = OutcomeOf(err)
+	d.FailureClass = d.Reason
+	if d.Outcome == Retry {
+		d.FailureClass = retryClass(err)
+	}
 	if !split {
 		switch d.Outcome {
 		case Delivered:
@@ -148,3 +154,17 @@ func (e *RetryableError) Error() string {
 	return fmt.Sprintf("emit retryable-exhausted (status=%d): %v", e.Status, e.Err)
 }
 func (e *RetryableError) Unwrap() error { return e.Err }
+
+// retryClass reports only the HTTP class or absence of a response, never the error text.
+func retryClass(err error) string {
+	var retry *RetryableError
+	if errors.As(err, &retry) {
+		switch {
+		case retry.Status == 0:
+			return "transport"
+		case retry.Status >= 100 && retry.Status < 600:
+			return fmt.Sprintf("%dxx", retry.Status/100)
+		}
+	}
+	return "unknown"
+}

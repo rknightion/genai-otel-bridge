@@ -363,10 +363,11 @@ func (s *Scheduler) tick(ctx context.Context, sp LoopSpec, now time.Time) tickOu
 	if err != nil {
 		m.EmitError(id, "checkpoint_load")
 		m.CollectorError(id, "checkpoint_load")
+		class := checkpointErrorClass(err)
 		if s.lim.Allow(sp.Pipeline.limitKey("checkpoint_load", name)) {
-			slog.Warn("checkpoint load failed; skipping tick", append([]any{"loop", name, "err", err}, pattrs...)...)
+			slog.Warn("checkpoint load failed; skipping tick", append([]any{"loop", name, failureClassKey, class}, pattrs...)...)
 		}
-		span.RecordError(err)
+		span.SetAttributes(semconv.ErrorTypeKey.String(class))
 		span.SetStatus(codes.Error, "checkpoint_load")
 		return tickOutcome{auth: gateAuth}
 	}

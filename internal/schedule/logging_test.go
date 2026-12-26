@@ -7,11 +7,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/emit"
+	"github.com/rknightion/genai-otel-bridge/internal/emit/otlp"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
@@ -88,6 +91,54 @@ func TestTerminalHaltLogsDegradeOnce(t *testing.T) {
 	}
 }
 
+// TestEmitFailureLogClasses exercises the real OTLP emitter for both planes. Only the bounded
+// class may reach the failure log, even when the gateway includes its own diagnostic text.
+func TestEmitFailureLogClasses(t *testing.T) {
+	const body = "synthetic gateway detail"
+	for _, plane := range []string{"metrics", "logs"} {
+		for _, tc := range []struct {
+			name, level, msg, class string
+			status                  int
+		}{
+			{"server_error", "WARN", "emit failed after retries", "5xx", http.StatusInternalServerError},
+			{"retry_budget", "WARN", "emit failed after retries", "4xx", http.StatusTooManyRequests},
+			{"halt", "ERROR", "loop degraded", "unknown_4xx", http.StatusUnauthorized},
+		} {
+			t.Run(plane+"/"+tc.name, func(t *testing.T) {
+				buf := captureLogs(t)
+				gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					if req.URL.Path != "/v1/"+plane {
+						t.Errorf("unexpected OTLP path %q", req.URL.Path)
+					}
+					if tc.status == http.StatusTooManyRequests {
+						w.Header().Set("Retry-After", "3600") // exceeds the test retry budget
+					}
+					http.Error(w, body, tc.status)
+				}))
+				defer gw.Close()
+				em := otlp.New(otlp.Config{Endpoint: gw.URL, Retry: otlp.RetryPolicy{MaxElapsed: time.Second}})
+				r, key := newRunner(em, newMemCP())
+				b := batchAt(key, 60)
+				if plane == "logs" {
+					b.Samples, b.Logs = nil, []model.LogRecord{{Timestamp: time.Unix(60, 0)}}
+				}
+				r.ProcessBatch(leaderCtx(), b)
+				r.ProcessBatch(leaderCtx(), b) // one warning within the limiter window, or one degrade transition
+
+				out := buf.String()
+				if strings.Contains(out, body) {
+					t.Errorf("OTLP response body reached runtime logs:\n%s", out)
+				}
+				lines := linesWith(out, `msg="`+tc.msg)
+				if len(lines) != 1 || !strings.Contains(lines[0], "level="+tc.level+" ") ||
+					!strings.Contains(lines[0]+" ", " error.type="+tc.class+" ") {
+					t.Errorf("want one %s %q with error.type=%s, got:\n%s", tc.level, tc.msg, tc.class, out)
+				}
+			})
+		}
+	}
+}
+
 // TestFirstSuccessLogsOncePerLeadership: the first successful watermark commit logs one INFO liveness
 // line; subsequent commits are quiet; a Reset (re-election) re-arms it.
 func TestFirstSuccessLogsOncePerLeadership(t *testing.T) {
@@ -146,7 +197,7 @@ func TestSchedulerLimiterKeyedByPipeline(t *testing.T) {
 }
 
 // TestSchedulerCheckpointLoadLimiterKeyedByPipeline [#521]: the checkpoint-load warning is keyed and
-// labelled by pipeline the same way.
+// labelled by pipeline, with a bounded checkpoint error type.
 func TestSchedulerCheckpointLoadLimiterKeyedByPipeline(t *testing.T) {
 	buf := captureLogs(t)
 
@@ -157,15 +208,24 @@ func TestSchedulerCheckpointLoadLimiterKeyedByPipeline(t *testing.T) {
 		key := model.CheckpointKey{SourceInstance: "mt." + p.ID, Loop: "analytics", OutputFingerprint: "fp"}
 		loop := &errLoop{key: key}
 		r := NewLoopRunner(loop, &fakeEmitter{byTS: map[int64]error{}}, loadErrorCP{}, source.NewGuard(source.GuardConfig{}), 4, 1, m)
-		sch.runOnce(leaderCtx(), LoopSpec{Runner: r, Loop: loop, Cadence: time.Minute, Pipeline: p}, now)
+		for range 2 {
+			sch.runOnce(leaderCtx(), LoopSpec{Runner: r, Loop: loop, Cadence: time.Minute, Pipeline: p}, now)
+		}
 	}
-	lines := linesWith(buf.String(), `msg="checkpoint load failed; skipping tick"`)
+	out := buf.String()
+	if strings.Contains(out, "injected load failure") {
+		t.Error("checkpoint-load warning includes backend detail")
+	}
+	lines := linesWith(out, `level=WARN msg="checkpoint load failed; skipping tick"`)
 	if len(lines) != 2 {
-		t.Fatalf("want one checkpoint-load warn per pipeline (2), got %d:\n%s", len(lines), buf.String())
+		t.Fatalf("want one checkpoint-load warn per pipeline (2), got %d", len(lines))
 	}
 	for i, want := range []string{"tenant=t1 pipeline=t1.a", "tenant=t2 pipeline=t2.a"} {
 		if !strings.Contains(lines[i], want) {
-			t.Errorf("warn %d = %q, want %q", i, lines[i], want)
+			t.Errorf("checkpoint-load warning %d lacks %q", i, want)
+		}
+		if !strings.Contains(lines[i]+" ", " error.type=backend ") {
+			t.Errorf("checkpoint-load warning %d lacks error.type=backend", i)
 		}
 	}
 }

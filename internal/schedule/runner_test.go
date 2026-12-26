@@ -346,28 +346,45 @@ func TestTransientSaveDegradeClearedByLaterSuccess(t *testing.T) {
 // reason, whether a good save or a re-election clears it.
 func TestSaveFailureDegradeSignals(t *testing.T) {
 	key := model.CheckpointKey{SourceInstance: "pk", Loop: "analytics", OutputFingerprint: "fp"}
+	const body = "synthetic checkpoint backend detail"
 	for _, tc := range []struct {
-		name  string
-		leave func(r *LoopRunner)
+		name, class string
+		failure     error
+		leave       func(r *LoopRunner)
 	}{
-		{name: "good_save", leave: func(r *LoopRunner) { r.commit(leaderCtx(), key, time.Unix(1000, 0).UTC(), "", 1) }},
-		{name: "re_election", leave: (*LoopRunner).Reset},
+		{
+			name: "good_save", class: "backend", failure: errors.New(body),
+			leave: func(r *LoopRunner) { r.commit(leaderCtx(), key, time.Unix(1000, 0).UTC(), "", 1) },
+		},
+		{
+			name: "re_election", class: "unencodable", failure: fmt.Errorf("%w: %s", checkpoint.ErrUnencodable, body),
+			leave: (*LoopRunner).Reset,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := captureLogs(t)
 			// One failure past the threshold: a loop already degraded must not signal again.
-			cp := &flakyCP{memCP: newMemCP(), failFirst: checkpointFailThreshold + 1}
+			cp := &flakyCP{memCP: newMemCP(), failFirst: checkpointFailThreshold + 1, failure: tc.failure}
 			m := newStateCap()
 			r := NewLoopRunner(fakeLoop{key: key}, &fakeEmitter{byTS: map[int64]error{}}, cp, source.NewGuard(source.GuardConfig{}), 4, 1, m)
 			for i := range checkpointFailThreshold + 1 {
 				if got, want := r.Degraded(), i >= checkpointFailThreshold; got != want {
 					t.Fatalf("degraded=%v after %d save failures, want %v", got, i, want)
 				}
-				r.commit(leaderCtx(), key, time.Unix(int64(100+i), 0).UTC(), "", 1)
+				r.ProcessBatch(leaderCtx(), batchAt(key, int64(100+i)))
+			}
+			out := buf.String()
+			if strings.Contains(out, body) {
+				t.Errorf("checkpoint backend detail reached runtime logs:\n%s", out)
+			}
+			if lines := linesWith(out, `level=WARN msg="checkpoint save failed"`); len(lines) != 1 ||
+				!strings.Contains(lines[0]+" ", " error.type="+tc.class+" ") {
+				t.Errorf("want one checkpoint save WARN with error.type=%s, got:\n%s", tc.class, out)
 			}
 			wantLog := fmt.Sprintf(`msg="loop degraded: repeated checkpoint-save failures" loop=analytics fails=%d`, checkpointFailThreshold)
-			if lines := linesWith(buf.String(), "level=ERROR"); len(lines) != 1 || !strings.Contains(lines[0], wantLog) {
-				t.Fatalf("want one save-failure ERROR with the count, got:\n%s", buf.String())
+			if lines := linesWith(out, "level=ERROR"); len(lines) != 1 || !strings.Contains(lines[0], wantLog) ||
+				!strings.Contains(lines[0]+" ", " error.type="+tc.class+" ") {
+				t.Errorf("want one save-failure ERROR with the count and error.type=%s, got:\n%s", tc.class, out)
 			}
 			tc.leave(r)
 			tc.leave(r) // leaving twice must not signal twice
@@ -391,11 +408,15 @@ type flakyCP struct {
 	*memCP
 	failFirst int
 	calls     int
+	failure   error
 }
 
 func (c *flakyCP) Save(ctx context.Context, k model.CheckpointKey, w model.Watermark) error {
 	c.calls++
 	if c.calls <= c.failFirst {
+		if c.failure != nil {
+			return c.failure
+		}
 		return errors.New("configmap unavailable")
 	}
 	return c.memCP.Save(ctx, k, w)

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,6 +79,8 @@ func (r *emitRecorder) ObserveUpstreamRequest(target, _ string, code int, _ erro
 	r.codes = append(r.codes, code)
 }
 
+const partialSuccessDetail = "synthetic response detail"
+
 // partialSuccessGateway answers every OTLP POST with 200 and a partial_success body rejecting 3 items
 // (ExportMetricsServiceResponse field 1: rejected_* field 1, error_message field 2).
 func partialSuccessGateway(t *testing.T) *httptest.Server {
@@ -86,7 +89,7 @@ func partialSuccessGateway(t *testing.T) *httptest.Server {
 	ps = protowire.AppendTag(ps, 1, protowire.VarintType)
 	ps = protowire.AppendVarint(ps, 3)
 	ps = protowire.AppendTag(ps, 2, protowire.BytesType)
-	ps = protowire.AppendBytes(ps, []byte("3 data points rejected"))
+	ps = protowire.AppendBytes(ps, []byte(partialSuccessDetail))
 	var body []byte
 	body = protowire.AppendTag(body, 1, protowire.BytesType)
 	body = protowire.AppendBytes(body, ps)
@@ -155,41 +158,56 @@ func warningKeys(rec map[string]any) []string {
 	return keys
 }
 
-// TestOTLPEmitterFactoryWarningAttrs: the partial-reject warning a legacy spec logs carries exactly
-// today's attributes (plane, rejected, gateway_message), and a spec with a pipeline adds tenant and
-// pipeline (design §8). The partial-success counter and the emit-request observer reach the
-// pipeline's telemetry either way.
+// TestOTLPEmitterFactoryWarningAttrs: the partial-reject warning carries its class, plane and count.
+// A pipeline spec also adds tenant and pipeline. Both emit planes keep the counter and request
+// observer active even when the warning is throttled.
 func TestOTLPEmitterFactoryWarningAttrs(t *testing.T) {
 	gw := partialSuccessGateway(t)
 	for _, tc := range []struct {
 		name     string
+		plane    string
 		spec     EmitterSpec
+		batch    model.Batch
 		wantKeys []string
 		want     map[string]any
 	}{
 		{
 			name:     "legacy",
+			plane:    "metrics",
 			spec:     EmitterSpec{Endpoint: gw.URL, InstanceID: "1", Token: "t"},
-			wantKeys: []string{"gateway_message", "level", "msg", "plane", "rejected", "time"},
-			want:     map[string]any{"plane": "metrics", "rejected": float64(3), "gateway_message": "3 data points rejected", "level": "WARN"},
+			batch:    oneSampleBatch(),
+			wantKeys: []string{"error.type", "level", "msg", "plane", "rejected", "time"},
+			want:     map[string]any{"rejected": float64(3), "error.type": "partial_success", "level": "WARN"},
 		},
 		{
 			name:     "pipeline",
+			plane:    "logs",
 			spec:     EmitterSpec{Endpoint: gw.URL, InstanceID: "1", Token: "t", Tenant: "team-a", Pipeline: "team-a.prod"},
-			wantKeys: []string{"gateway_message", "level", "msg", "pipeline", "plane", "rejected", "tenant", "time"},
-			want:     map[string]any{"plane": "metrics", "rejected": float64(3), "gateway_message": "3 data points rejected", "level": "WARN", "tenant": "team-a", "pipeline": "team-a.prod"},
+			batch:    model.Batch{Logs: []model.LogRecord{{Timestamp: time.Unix(1_700_000_000, 0).UTC()}}},
+			wantKeys: []string{"error.type", "level", "msg", "pipeline", "plane", "rejected", "tenant", "time"},
+			want:     map[string]any{"rejected": float64(3), "error.type": "partial_success", "level": "WARN", "tenant": "team-a", "pipeline": "team-a.prod"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			warnings := captureWarnings(t)
 			rec := &emitRecorder{}
 			em := OTLPEmitterFactory(1<<20, fastRetry(), logging.NewLimiter(time.Minute))(tc.spec, rec)
-			if err := em.Emit(context.Background(), oneSampleBatch()); err != nil {
-				t.Fatalf("a 200 partial_success is a delivered emit, got %v", err)
+			for range 2 {
+				if err := em.Emit(context.Background(), tc.batch); err != nil {
+					t.Fatalf("a 200 partial_success is a delivered emit, got %v", err)
+				}
 			}
 			got := warnings()
 			if len(got) != 1 {
-				t.Fatalf("want one partial-reject warning, got %d: %v", len(got), got)
+				t.Fatalf("want one partial-reject warning, got %d", len(got))
+			}
+			for _, v := range got[0] {
+				if s, ok := v.(string); ok && strings.Contains(s, partialSuccessDetail) {
+					t.Error("partial-reject warning includes response detail")
+				}
+			}
+			if got[0]["plane"] != tc.plane {
+				t.Errorf("warning plane = %v, want %s", got[0]["plane"], tc.plane)
 			}
 			if keys := warningKeys(got[0]); !slices.Equal(keys, tc.wantKeys) {
 				t.Errorf("warning attributes = %v, want exactly %v", keys, tc.wantKeys)
@@ -201,11 +219,11 @@ func TestOTLPEmitterFactoryWarningAttrs(t *testing.T) {
 			}
 			rec.mu.Lock()
 			defer rec.mu.Unlock()
-			if rec.rejected["metrics"] != 3 {
-				t.Errorf("ObserveEmitPartialReject recorded %v, want metrics=3", rec.rejected)
+			if rec.rejected[tc.plane] != 6 {
+				t.Errorf("ObserveEmitPartialReject recorded %v, want %s=6", rec.rejected, tc.plane)
 			}
-			if !slices.Equal(rec.emits, []string{"metrics"}) {
-				t.Errorf("ObserveEmitRequest recorded planes %v, want one metrics POST", rec.emits)
+			if !slices.Equal(rec.emits, []string{tc.plane, tc.plane}) {
+				t.Errorf("ObserveEmitRequest recorded planes %v, want two %s POSTs", rec.emits, tc.plane)
 			}
 		})
 	}

@@ -24,6 +24,8 @@ import (
 // [CP-C9] consecutive checkpoint-save failures before the loop enters degraded mode.
 const checkpointFailThreshold = 5
 
+const failureClassKey = string(semconv.ErrorTypeKey)
+
 // queuedBatch copies only the tick's trace identity: its context is cancelled before
 // the worker runs. Cancellation and lease epoch must come from the live leader.
 type queuedBatch struct {
@@ -292,11 +294,11 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 			frontier, advanced = bucketTime, true // [AR-C3] whole bucket guard-dropped → advance past (counted)
 			continue
 		}
-		switch outcome, reason := r.deliver(leaderCtx, sub); outcome {
+		switch d := r.deliver(leaderCtx, sub); d.Outcome {
 		case emit.Delivered, emit.AdvancePast:
 			frontier, advanced = bucketTime, true
 		case emit.Halt: // [CP-C7/C8] degrade without advancing past the rejected bucket
-			r.m.EmitError(r.id, reason)
+			r.m.EmitError(r.id, d.Reason)
 			if advanced {
 				// [round3-#2] partial advance to an INTERIOR bucket (`frontier`), NOT the window end —
 				// so it must carry an EMPTY cursor, not b.Watermark.Cursor (the window-END resume token).
@@ -309,7 +311,7 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 			// instead of backing off to DegradedBackoff on the very tick that detected the terminal reject.
 			// A later good collect+commit still clears it (Cdx-M5). enterDegraded logs once per transition,
 			// so this also collapses the previously-doubled 'loop degraded' ERROR to one line per event.
-			r.enterDegraded("terminal emit reject")
+			r.enterDegraded("terminal emit reject", d.FailureClass)
 			return
 		default: // RetryableError (5xx/429/exhausted): stop, no advance; re-pull next tick.
 			if leaderCtx.Err() != nil {
@@ -320,7 +322,7 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 			}
 			r.m.EmitError(r.id, "retryable_exhausted")
 			if r.lim.Allow("retry:" + r.name) {
-				slog.Warn("emit failed after retries; will re-pull next tick", r.logArgs("loop", r.name)...)
+				slog.Warn("emit failed after retries; will re-pull next tick", r.logArgs("loop", r.name, failureClassKey, d.FailureClass)...)
 			}
 			if advanced {
 				r.commit(leaderCtx, b.Key, frontier, "", epoch) // [round3-#2] interior bucket → empty cursor
@@ -347,7 +349,7 @@ func (r *LoopRunner) processBatch(leaderCtx context.Context, b model.Batch, slot
 
 // deliver accounts for the records in one metric bucket or log page before the
 // caller applies its checkpoint policy to the overall outcome.
-func (r *LoopRunner) deliver(ctx context.Context, b model.Batch) (emit.Outcome, string) {
+func (r *LoopRunner) deliver(ctx context.Context, b model.Batch) emit.Delivery {
 	d := emit.Deliver(ctx, r.em, b)
 	emitted, message := r.m.EmittedSamples, "samples skipped (advancing past, counted gap)"
 	if len(b.Logs) > 0 {
@@ -362,7 +364,7 @@ func (r *LoopRunner) deliver(ctx context.Context, b model.Batch) (emit.Outcome, 
 			slog.Warn(message, r.logArgs("loop", r.name, "reason", reason, "count", n)...)
 		}
 	}
-	return d.Outcome, d.Reason
+	return d
 }
 
 // processLogs sanitises + emits a logs chunk (the logs-export loop emits Logs, never Samples). Returns
@@ -380,15 +382,15 @@ func (r *LoopRunner) processLogs(leaderCtx context.Context, b model.Batch) bool 
 	if len(kept) == 0 {
 		return true // nothing to emit (all guard-dropped / empty) — still commit the cursor/time
 	}
-	switch outcome, reason := r.deliver(leaderCtx, model.Batch{Key: b.Key, Logs: kept}); outcome {
+	switch d := r.deliver(leaderCtx, model.Batch{Key: b.Key, Logs: kept}); d.Outcome {
 	case emit.Delivered, emit.AdvancePast:
 		// [self-obs] last_success for the logs loops (logs_export, runs) is stamped at the shared commit in
 		// ProcessBatch [#371], only at a non-zero window Time, so they feed scrape_healthy and the
 		// poller-stale/leader-absent alerts. Stamping here as well would land before the commit did.
 		return true
 	case emit.Halt: // [CP-C7/C8] degrade without advancing the cursor
-		r.m.EmitError(r.id, reason)
-		r.enterDegraded("terminal emit reject (logs)")
+		r.m.EmitError(r.id, d.Reason)
+		r.enterDegraded("terminal emit reject (logs)", d.FailureClass)
 		return false
 	default: // retryable exhausted → no advance, re-pull (idempotent: cursor not committed)
 		if leaderCtx.Err() != nil {
@@ -396,7 +398,7 @@ func (r *LoopRunner) processLogs(leaderCtx context.Context, b model.Batch) bool 
 		}
 		r.m.EmitError(r.id, "retryable_exhausted")
 		if r.lim.Allow("retry:" + r.name) {
-			slog.Warn("emit failed after retries; will re-pull next tick (logs)", r.logArgs("loop", r.name)...)
+			slog.Warn("emit failed after retries; will re-pull next tick (logs)", r.logArgs("loop", r.name, failureClassKey, d.FailureClass)...)
 		}
 		return false
 	}
@@ -436,9 +438,11 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 			r.saveFails++
 			r.m.EmitError(r.id, "checkpoint_save")
 			if r.saveFails >= checkpointFailThreshold && r.setDegradedLocked("checkpoint-save failures") {
-				slog.Error("loop degraded: repeated checkpoint-save failures", r.logArgs("loop", r.name, "fails", r.saveFails)...)
+				slog.Error("loop degraded: repeated checkpoint-save failures",
+					r.logArgs("loop", r.name, "fails", r.saveFails, failureClassKey, checkpointErrorClass(err))...)
 			} else if r.lim.Allow("save:" + r.name) {
-				slog.Warn("checkpoint save failed", r.logArgs("loop", r.name, "fails", r.saveFails)...)
+				slog.Warn("checkpoint save failed",
+					r.logArgs("loop", r.name, "fails", r.saveFails, failureClassKey, checkpointErrorClass(err))...)
 			}
 			return false
 		}
@@ -457,11 +461,12 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 				span.SetAttributes(semconv.OutcomeKey.String("fenced"))
 				r.m.EmitError(r.id, "checkpoint_fenced")
 				slog.Warn("checkpoint forward-write fenced (stale-epoch or concurrent leader); not advancing",
-					r.logArgs("loop", r.name, "attempted", w.Time, "durable", stored.Time, "epoch", epoch, "durable_epoch", stored.Epoch)...)
+					r.logArgs("loop", r.name, "attempted", w.Time, "durable", stored.Time, "epoch", epoch, "durable_epoch", stored.Epoch,
+						failureClassKey, "fenced")...)
 				// [#367] A fenced loop is stuck until the epoch situation changes, so back off instead of
 				// re-collecting and re-emitting the same window at full cadence. A later successful commit clears
 				// it; Reset on re-election clears it too.
-				r.enterDegradedLocked("checkpoint fenced")
+				r.enterDegradedLocked("checkpoint fenced", "fenced")
 			}
 			r.frontier, r.hasFront = stored, true
 		} else {
@@ -473,7 +478,7 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 				r.m.EmitError(r.id, "checkpoint_save")
 				if r.lim.Allow("refused:" + r.name) {
 					slog.Warn("checkpoint write refused and the stored position could not be read; not advancing",
-						r.logArgs("loop", r.name, "attempted", w.Time, "epoch", epoch, "err", err, "load_err", lerr)...)
+						r.logArgs("loop", r.name, "attempted", w.Time, "epoch", epoch, failureClassKey, "stale_write_reload_failed")...)
 				}
 			}
 		}
@@ -500,6 +505,20 @@ func (r *LoopRunner) commit(ctx context.Context, key model.CheckpointKey, t time
 	return true
 }
 
+// checkpointErrorClass distinguishes portable store failures without formatting backend errors.
+func checkpointErrorClass(err error) string {
+	switch {
+	case errors.Is(err, checkpoint.ErrUnencodable):
+		return "unencodable"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "backend"
+	}
+}
+
 // isFencedWrite reports whether a write rejected with ErrStaleWrite was FENCED (it would have made
 // progress over the durable value) rather than benign already-advanced. [#367] A forward Time is fenced
 // whatever the epochs. A same-Time step to a new non-empty Cursor (a logs-export job step) is fenced
@@ -516,18 +535,22 @@ func isFencedWrite(stored, w model.Watermark) bool {
 // (e.g. a persistent granularity flip), reusing the same degraded/backoff path as a terminal emit
 // reject — the scheduler then backs off to degradedBackoff instead of re-pulling every tick. A later
 // successful collect+save clears it (commit resets degraded). [Cdx-M5]
-func (r *LoopRunner) Degrade(reason string) { r.enterDegraded(reason) }
+func (r *LoopRunner) Degrade(reason string) { r.enterDegraded(reason, "") }
 
-func (r *LoopRunner) enterDegraded(reason string) {
+func (r *LoopRunner) enterDegraded(reason, class string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.enterDegradedLocked(reason)
+	r.enterDegradedLocked(reason, class)
 }
 
 // enterDegradedLocked degrades the loop and logs the loud halt once per transition. Caller holds r.mu.
-func (r *LoopRunner) enterDegradedLocked(reason string) {
+func (r *LoopRunner) enterDegradedLocked(reason, class string) {
 	if r.setDegradedLocked(reason) {
-		slog.Error("loop degraded (loud halt, scheduler will back off)", r.logArgs("loop", r.name, "reason", reason)...)
+		attrs := []any{"loop", r.name, "reason", reason}
+		if class != "" {
+			attrs = append(attrs, failureClassKey, class)
+		}
+		slog.Error("loop degraded (loud halt, scheduler will back off)", r.logArgs(attrs...)...)
 	}
 }
 

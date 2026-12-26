@@ -303,6 +303,27 @@ func TestLangsmithRunsRejectsContentPreviewOptIn(t *testing.T) {
 	}
 }
 
+func TestLangsmithRunsRejectsCredentialOptIn(t *testing.T) {
+	fields := []string{
+		"share_token",
+		"inputs_or_signed_url", "outputs_or_signed_url", "error_or_signed_url",
+		"events_or_signed_url", "extra_or_signed_url", "serialized_or_signed_url",
+	}
+	for _, knob := range []string{"extra_record_fields", "extra_indexed_fields"} {
+		for _, field := range fields {
+			t.Run(knob+"/"+field, func(t *testing.T) {
+				cfg := langsmithRunsConfig("https://langsmith.example")
+				cfg.Sources[0].Loops["runs"].Settings[knob] = field
+				_, err := Build(context.Background(), cfg, inertCheckpointer{}, coordinate.Noop{}, inertEmitterFactory, noopTelemetryFactory, Options{})
+				if err == nil || !strings.Contains(err.Error(), "hard-denied") ||
+					!strings.Contains(err.Error(), knob) || !strings.Contains(err.Error(), `"`+field+`"`) {
+					t.Fatalf("expected hard-denied error for %s=%q, got %v", knob, field, err)
+				}
+			})
+		}
+	}
+}
+
 // TestLangsmithRunsExtraIndexedGrayFieldFlows (#51): a GRAY backstop key promoted via
 // settings.extra_indexed_fields must flow end-to-end (auto-allow-listed AND released from the effective
 // denylist), NOT be silently guard-dropped. Pre-fix, "error" was auto-allow-listed but stayed on the

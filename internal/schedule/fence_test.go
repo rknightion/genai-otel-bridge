@@ -53,6 +53,7 @@ func (m *errCapMetrics) count(kind string) int {
 // lower — e.g. a lease-transition under-read) must be LOUD (checkpoint_fenced counter), not silent,
 // and the in-memory frontier must re-sync to the durable value (not run ahead of a rejected write).
 func TestForwardWriteFencedIsLoud(t *testing.T) {
+	buf := captureLogs(t)
 	cp := newMemCP()
 	key := model.CheckpointKey{SourceInstance: "pk", Loop: "analytics", OutputFingerprint: "fp"}
 	// Durable frontier from a higher-epoch leader: time=100s, epoch=5.
@@ -81,6 +82,11 @@ func TestForwardWriteFencedIsLoud(t *testing.T) {
 	// full cadence until a human restarts the pod.
 	if !r.Degraded() {
 		t.Fatal("an epoch-fenced forward write must degrade the loop so the scheduler backs off")
+	}
+	for _, msg := range []string{`level=WARN msg="checkpoint forward-write fenced`, `level=ERROR msg="loop degraded`} {
+		if lines := linesWith(buf.String(), msg); len(lines) != 1 || !strings.Contains(lines[0]+" ", " error.type=fenced ") {
+			t.Errorf("want one %q line with error.type=fenced, got:\n%s", msg, buf.String())
+		}
 	}
 }
 
@@ -234,10 +240,14 @@ func TestRefusedWriteIsReportedWhenReloadFails(t *testing.T) {
 	if len(m.kinds) != 1 || m.count("checkpoint_save") != 1 {
 		t.Fatalf("a refused write whose reload fails must count checkpoint_save once, kinds=%v", m.kinds)
 	}
-	lines := linesWith(buf.String(), `msg="checkpoint write refused`)
+	out := buf.String()
+	if strings.Contains(out, "injected load failure") || strings.Contains(out, "checkpoint: stale") {
+		t.Errorf("raw checkpoint errors reached runtime logs:\n%s", out)
+	}
+	lines := linesWith(out, `msg="checkpoint write refused`)
 	if len(lines) != 1 || !strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], "loop=analytics") ||
-		!strings.Contains(lines[0], "injected load failure") {
-		t.Fatalf("want one WARN for the refused write naming the loop and the read error, got:\n%s", buf.String())
+		!strings.Contains(lines[0]+" ", " error.type=stale_write_reload_failed ") {
+		t.Errorf("want one WARN for the refused write naming the loop and error.type=stale_write_reload_failed, got:\n%s", out)
 	}
 	if r.Degraded() {
 		t.Fatal("one refused write of unknown cause must not degrade the loop")

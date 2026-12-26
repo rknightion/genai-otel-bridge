@@ -7,11 +7,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/emit"
+	"github.com/rknightion/genai-otel-bridge/internal/emit/otlp"
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
 )
@@ -85,6 +88,54 @@ func TestTerminalHaltLogsDegradeOnce(t *testing.T) {
 	const degradeMsg = `msg="loop degraded (loud halt, scheduler will back off)"`
 	if n := strings.Count(buf.String(), degradeMsg); n != 1 {
 		t.Fatalf("[#93] 'loop degraded' must log once per event, not once per tick; got %d:\n%s", n, buf.String())
+	}
+}
+
+// TestEmitFailureLogClasses exercises the real OTLP emitter for both planes. Only the bounded
+// class may reach the failure log, even when the gateway includes its own diagnostic text.
+func TestEmitFailureLogClasses(t *testing.T) {
+	const body = "synthetic gateway detail"
+	for _, plane := range []string{"metrics", "logs"} {
+		for _, tc := range []struct {
+			name, level, msg, class string
+			status                  int
+		}{
+			{"server_error", "WARN", "emit failed after retries", "5xx", http.StatusInternalServerError},
+			{"retry_budget", "WARN", "emit failed after retries", "4xx", http.StatusTooManyRequests},
+			{"halt", "ERROR", "loop degraded", "unknown_4xx", http.StatusUnauthorized},
+		} {
+			t.Run(plane+"/"+tc.name, func(t *testing.T) {
+				buf := captureLogs(t)
+				gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					if req.URL.Path != "/v1/"+plane {
+						t.Errorf("unexpected OTLP path %q", req.URL.Path)
+					}
+					if tc.status == http.StatusTooManyRequests {
+						w.Header().Set("Retry-After", "3600") // exceeds the test retry budget
+					}
+					http.Error(w, body, tc.status)
+				}))
+				defer gw.Close()
+				em := otlp.New(otlp.Config{Endpoint: gw.URL, Retry: otlp.RetryPolicy{MaxElapsed: time.Second}})
+				r, key := newRunner(em, newMemCP())
+				b := batchAt(key, 60)
+				if plane == "logs" {
+					b.Samples, b.Logs = nil, []model.LogRecord{{Timestamp: time.Unix(60, 0)}}
+				}
+				r.ProcessBatch(leaderCtx(), b)
+				r.ProcessBatch(leaderCtx(), b) // one warning within the limiter window, or one degrade transition
+
+				out := buf.String()
+				if strings.Contains(out, body) {
+					t.Errorf("OTLP response body reached runtime logs:\n%s", out)
+				}
+				lines := linesWith(out, `msg="`+tc.msg)
+				if len(lines) != 1 || !strings.Contains(lines[0], "level="+tc.level+" ") ||
+					!strings.Contains(lines[0]+" ", " error.type="+tc.class+" ") {
+					t.Errorf("want one %s %q with error.type=%s, got:\n%s", tc.level, tc.msg, tc.class, out)
+				}
+			})
+		}
 	}
 }
 

@@ -197,7 +197,7 @@ func TestSchedulerLimiterKeyedByPipeline(t *testing.T) {
 }
 
 // TestSchedulerCheckpointLoadLimiterKeyedByPipeline [#521]: the checkpoint-load warning is keyed and
-// labelled by pipeline the same way.
+// labelled by pipeline, with a bounded checkpoint error type.
 func TestSchedulerCheckpointLoadLimiterKeyedByPipeline(t *testing.T) {
 	buf := captureLogs(t)
 
@@ -208,15 +208,24 @@ func TestSchedulerCheckpointLoadLimiterKeyedByPipeline(t *testing.T) {
 		key := model.CheckpointKey{SourceInstance: "mt." + p.ID, Loop: "analytics", OutputFingerprint: "fp"}
 		loop := &errLoop{key: key}
 		r := NewLoopRunner(loop, &fakeEmitter{byTS: map[int64]error{}}, loadErrorCP{}, source.NewGuard(source.GuardConfig{}), 4, 1, m)
-		sch.runOnce(leaderCtx(), LoopSpec{Runner: r, Loop: loop, Cadence: time.Minute, Pipeline: p}, now)
+		for range 2 {
+			sch.runOnce(leaderCtx(), LoopSpec{Runner: r, Loop: loop, Cadence: time.Minute, Pipeline: p}, now)
+		}
 	}
-	lines := linesWith(buf.String(), `msg="checkpoint load failed; skipping tick"`)
+	out := buf.String()
+	if strings.Contains(out, "injected load failure") {
+		t.Error("checkpoint-load warning includes backend detail")
+	}
+	lines := linesWith(out, `level=WARN msg="checkpoint load failed; skipping tick"`)
 	if len(lines) != 2 {
-		t.Fatalf("want one checkpoint-load warn per pipeline (2), got %d:\n%s", len(lines), buf.String())
+		t.Fatalf("want one checkpoint-load warn per pipeline (2), got %d", len(lines))
 	}
 	for i, want := range []string{"tenant=t1 pipeline=t1.a", "tenant=t2 pipeline=t2.a"} {
 		if !strings.Contains(lines[i], want) {
-			t.Errorf("warn %d = %q, want %q", i, lines[i], want)
+			t.Errorf("checkpoint-load warning %d lacks %q", i, want)
+		}
+		if !strings.Contains(lines[i]+" ", " error.type=backend ") {
+			t.Errorf("checkpoint-load warning %d lacks error.type=backend", i)
 		}
 	}
 }

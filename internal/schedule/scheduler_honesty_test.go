@@ -4,12 +4,17 @@ package schedule
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/model"
 	"github.com/rknightion/genai-otel-bridge/internal/source"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // tsRecorder records every emitted metric bucket and log batch; safe for the worker goroutine.
@@ -90,8 +95,14 @@ func TestRunOnceQuota(t *testing.T) {
 }
 
 // TestRunOnceCheckpointLoadError [#399]: when the checkpoint cannot be read the tick counts
-// emit_errors{kind="checkpoint_load"} and never calls Collect (it has no lower bound to pull from).
+// emit_errors{kind="checkpoint_load"}, traces a bounded failure and never calls Collect.
 func TestRunOnceCheckpointLoadError(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
+
 	key := model.CheckpointKey{SourceInstance: "pk", Loop: "analytics", OutputFingerprint: "fp"}
 	collects := 0
 	loop := loopFunc{key: key, collect: func(context.Context, model.Watermark) (model.Batch, error) {
@@ -106,6 +117,33 @@ func TestRunOnceCheckpointLoadError(t *testing.T) {
 	}
 	if collects != 0 {
 		t.Fatalf("Collect ran %d times after a checkpoint load failure, want 0", collects)
+	}
+	spans := recorder.Ended()
+	if len(spans) != 1 || spans[0].Name() != "loop.tick" {
+		t.Fatalf("want one loop.tick span, got %d spans", len(spans))
+	}
+	span := spans[0]
+	if status := span.Status(); status.Code != codes.Error || status.Description != "checkpoint_load" {
+		t.Error("checkpoint-load span did not retain its error status")
+	}
+	var class string
+	for _, attr := range span.Attributes() {
+		if attr.Key == "error.type" {
+			class = attr.Value.AsString()
+		}
+		if strings.Contains(attr.Value.AsString(), "injected load failure") {
+			t.Error("checkpoint-load span attribute includes backend detail")
+		}
+	}
+	for _, event := range span.Events() {
+		for _, attr := range event.Attributes {
+			if strings.Contains(attr.Value.AsString(), "injected load failure") {
+				t.Error("checkpoint-load span event includes backend detail")
+			}
+		}
+	}
+	if class != "backend" {
+		t.Error("checkpoint-load span lacks error.type=backend")
 	}
 }
 

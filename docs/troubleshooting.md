@@ -92,11 +92,24 @@ for one or more loops. `io_m7kni_exporter_collector_last_success_timestamp_secon
 - **Batch stuck in flight:** `genai_otel_bridge_queue_depth_ratio > 0` sustained — see
   [Queue backpressure](#queue-backpressure).
 
+Emit failure and checkpoint warnings include `error.type` instead of raw gateway or backend error
+details. For an emit that exhausts its retries, the value is an HTTP class such as `4xx` or `5xx`,
+`transport` when there was no response, or `unknown`. A terminal emit rejection degrades the loop
+with `bad_encoding` or `unknown_4xx`. Check the destination for details.
+
+For checkpoint load or save failures, `error.type` is `unencodable`, `timeout`, `canceled` or
+`backend`. A fenced forward write reports `fenced`. When tracing is enabled, a failed checkpoint load
+also sets `error.type` and error status `checkpoint_load` on the `loop.tick` span. Check the checkpoint
+store for backend details.
+
 If the log says `checkpoint write refused and the stored position could not be read; not advancing`,
-check the `load_err` field and restore access to the checkpoint store. The bridge cannot tell whether
-the write was fenced or the stored position had already advanced. It counts `checkpoint_save`, keeps
-its in-memory position and retries on the next tick. This failure alone does not degrade the loop.
+check for `error.type=stale_write_reload_failed` and restore access to the checkpoint store. The bridge
+cannot tell whether the write was fenced or the stored position had already advanced. It counts
+`checkpoint_save`, keeps its in-memory position and retries on the next tick. This failure alone does not degrade the loop.
 The warning is limited to one per minute per loop; the counter records each failure.
+
+When upgrading, update log queries that use `err` or `load_err` on checkpoint failure warnings to
+use `error.type`. Those fields no longer appear on these warnings, so the old queries will not match.
 
 **For the log-export loops** (`logs_export`, `runs`): these loops legitimately take longer
 than snapshot loops because they process windowed data page by page. The
@@ -247,7 +260,9 @@ See [Content Governance](./governance.md) for the full model.
 
 ## Checkpoint corruption
 
-**Symptom:** the bridge logs a corrupt checkpoint error.
+**Symptom:** a corrupt file checkpoint prevents startup, or a loop reports a checkpoint load failure
+and inspection of its ConfigMap entry confirms corruption. A runtime `error.type=backend` alone does
+not identify corruption.
 
 **For the ConfigMap backend:** if a loop cannot read its watermark, it skips that tick without
 stopping the bridge. The bridge does not overwrite a corrupt watermark. Delete only the affected

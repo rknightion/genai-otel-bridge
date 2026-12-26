@@ -65,6 +65,11 @@ read files, even when `GENAI_OTEL_BRIDGE_CONFIG` is set. `explain` accepts an op
 `--tenant ID`. Each command exits with `0` on success, `1` on a processing error
 and `2` for invalid arguments.
 
+Validation and startup diagnostics identify fields using the input configuration's names where
+available. When log metadata indexing is enabled, the warning names `metadata.index` for v2
+configuration and `metadata_indexed_fields` for unversioned configuration. It does not print the
+selected metadata keys.
+
 `explain` includes the effective `max_concurrent_downloads` limit and, for a ConfigMap
 checkpoint, `checkpoint_batch_interval`.
 

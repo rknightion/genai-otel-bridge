@@ -381,11 +381,15 @@ The OTLP gateway answered 200 but rejected some data points or log records throu
 response. The request returned success, so the 4xx reject handling never saw it; this counter is the
 alertable signal. The `plane` label says whether metrics or logs were rejected.
 
-**What to check:** the gateway's limits (series cardinality, label length, sample age) and the pod logs
-for the rejection message the gateway returned. Rejected records are not stored. The loop advances past
-them if the rest of the bucket or page is delivered or skipped; a later retryable failure can cause the
-whole unit to be retried.
+**What to check:** the gateway's limits (series cardinality, label length, sample age) and its own
+diagnostics for the rejection details. The rate-limited pod warning has `error.type=partial_success`,
+`plane` and `rejected`, but does not include the gateway's message. Rejected records are not stored.
+The loop advances past them if the rest of the bucket or page is delivered or skipped; a later retryable
+failure can cause the whole unit to be retried.
 See [delivery counts](telemetry.md#delivery-counts).
+
+When upgrading, update log queries that use `gateway_message` on this warning to use `error.type`,
+`plane` or `rejected`. The warning no longer contains `gateway_message`, so those queries will not match.
 
 ---
 

@@ -49,25 +49,32 @@ func Encode(identity map[string]string, samples []model.Sample) ([]byte, error) 
 	// is part of the grouping key below, so it MUST also be part of the sort key — otherwise two
 	// same-name samples differing only by unit sort by input order, producing non-deterministic bytes
 	// and splitting the (name,unit) group across multiple Metric messages.
-	sorted := append([]model.Sample(nil), samples...)
+	type keyedSample struct {
+		*model.Sample
+		key labelSortKey
+	}
+	sorted := make([]keyedSample, len(samples))
+	for i := range samples {
+		sorted[i].Sample = &samples[i]
+	}
 	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].Name != sorted[j].Name {
-			return sorted[i].Name < sorted[j].Name
+		a, b := &sorted[i], &sorted[j]
+		if a.Name != b.Name {
+			return a.Name < b.Name
 		}
-		if sorted[i].Unit != sorted[j].Unit {
-			return sorted[i].Unit < sorted[j].Unit
+		if a.Unit != b.Unit {
+			return a.Unit < b.Unit
 		}
-		lki := labelKey(sorted[i].Labels)
-		lkj := labelKey(sorted[j].Labels)
+		lki, lkj := a.key.forLabels(a.Labels), b.key.forLabels(b.Labels)
 		if lki != lkj {
 			return lki < lkj
 		}
-		return sorted[i].Timestamp.Before(sorted[j].Timestamp)
+		return a.Timestamp.Before(b.Timestamp)
 	})
 
 	// [CP-M2] Group samples by (name, unit) into ONE Metric with multiple data points — NOT multiple
 	// Metric messages sharing a name (some OTLP consumers reject/merge those unpredictably). `sorted`
-	// is ordered by (name, label-key), so same-name samples are contiguous (e.g. latency quantiles).
+	// starts with (name, unit), so each group is contiguous (e.g. latency quantiles).
 	var metrics []*metricspb.Metric
 	var cur *metricspb.Metric
 	var curGauge *metricspb.Gauge
@@ -107,6 +114,17 @@ func Encode(identity map[string]string, samples []model.Sample) ([]byte, error) 
 	buf = protowire.AppendTag(buf, 1, protowire.BytesType)
 	buf = protowire.AppendBytes(buf, body)
 	return buf, nil
+}
+
+// labelSortKey moves with its row during sorting and is filled only on a tie.
+// Non-empty labels always produce a non-empty key, so no separate flag is needed.
+type labelSortKey string
+
+func (k *labelSortKey) forLabels(labels map[string]string) string {
+	if *k == "" && len(labels) > 0 {
+		*k = labelSortKey(labelKey(labels))
+	}
+	return string(*k)
 }
 
 // labelKey is a deterministic sort tiebreaker for a label set. [ext-review-11] It LENGTH-PREFIXES

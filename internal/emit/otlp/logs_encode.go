@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"sort"
-	"strings"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
@@ -25,19 +24,24 @@ import (
 // metadata). Body is empty in v1 (FR10 — no content) ⇒ omitted. Output is DETERMINISTIC (sorted group
 // order, sorted records within a group, sorted KVs) so a re-emitted chunk is byte-identical.
 func EncodeLogs(identity map[string]string, logs []model.LogRecord) ([]byte, error) {
+	type keyedRecord struct {
+		*model.LogRecord
+		key labelSortKey
+	}
 	type group struct {
 		indexed map[string]string
-		recs    []model.LogRecord
+		recs    []keyedRecord
 	}
 	groups := map[string]*group{}
-	for _, lr := range logs {
+	for i := range logs {
+		lr := &logs[i]
 		k := labelKey(lr.IndexedAttributes)
 		g := groups[k]
 		if g == nil {
 			g = &group{indexed: lr.IndexedAttributes}
 			groups[k] = g
 		}
-		g.recs = append(g.recs, lr)
+		g.recs = append(g.recs, keyedRecord{LogRecord: lr})
 	}
 	order := make([]string, 0, len(groups))
 	for k := range groups {
@@ -48,20 +52,22 @@ func EncodeLogs(identity map[string]string, logs []model.LogRecord) ([]byte, err
 	var wrapped []byte
 	for _, k := range order {
 		g := groups[k]
-		recs := append([]model.LogRecord(nil), g.recs...)
+		recs := g.recs
 		sort.SliceStable(recs, func(i, j int) bool {
-			if !recs[i].Timestamp.Equal(recs[j].Timestamp) {
-				return recs[i].Timestamp.Before(recs[j].Timestamp)
+			a, b := &recs[i], &recs[j]
+			if !a.Timestamp.Equal(b.Timestamp) {
+				return a.Timestamp.Before(b.Timestamp)
 			}
-			if recs[i].Severity != recs[j].Severity {
-				return recs[i].Severity < recs[j].Severity
+			if a.Severity != b.Severity {
+				return a.Severity < b.Severity
 			}
-			if c := strings.Compare(labelKey(recs[i].RecordAttributes), labelKey(recs[j].RecordAttributes)); c != 0 {
-				return c < 0
+			lki, lkj := a.key.forLabels(a.RecordAttributes), b.key.forLabels(b.RecordAttributes)
+			if lki != lkj {
+				return lki < lkj
 			}
 			// Final tiebreaker on TraceID: today it derives from a record attr (so equal attrs ⇒ equal
 			// TraceID), but pin byte-identical re-emit ordering even if a future source sets it independently.
-			return bytes.Compare(recs[i].TraceID, recs[j].TraceID) < 0
+			return bytes.Compare(a.TraceID, b.TraceID) < 0
 		})
 		lrs := make([]*logspb.LogRecord, 0, len(recs))
 		for _, r := range recs {

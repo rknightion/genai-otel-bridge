@@ -16,7 +16,7 @@
 # Usage:
 #   scripts/forbidden-words.sh            # scan the whole tree
 #   scripts/forbidden-words.sh <files...> # scan only these paths
-#   scripts/forbidden-words.sh --stdin0  # scan NUL-delimited paths from standard input (pre-commit)
+#   scripts/forbidden-words.sh --staged  # scan NUL-delimited raw index changes from pre-commit
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/private-paths.sh
@@ -25,10 +25,23 @@ cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/forbidden-words-pattern.sh   # sets $PATTERN
 
 list_candidates() {
-  if [ "$#" -eq 1 ] && [ "$1" = --stdin0 ]; then cat
-  elif [ "$#" -gt 0 ]; then printf '%s\0' "$@"
-  else git ls-files -z
+  if [ "$#" -gt 0 ]; then printf '%s\0' "$@"; else git ls-files -z; fi
+}
+
+scan_staged_blob() {
+  local rc=0
+  local -a statuses=(0 0)
+  git --no-replace-objects cat-file blob "$1" 2>/dev/null | (
+    grep -IiE -e "$PATTERN" >/dev/null 2>&1 || rc=$?
+    # grep can stop at binary data. Drain the pipe so Git can report a read failure.
+    cat >/dev/null || exit 2
+    exit "$rc"
+  ) || statuses=("${PIPESTATUS[@]}")
+  if [ "${statuses[0]}" -ne 0 ]; then
+    echo "forbidden-words: cannot read staged blob for $2" >&2
+    exit 2
   fi
+  return "${statuses[1]}"
 }
 
 # Validate the pattern once. grep exits 2 on a malformed regex; without this check that status would be
@@ -41,25 +54,48 @@ if [ "$pre" -gt 1 ]; then
   exit 2
 fi
 
+staged=0
+if [ "$#" -eq 1 ] && [ "$1" = --staged ]; then
+  staged=1
+  exec 3<&0
+else
+  exec 3< <(list_candidates "$@")
+fi
+
 hits=""
 scanned=0
-while IFS= read -r -d '' f; do
+while IFS= read -r -d '' record <&3; do
+  if [ "$staged" -eq 1 ]; then
+    # A raw -z record has a header and a path. The new object ID names the staged bytes.
+    IFS=' ' read -r _ mode _ oid _ <<< "$record"
+    IFS= read -r -d '' f <&3 || { echo 'forbidden-words: incomplete staged record' >&2; exit 2; }
+    case "$mode" in 100644|100755|120000) ;; *) continue ;; esac  # skip gitlinks
+  else
+    f="$record"
+    [ -f "$f" ] || continue
+  fi
   is_private "$f" && continue          # never scan private-only paths (they legitimately hold infra)
-  [ -f "$f" ] || continue              # skip deletions / non-files
   scanned=$((scanned + 1))
-  path="$f"
-  case "$path" in -*) path="./$path" ;; esac  # pass option-like names as file paths
   rc=0
-  m=$(grep -nIiE -e "$PATTERN" -- "$path" 2>/dev/null) || rc=$?
+  if [ "$staged" -eq 1 ]; then
+    scan_staged_blob "$oid" "$f" || rc=$?
+  else
+    path="$f"
+    case "$path" in -*) path="./$path" ;; esac  # pass option-like names as file paths
+    m=$(grep -nIiE -e "$PATTERN" -- "$path" 2>/dev/null) || rc=$?
+  fi
   if [ "$rc" -eq 0 ]; then
     hits="${hits}--- ${f}
-${m}
 "
+    if [ "$staged" -eq 0 ]; then
+      hits="${hits}${m}
+"
+    fi
   elif [ "$rc" -ne 1 ]; then  # 1 = no match; anything else is a grep failure, never a pass
     echo "forbidden-words: grep failed (exit $rc) on $f" >&2
     exit 2
   fi
-done < <(list_candidates "$@")
+done
 
 if [ -n "$hits" ]; then
   {
@@ -70,6 +106,6 @@ if [ -n "$hits" ]; then
   } >&2
   exit 1
 fi
-if [ "${1:-}" != --stdin0 ] || [ "$scanned" -gt 0 ]; then
+if [ "$staged" -eq 0 ] || [ "$scanned" -gt 0 ]; then
   echo "forbidden-words: clean (${scanned} public-surface files scanned)"
 fi

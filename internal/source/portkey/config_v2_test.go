@@ -20,7 +20,7 @@ func loadV2Source(t *testing.T, document []byte) config.SourceConfig {
 	t.Helper()
 	t.Setenv("PORTKEY_API_KEY", "synthetic-source")
 	t.Setenv("OTLP_TOKEN", "synthetic-destination")
-	raw, err := v2.Normalise(document, ConfigV2())
+	raw, _, err := v2.Normalise(document, ConfigV2())
 	if err != nil {
 		t.Fatal(err)
 	}

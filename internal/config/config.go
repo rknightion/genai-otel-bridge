@@ -27,7 +27,7 @@ import (
 	"time"
 	"unicode"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const maxWindow = 55 * time.Minute
@@ -930,7 +930,7 @@ func (c *Config) Validate(known map[string]struct{}) error {
 		errs = append(errs, fmt.Errorf("queue.max_batch_bytes must be >= 0 (0 means the default %d), got %d", defaultQueueMaxBatchBytes, c.Queue.MaxBatchBytes))
 	}
 	if c.Queue.EmitWorkers != 1 {
-		errs = append(errs, fmt.Errorf("queue.emit_workers must be 1 (per-loop single-flight emit, C3); got %d", c.Queue.EmitWorkers))
+		errs = append(errs, fmt.Errorf("queue.emit_workers must be 1 (per-loop single-flight emit); got %d", c.Queue.EmitWorkers))
 	}
 	if c.Governance.PerMetricCardinalityBudget < 0 {
 		errs = append(errs, fmt.Errorf("governance.per_metric_cardinality_budget must be >= 0 (0 ⇒ default %d), got %d", defaultPerMetricCardinalityBudget, c.Governance.PerMetricCardinalityBudget))
@@ -1136,13 +1136,13 @@ func validateLoop(field string, lp LoopConfig) []error {
 		return errs
 	}
 	if time.Duration(lp.Window) > maxWindow {
-		errs = append(errs, fmt.Errorf("%s: window %s > %s (would flip bucket granularity, H5)", field, time.Duration(lp.Window), maxWindow))
+		errs = append(errs, fmt.Errorf("%s: window %s > %s (would flip bucket granularity)", field, time.Duration(lp.Window), maxWindow))
 	}
 	// [AR-M-win] worst-case gap between two consecutive jittered ticks is cadence*(1+2·jitter)
 	// (a +jitter tick following a −jitter tick), so the window must cover that gap + settle.
 	lower := time.Duration(float64(time.Duration(lp.Cadence))*(1+2*jitterFrac)) + time.Duration(lp.BucketSettle)
 	if time.Duration(lp.Window) < lower {
-		errs = append(errs, fmt.Errorf("%s: window %s < cadence*(1+2·jitter)+settle %s (uncovered time after settle, M3)", field, time.Duration(lp.Window), lower))
+		errs = append(errs, fmt.Errorf("%s: window %s < cadence*(1+2·jitter)+bucket_settle %s (uncovered time after settle)", field, time.Duration(lp.Window), lower))
 	}
 	if time.Duration(lp.MaxBackfill) > 0 && time.Duration(lp.BootstrapLookback) > time.Duration(lp.MaxBackfill) { // [CP-H7]
 		errs = append(errs, fmt.Errorf("%s: bootstrap_lookback %s > max_backfill %s (first-run would skip storable data)", field, time.Duration(lp.BootstrapLookback), time.Duration(lp.MaxBackfill)))

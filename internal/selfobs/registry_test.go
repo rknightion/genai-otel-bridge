@@ -11,7 +11,7 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/rknightion/genai-otel-bridge/internal/loopid"
 	"github.com/rknightion/genai-otel-bridge/internal/telemetry/semconv"

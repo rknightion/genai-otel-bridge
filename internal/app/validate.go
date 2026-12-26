@@ -96,22 +96,21 @@ type validatedConfig struct {
 }
 
 func validateConfig(raw []byte) (*validatedConfig, error) {
-	cfg, err := loadForValidation(raw)
+	cfg, diagnostics, err := loadForValidation(raw)
 	if err != nil {
 		return nil, err
 	}
-	safeError := func(err error) error { return RedactConfigError(cfg, err) }
 	if err := cfg.Validate(knownSourceTypes()); err != nil {
-		return nil, safeError(err)
+		return nil, diagnostics.Report(err)
 	}
 	plan, err := tenancy.Resolve(cfg)
 	if err != nil {
-		return nil, safeError(err)
+		return nil, diagnostics.Report(err)
 	}
 	// Constructors only build clients. Neither Collect nor a scope assertion runs during assembly.
-	a, err := BuildFromPlan(context.Background(), cfg, planForValidation(plan), inertCheckpointer{}, coordinate.Noop{}, inertEmitterFactory, noopTelemetryFactory, Options{})
+	a, err := BuildFromPlan(context.Background(), cfg, planForValidation(plan), inertCheckpointer{}, coordinate.Noop{}, inertEmitterFactory, noopTelemetryFactory, Options{Diagnostics: diagnostics})
 	if err != nil {
-		return nil, safeError(err)
+		return nil, diagnostics.Report(err)
 	}
 	return &validatedConfig{cfg, plan, a}, nil
 }
@@ -156,7 +155,7 @@ func redactConnectionValues(report string, cfg *config.Config) string {
 	return report
 }
 
-func loadForValidation(raw []byte) (*config.Config, error) {
+func loadForValidation(raw []byte) (*config.Config, ConfigDiagnostics, error) {
 	// Placeholder any unset ${VAR} (scan raw text — refs can appear anywhere, even in comments, which
 	// config.Load also resolves). Never clobber a real value the caller has set. [#112] Classify a var
 	// by the KEY it is assigned to, not just its name: an endpoint/url/base_url field parameterised by a

@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Migration includes inert copies of both runtime documents. The caller must
@@ -36,7 +36,7 @@ func PrepareMigration(raw []byte, p Provider) (Migration, error) {
 	if err := encoder.Encode(out); err != nil {
 		return Migration{}, errors.New("could not encode migrated configuration")
 	}
-	legacy, err := Normalise(buf.Bytes(), p)
+	legacy, _, err := Normalise(buf.Bytes(), p)
 	if err != nil {
 		return Migration{}, fmt.Errorf("cannot represent this configuration in v2: %w", err)
 	}

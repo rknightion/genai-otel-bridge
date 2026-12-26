@@ -110,6 +110,9 @@ type MetricsLoopNamer interface {
 // Deps carries composition-root dependencies that are NOT config data — cross-cutting hooks a source
 // needs but can't get from YAML. The zero value is a no-op (nil hooks), so tests can pass Deps{}.
 type Deps struct {
+	// FormatConfigWarning names fields in static construction warnings in the
+	// input schema. Do not pass user values. Nil keeps the original wording.
+	FormatConfigWarning func(string) string
 	// OnMetadata counts work done before delivery. Replayed chunks count again.
 	OnMetadata func(loop, source string, stats MetadataStats)
 	// UpstreamObserver, if set, is wired into the source's httpx client to record the self-obs

@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 type dict = map[string]any
@@ -90,35 +90,41 @@ func restore(n *yaml.Node, refs *regexp.Regexp, literal bool) error {
 	return nil
 }
 
-// Normalise leaves unversioned input byte-for-byte intact, including comments
-// and references. Only the existing loader resolves secrets and runtime defaults.
-func Normalise(raw []byte, p Provider) ([]byte, error) {
+// Normalise lowers v2 input and returns its diagnostic paths. It leaves
+// unversioned input byte-for-byte intact and returns nil paths. Only the
+// existing loader resolves secrets and runtime defaults.
+func Normalise(raw []byte, p Provider) ([]byte, *DiagnosticPaths, error) {
 	in, err := parse(raw, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if in == nil {
-		return raw, nil
+		return raw, nil, nil
 	}
 	_, single := in["sources"]
 	_, multi := in["tenants"]
 	_, defaults := in["defaults"]
 	if multi && !single {
 		if _, ok := get(in, "defaults."+p.Name); !ok {
-			return nil, fmt.Errorf("config: defaults.%s is required for tenants", p.Name)
+			return nil, nil, fmt.Errorf("config: defaults.%s is required for tenants", p.Name)
 		}
 	}
 	emit, _ := in["emit"].(dict)
 	_, product := emit["telemetry"]
 	_, self := emit["self"]
 	if single == multi || single && (!product || defaults) || multi && (!defaults || product || !self || in["identity"] == nil) {
-		return nil, errors.New("config: choose sources with emit.telemetry, or tenants with defaults, identity and emit.self")
+		return nil, nil, errors.New("config: choose sources with emit.telemetry, or tenants with defaults, identity and emit.self")
 	}
-	out, err := catalogue(p).convert(in, "config", false)
+	root := catalogue(p)
+	out, err := root.convert(in, "config", false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return yaml.Marshal(out)
+	encoded, err := yaml.Marshal(out)
+	if err != nil {
+		return nil, nil, err
+	}
+	return encoded, diagnosticPaths(root, in, p), nil
 }
 
 func get(m dict, path string) (any, bool) {

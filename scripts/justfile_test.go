@@ -26,6 +26,20 @@ func justCommand(t *testing.T, args ...string) *exec.Cmd {
 	return cmd
 }
 
+func TestJustIsRequired(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), exe, "-test.v", "-test.run=^TestChartToolsExcludeK3d$/^helm-package$")
+	cmd.Env = append(cmd.Environ(), "PATH="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "just is required") {
+		t.Fatalf("missing just must fail the test: %v\n%s", err, out)
+	}
+}
+
 func TestTerraformValidationMissingTools(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {

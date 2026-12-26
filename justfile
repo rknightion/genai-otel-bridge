@@ -204,7 +204,7 @@ docs-check:
 [group('check')]
 [no-exit-message]
 [script('bash')]
-helm-lint mode='locked': (_require-locked-python mode) _tools-e2e
+helm-lint mode='locked': (_require-locked-python mode) _tools-helm
     set -euo pipefail
     helm="{{ tools_dir }}/helm"
     "$helm" lint deploy/helm
@@ -233,20 +233,27 @@ helm-lint mode='locked': (_require-locked-python mode) _tools-e2e
 # helm-lint compares it with test/helm/default-render.yaml.
 [private]
 [script('bash')]
-helm-default-render: _tools-e2e
+helm-default-render: _tools-helm
     set -euo pipefail
     {{ tools_dir }}/helm template rel deploy/helm | grep -vE 'helm\.sh/chart:|app\.kubernetes\.io/version:|checksum/config:|image: ghcr\.io/rknightion/genai-otel-bridge:'
 
-# Format, validate, lint, and scan the ECS Terraform module; absent IaC tools self-skip.
+# Format, validate, lint, and scan the ECS Terraform module; missing tools fail CI and skip locally.
 [group('check')]
 [no-exit-message]
 [script('bash')]
 tf-validate:
     set -euo pipefail
     dir=deploy/ecs/terraform
+    missing_tool() {
+      if [ -n "${CI+x}" ]; then
+        echo "tf-validate: $1 not found (required in CI)" >&2
+        exit 1
+      fi
+      echo "tf-validate: $1 not found, skipping"
+    }
     if command -v tofu >/dev/null 2>&1; then TF=tofu
     elif command -v terraform >/dev/null 2>&1; then TF=terraform
-    else TF=""; echo "tf-validate: no tofu/terraform found, skipping"
+    else TF=""; missing_tool tofu/terraform
     fi
     if [ -n "$TF" ]; then
       echo "tf-validate: $TF fmt + validate"
@@ -256,10 +263,10 @@ tf-validate:
     fi
     if command -v tflint >/dev/null 2>&1; then
       echo "tf-validate: tflint"; tflint --chdir="$dir"
-    else echo "tf-validate: tflint not found, skipping"; fi
+    else missing_tool tflint; fi
     if command -v checkov >/dev/null 2>&1; then
       echo "tf-validate: checkov"; checkov -d "$dir" --framework terraform --quiet --compact
-    else echo "tf-validate: checkov not found, skipping"; fi
+    else missing_tool checkov; fi
 
 # Run the full k3d failover suite; this CI-only leg needs a Docker daemon.
 [group('check')]
@@ -333,7 +340,7 @@ image-local:
 
 # Package the Helm chart into dist.
 [group('build')]
-helm-package: _tools-e2e
+helm-package: _tools-helm
     {{ tools_dir }}/helm package deploy/helm -d dist/
 
 # Run the bridge locally against a config file.
@@ -387,7 +394,7 @@ sbom target="bin/genai-otel-bridge" out_dir="dist/sbom" name="genai-otel-bridge"
 # Publish an image and chart to a real registry after confirmation.
 [confirm('publish pushes the image and chart to a real registry — continue?')]
 [group('release')]
-publish: _tools-e2e
+publish: _tools-helm
     HELM={{ tools_dir }}/helm bash scripts/publish.sh
 
 [private]
@@ -453,7 +460,7 @@ _require-locked-python mode:
 
 [private]
 [script('bash')]
-_tools-e2e:
+_tools-helm:
     set -euo pipefail
     mkdir -p {{ tools_dir }}
     os="$({{ go }} env GOOS)"; arch="$({{ go }} env GOARCH)"
@@ -467,19 +474,26 @@ _tools-e2e:
       tar -xzf "$tmp/$tarball" -C "$tmp"
       install -m 0755 "$tmp/$os-$arch/helm" {{ tools_dir }}/helm
     fi
+    if ! { test -x {{ tools_dir }}/kubectl && {{ tools_dir }}/kubectl version --client -o json 2>/dev/null | grep -Fq '"gitVersion": "v{{ envtest_k8s_version }}"'; }; then
+      curl -sSfLo "$tmp/kubectl-bin" "https://dl.k8s.io/release/v{{ envtest_k8s_version }}/bin/$os/$arch/kubectl"
+      curl -sSfLo "$tmp/kubectl-bin.sha256" "https://dl.k8s.io/release/v{{ envtest_k8s_version }}/bin/$os/$arch/kubectl.sha256"
+      echo "$(cat "$tmp/kubectl-bin.sha256")  $tmp/kubectl-bin" | sha256sum -c -
+      install -m 0755 "$tmp/kubectl-bin" {{ tools_dir }}/kubectl
+    fi
+
+[private]
+[script('bash')]
+_tools-e2e: _tools-helm
+    set -euo pipefail
     if ! { test -x {{ tools_dir }}/k3d && {{ tools_dir }}/k3d version 2>/dev/null | awk '$1 == "k3d" && !seen { print $3; seen = 1 }' | grep -Fqx "{{ k3d_version }}"; }; then
+      os="$({{ go }} env GOOS)"; arch="$({{ go }} env GOARCH)"
+      tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
       curl -sSfLo "$tmp/k3d-checksums.txt" "https://github.com/k3d-io/k3d/releases/download/{{ k3d_version }}/checksums.txt"
       curl -sSfLo "$tmp/k3d-bin" "https://github.com/k3d-io/k3d/releases/download/{{ k3d_version }}/k3d-$os-$arch"
       want="$(grep "k3d-$os-$arch\$" "$tmp/k3d-checksums.txt" | awk '{print $1}')"
       test -n "$want" || { echo "k3d: no checksum entry for $os-$arch in checksums.txt"; exit 1; }
       echo "$want  $tmp/k3d-bin" | sha256sum -c -
       install -m 0755 "$tmp/k3d-bin" {{ tools_dir }}/k3d
-    fi
-    if ! { test -x {{ tools_dir }}/kubectl && {{ tools_dir }}/kubectl version --client -o json 2>/dev/null | grep -Fq '"gitVersion": "v{{ envtest_k8s_version }}"'; }; then
-      curl -sSfLo "$tmp/kubectl-bin" "https://dl.k8s.io/release/v{{ envtest_k8s_version }}/bin/$os/$arch/kubectl"
-      curl -sSfLo "$tmp/kubectl-bin.sha256" "https://dl.k8s.io/release/v{{ envtest_k8s_version }}/bin/$os/$arch/kubectl.sha256"
-      echo "$(cat "$tmp/kubectl-bin.sha256")  $tmp/kubectl-bin" | sha256sum -c -
-      install -m 0755 "$tmp/kubectl-bin" {{ tools_dir }}/kubectl
     fi
 
 [private]

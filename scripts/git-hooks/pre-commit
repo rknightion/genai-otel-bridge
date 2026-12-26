@@ -4,7 +4,5 @@
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
 [ -f "$root/scripts/forbidden-words.sh" ] || exit 0   # gate absent (e.g. an external clone) — nothing to do
-staged="$(git diff --cached --name-only --diff-filter=ACM)"
-[ -n "$staged" ] || exit 0
-# shellcheck disable=SC2086
-exec bash "$root/scripts/forbidden-words.sh" $staged
+git -C "$root" diff --cached --raw --no-abbrev --no-renames --diff-filter=ACMT -z |
+  bash "$root/scripts/forbidden-words.sh" --staged

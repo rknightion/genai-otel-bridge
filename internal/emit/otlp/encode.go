@@ -7,7 +7,9 @@ package otlp
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
@@ -137,14 +139,49 @@ func labelKey(m map[string]string) string {
 	if len(m) == 0 {
 		return ""
 	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+	if len(m) == 1 {
+		for k, v := range m {
+			var b strings.Builder
+			b.Grow(decimalLen(len(k)) + 1 + len(k) + decimalLen(len(v)) + 1 + len(v))
+			writeLenPrefixed(&b, k)
+			writeLenPrefixed(&b, v)
+			return b.String()
+		}
 	}
-	sort.Strings(keys)
+	var stackKeys [8]string
+	var keys []string
+	if len(m) <= len(stackKeys) {
+		keys = stackKeys[:0]
+	} else {
+		keys = make([]string, 0, len(m))
+	}
+	total := 0
+	for k, v := range m {
+		keys = append(keys, k)
+		total += decimalLen(len(k)) + 1 + len(k) + decimalLen(len(v)) + 1 + len(v)
+	}
+	slices.Sort(keys)
 	var b strings.Builder
+	b.Grow(total)
 	for _, k := range keys {
-		fmt.Fprintf(&b, "%d:%s%d:%s", len(k), k, len(m[k]), m[k])
+		writeLenPrefixed(&b, k)
+		writeLenPrefixed(&b, m[k])
 	}
 	return b.String()
+}
+
+func decimalLen(n int) int {
+	digits := 1
+	for n >= 10 {
+		n /= 10
+		digits++
+	}
+	return digits
+}
+
+func writeLenPrefixed(b *strings.Builder, s string) {
+	var buf [20]byte
+	b.Write(strconv.AppendInt(buf[:0], int64(len(s)), 10))
+	b.WriteByte(':')
+	b.WriteString(s)
 }

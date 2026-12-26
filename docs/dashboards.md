@@ -44,6 +44,9 @@ gcx resources push -p deploy/grafana/product --context product-stack
 
 Add `--dry-run` to preview changes without applying them.
 
+Pushing a directory only creates or updates manifests on disk; it does not remove rules
+already in a Grafana stack, so delete retired rules from existing stacks directly.
+
 !!! warning "Push the Folder before the Dashboard"
     The `folder.yaml` manifest creates the `genai-otel-bridge` folder. Push the whole
     `self-obs/` directory (not individual files) so the Folder is created before the
@@ -139,7 +142,6 @@ The Portkey rules encode the correct query patterns for per-bucket gauges (using
 | `langsmith:runs:window_total` | `last_over_time(langsmith_runs[3m])` summed across sessions per environment: the run count over the trailing `settings.stats_window` (default 1h) |
 | `langsmith:cost_usd:window_total` | The same for cost: spend over the trailing `stats_window` |
 | `langsmith:tokens:window_total` | The same for tokens over the trailing `stats_window` |
-| `langsmith:runs:sum_5m`, `langsmith:cost_usd:sum_5m`, `langsmith:tokens:sum_5m` | **Deprecated**, removed after one release. Mis-named: they apply `sum_over_time(...[5m])` to a trailing-window total, so they overstate the value (about 5x at a 1m cadence) and are not 5 minute sums. Use the `window_total` rules |
 
 !!! note "Per-bucket gauge semantics"
     `langsmith_runs`, `langsmith_tokens` and `langsmith_cost_usd` are not per-bucket: each point is the

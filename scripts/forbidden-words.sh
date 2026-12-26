@@ -15,7 +15,8 @@
 #
 # Usage:
 #   scripts/forbidden-words.sh            # scan the whole tree
-#   scripts/forbidden-words.sh <files...> # scan only these (pre-commit passes staged files)
+#   scripts/forbidden-words.sh <files...> # scan only these paths
+#   scripts/forbidden-words.sh --stdin0  # scan NUL-delimited paths from standard input (pre-commit)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/private-paths.sh
@@ -24,7 +25,10 @@ cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/forbidden-words-pattern.sh   # sets $PATTERN
 
 list_candidates() {
-  if [ "$#" -gt 0 ]; then printf '%s\n' "$@"; else git ls-files; fi
+  if [ "$#" -eq 1 ] && [ "$1" = --stdin0 ]; then cat
+  elif [ "$#" -gt 0 ]; then printf '%s\0' "$@"
+  else git ls-files -z
+  fi
 }
 
 # Validate the pattern once. grep exits 2 on a malformed regex; without this check that status would be
@@ -39,12 +43,14 @@ fi
 
 hits=""
 scanned=0
-while IFS= read -r f; do
+while IFS= read -r -d '' f; do
   is_private "$f" && continue          # never scan private-only paths (they legitimately hold infra)
   [ -f "$f" ] || continue              # skip deletions / non-files
   scanned=$((scanned + 1))
+  path="$f"
+  case "$path" in -*) path="./$path" ;; esac  # pass option-like names as file paths
   rc=0
-  m=$(grep -nIiE -e "$PATTERN" "$f" 2>/dev/null) || rc=$?  # -e: pattern may start with '-' (private-key header)
+  m=$(grep -nIiE -e "$PATTERN" -- "$path" 2>/dev/null) || rc=$?
   if [ "$rc" -eq 0 ]; then
     hits="${hits}--- ${f}
 ${m}
@@ -64,4 +70,6 @@ if [ -n "$hits" ]; then
   } >&2
   exit 1
 fi
-echo "forbidden-words: clean (${scanned} public-surface files scanned)"
+if [ "${1:-}" != --stdin0 ] || [ "$scanned" -gt 0 ]; then
+  echo "forbidden-words: clean (${scanned} public-surface files scanned)"
+fi

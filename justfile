@@ -237,16 +237,23 @@ helm-default-render: _tools-e2e
     set -euo pipefail
     {{ tools_dir }}/helm template rel deploy/helm | grep -vE 'helm\.sh/chart:|app\.kubernetes\.io/version:|checksum/config:|image: ghcr\.io/rknightion/genai-otel-bridge:'
 
-# Format, validate, lint, and scan the ECS Terraform module; absent IaC tools self-skip.
+# Format, validate, lint, and scan the ECS Terraform module; missing tools fail CI and skip locally.
 [group('check')]
 [no-exit-message]
 [script('bash')]
 tf-validate:
     set -euo pipefail
     dir=deploy/ecs/terraform
+    missing_tool() {
+      if [ -n "${CI+x}" ]; then
+        echo "tf-validate: $1 not found (required in CI)" >&2
+        exit 1
+      fi
+      echo "tf-validate: $1 not found, skipping"
+    }
     if command -v tofu >/dev/null 2>&1; then TF=tofu
     elif command -v terraform >/dev/null 2>&1; then TF=terraform
-    else TF=""; echo "tf-validate: no tofu/terraform found, skipping"
+    else TF=""; missing_tool tofu/terraform
     fi
     if [ -n "$TF" ]; then
       echo "tf-validate: $TF fmt + validate"
@@ -256,10 +263,10 @@ tf-validate:
     fi
     if command -v tflint >/dev/null 2>&1; then
       echo "tf-validate: tflint"; tflint --chdir="$dir"
-    else echo "tf-validate: tflint not found, skipping"; fi
+    else missing_tool tflint; fi
     if command -v checkov >/dev/null 2>&1; then
       echo "tf-validate: checkov"; checkov -d "$dir" --framework terraform --quiet --compact
-    else echo "tf-validate: checkov not found, skipping"; fi
+    else missing_tool checkov; fi
 
 # Run the full k3d failover suite; this CI-only leg needs a Docker daemon.
 [group('check')]

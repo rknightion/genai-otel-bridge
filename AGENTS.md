@@ -71,8 +71,8 @@ details live in each nested `AGENTS.md`.
 `just check` is the local gate; `just ci` adds Docker/service legs (`e2e`, `test-dynamodb`). Run `just`
 with stdin from `/dev/null`; never pass `--yes` or `JUST_YES=1` (`publish` pushes to a real registry).
 
-- **Local-vs-CI blind spots:** `tf-validate` skips when IaC tools are absent; `forbidden-words` scans
-  only built-in credential shapes without `$FORBIDDEN_WORDS_PATTERN` or `scripts/forbidden-words.local`;
+- **Local-vs-CI blind spots:** `tf-validate` skips missing IaC tools locally but fails in CI;
+  `forbidden-words` scans only built-in credential shapes without `$FORBIDDEN_WORDS_PATTERN` or `scripts/forbidden-words.local`;
   kubeconform (`helm-schema-validate`), `zizmor`, and PR checks (`ac-evidence`, `privacy-sweep`,
   `backlog-freeze`) run only in CI.
 - **CI fast paths:** Renovate hub-pin bumps, release-please PRs and vend-sync PRs skip application

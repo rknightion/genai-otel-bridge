@@ -106,6 +106,56 @@ func TestConfigCommandsCLI(t *testing.T) {
 	run(1, "config", "explain", file)
 }
 
+func TestConfigMetadataIndexWarningCLI(t *testing.T) {
+	const typed = `version: 2
+ha: {coordinator: lease, checkpoint: configmap}
+emit:
+  telemetry:
+    otlp: {endpoint: "https://otlp.example/otlp", instance_id: "100", token: ${TEST_INDEX_WARNING_TOKEN}}
+sources:
+  sample:
+    type: portkey
+    credentials: ${TEST_INDEX_WARNING_KEY}
+    logs_export:
+      workspace_id: example-workspace
+      download: {allowed_hosts: [storage.example]}
+      metadata: {index: [fixture-index-field]}
+`
+	const legacy = validateCfgLiteral + `      logs_export:
+        enabled: true
+        cadence: 60s
+        settings:
+          workspace_id: example-workspace
+          signed_url_allow_hosts: storage.example
+          metadata_indexed_fields: fixture-index-field
+`
+	t.Setenv("TEST_INDEX_WARNING_KEY", "sentinel-key-not-printed")
+	t.Setenv("TEST_INDEX_WARNING_TOKEN", "sentinel-token-not-printed")
+	for _, tc := range []struct{ name, body, key, other string }{
+		{"v2", typed, "metadata.index", "metadata_indexed_fields"},
+		{"v1", legacy, "metadata_indexed_fields", "metadata.index"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "bridge.yaml")
+			if err := os.WriteFile(file, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, stderr, code := invokeBridgeCLI(t, dir, "config", "validate", file)
+			if strings.Contains(out+stderr, "sentinel-") || strings.Contains(stderr, "fixture-index-field") {
+				t.Fatal("validation disclosed a credential or the configured index field in the warning")
+			}
+			if code != 0 || !strings.Contains(out, "validate-config: OK") {
+				t.Fatalf("expected successful validation, exit %d: %s", code, stderr)
+			}
+			const warning = "portkey logs_export: use only low-cardinality "
+			if strings.Count(stderr, warning) != 1 || !strings.Contains(stderr, warning+tc.key+",") || strings.Contains(stderr, tc.other) {
+				t.Fatalf("expected one warning naming %s, got %q", tc.key, stderr)
+			}
+		})
+	}
+}
+
 func TestExplainTenantCLI(t *testing.T) {
 	const document = `version: 2
 identity: {service_namespace: bridge, deployment_environment: test}

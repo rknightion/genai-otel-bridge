@@ -340,7 +340,7 @@ image-local:
 
 # Package the Helm chart into dist.
 [group('build')]
-helm-package: _tools-e2e
+helm-package: _tools-helm
     {{ tools_dir }}/helm package deploy/helm -d dist/
 
 # Run the bridge locally against a config file.
@@ -394,7 +394,7 @@ sbom target="bin/genai-otel-bridge" out_dir="dist/sbom" name="genai-otel-bridge"
 # Publish an image and chart to a real registry after confirmation.
 [confirm('publish pushes the image and chart to a real registry — continue?')]
 [group('release')]
-publish: _tools-e2e
+publish: _tools-helm
     HELM={{ tools_dir }}/helm bash scripts/publish.sh
 
 [private]

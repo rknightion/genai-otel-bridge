@@ -83,6 +83,12 @@ PORTKEY_API_KEY=... \
 
 The binary validates the config at startup and exits immediately on missing required fields or invalid values.
 
+On upgrade, remove extra positional arguments from your bridge commands. When starting the bridge,
+pass the config file with `--config`. Otherwise, the binary prints an error and usage to stderr and
+exits with code `2` before loading the config. Run `bin/genai-otel-bridge --help` to see the flags and config commands.
+For a config command, put `config` first; its file argument may be positional, as described in
+[Portkey configuration v2](portkey-configuration.md#start-a-new-configuration).
+
 ---
 
 ## Option B — Kubernetes (Helm)

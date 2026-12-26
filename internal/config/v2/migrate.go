@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Migration includes inert copies of both runtime documents. The caller must

@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Grafana rejects a recording rule whose spec.metric is not a valid Prometheus name, and an alert or

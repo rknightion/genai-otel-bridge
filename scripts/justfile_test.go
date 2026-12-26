@@ -73,6 +73,7 @@ func TestChartToolsExcludeK3d(t *testing.T) {
 	}{
 		{"helm-lint", false},
 		{"helm-default-render", false},
+		{"helm-package", false},
 		{"k3d-up", true},
 		{"k3d-down", true},
 	} {
@@ -86,4 +87,14 @@ func TestChartToolsExcludeK3d(t *testing.T) {
 			}
 		})
 	}
+	t.Run("publish", func(t *testing.T) {
+		// Inspect the recipe without confirming or running it.
+		out, err := justCommand(t, "--show", "publish").CombinedOutput()
+		if err != nil {
+			t.Fatalf("inspect publish: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "\npublish: _tools-helm\n") {
+			t.Error("publish does not use only the Helm prerequisites")
+		}
+	})
 }

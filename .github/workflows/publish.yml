@@ -56,7 +56,7 @@ jobs:
   # github.event_name is `push`: the edge path and the release-please call, whose event
   # is the caller's push (github.sha there is the pushed commit). The auto-rc call
   # (workflow_run, which only fires once CI has concluded green) and a manual dispatch
-  # skip it, so this job's result is `skipped` there and `image` proceeds at once.
+  # skip it, so a `skipped` result lets publishing proceed without waiting.
   wait-for-ci:
     name: wait-for-ci-success
     if: github.event_name == 'push'
@@ -118,7 +118,11 @@ jobs:
   # go-licenses third-party notices (Go-specific; migrates to the shared binaries
   # reusable later). Releases only.
   notices:
-    if: inputs.release_tag != ''
+    needs: [wait-for-ci]
+    if: >-
+      always() &&
+      (needs.wait-for-ci.result == 'success' || needs.wait-for-ci.result == 'skipped') &&
+      inputs.release_tag != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

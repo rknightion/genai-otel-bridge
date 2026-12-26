@@ -32,8 +32,9 @@ Synchronous paginated `POST /runs/query` using `Watermark.Cursor` (`Window == 0`
   `execution_order` is absent.
 - **Content strip:** `runs_strip.go` default-denies (`Body` empty, nested objects/arrays skipped, null
   dropped, scalar arrays as csv, `error` dropped by default, `source="langsmith"` in `RecordAttributes`).
-  `hardDeniedRunsFields` derives from `source.AbsoluteNeverDenyKeys()` plus `inputs_s3_urls` /
-  `outputs_s3_urls`. End-to-end gates live in `internal/app` (`*_content_gate_test.go`).
+  Both opt-in lists reject `hardDeniedRunsFields` at startup: the shared `source.AbsoluteNeverDenyKeys()`
+  floor plus `share_token`, `inputs_s3_urls`, `outputs_s3_urls` and the `*_or_signed_url` select fields.
+  End-to-end gates live in `internal/app` (`*_content_gate_test.go`).
 - Naive `start_time` parsed as UTC; `cost` emitted as raw string; `max_pages_per_window` /
   `max_backfill` skips advance past via `OnDataIncomplete`.
 - Read `reference/runs-fields.md` before changing projection/opt-in fields.

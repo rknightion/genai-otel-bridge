@@ -127,10 +127,13 @@ correlation with application traces if the application writes the same trace ID 
 
 ### Optional record fields
 
-Safe operational fields not emitted by default can be added via
-`settings.extra_record_fields` (for example `app_path`, `tags`). Hard-denied content
-fields (`inputs`, `outputs`, `messages`, and the raw-blob pointers `inputs_s3_urls` /
-`outputs_s3_urls`) cannot be opted in and are rejected at config load time.
+Use `settings.extra_record_fields` to add an operational field such as `reference_example_id`.
+Use `settings.extra_indexed_fields` only for low-cardinality fields you want to promote to the indexed tier.
+Neither list accepts message bodies or previews, access credentials such as `share_token`, or
+signed content fields (`inputs_s3_urls`, `outputs_s3_urls` and the `*_or_signed_url` fields).
+
+**Upgrade note:** Remove `share_token` and any `*_or_signed_url` fields from both opt-in lists
+before upgrading. If an enabled `runs` loop still names one of these fields, the bridge refuses to start.
 
 ### Example runs config
 

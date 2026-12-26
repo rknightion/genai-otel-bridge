@@ -34,17 +34,20 @@ type runsSettings struct {
 	extraIndexedFields []string      // operator opt-in: extra content-free fields → strip INDEXED tier (Loki stream-label candidate; auto-allow-listed in the guard; GS1-gated to be queryable)
 }
 
-// hardDeniedRunsFields are run fields that must NEVER be opt-in-able via extra_record_fields. Opting one
-// in would make the composition-root guard drop the WHOLE record (a denied key fails okLog), silently
-// emitting nothing — so reject it at config time, loud, honest (not a silent no-output). It is the SHARED
-// content floor (source.AbsoluteNeverDenyKeys — message bodies + injected PII, the SAME set the app guard
-// denies, so the fail-fast mirror cannot drift from the backstop) PLUS LangSmith-specific raw-content
-// pointers: `inputs_s3_urls`/`outputs_s3_urls` are SIGNED URLs to the raw input/output blobs in S3 — a
-// pointer to the message bodies plus a credential, strictly worse than the bodies; never opt-in-able.
+// hardDeniedRunsFields are run fields neither opt-in list may include. The shared content floor
+// (message bodies and injected PII) mirrors the app guard, which would otherwise drop the whole
+// record. LangSmith also forbids credentials: share_token and signed URLs to raw content.
 var hardDeniedRunsFields = func() map[string]bool {
 	m := source.LogFieldSet(source.AbsoluteNeverDenyKeys()...)
 	m["inputs_s3_urls"] = true
 	m["outputs_s3_urls"] = true
+	m["inputs_or_signed_url"] = true
+	m["outputs_or_signed_url"] = true
+	m["error_or_signed_url"] = true
+	m["events_or_signed_url"] = true
+	m["extra_or_signed_url"] = true
+	m["serialized_or_signed_url"] = true
+	m["share_token"] = true
 	return m
 }()
 
@@ -138,12 +141,12 @@ func validateRunsSettings(rs *runsSettings) error {
 	}
 	for _, f := range rs.extraRecordFields {
 		if isHardDeniedRunsField(f) {
-			return fmt.Errorf("langsmith runs: extra_record_fields cannot include %q — it is a hard-denied message-body field (the content guard would drop the whole record)", f)
+			return fmt.Errorf("langsmith runs: extra_record_fields cannot include %q: this field is hard-denied", f)
 		}
 	}
 	for _, f := range rs.extraIndexedFields {
 		if isHardDeniedRunsField(f) {
-			return fmt.Errorf("langsmith runs: extra_indexed_fields cannot include %q — it is a hard-denied message-body field (a body must never become a Loki stream label)", f)
+			return fmt.Errorf("langsmith runs: extra_indexed_fields cannot include %q: this field is hard-denied", f)
 		}
 	}
 	// [#65] Validate opt-ins against the known select enum. Both extra_record_fields and
@@ -223,7 +226,7 @@ func newRunsLoop(cfg config.SourceConfig, lpCfg config.LoopConfig, deps source.D
 		cadence = time.Minute // defensive; the config validator already enforces the cadence floor
 	}
 	// The content-free default policy + any operator-opted-in record fields and indexed-tier promotions
-	// (both validated above to exclude hard-denied bodies). selectFields mirrors the ACTIVE allow-list
+	// (both validated above to exclude hard-denied fields). selectFields mirrors the ACTIVE allow-list
 	// (indexed∪record) so opted-in fields are requested from runs/query.
 	policy := defaultRunsFieldPolicy()
 	policy.record = source.WithExtraLogFields(policy.record, rs.extraRecordFields...)

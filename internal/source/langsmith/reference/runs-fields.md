@@ -35,19 +35,19 @@ Arrays (rendered as csv): `parent_run_ids`.
 Objects, still dropped by the scalar-only strip whether or not they are opted in:
 `*_token_details`, `*_cost_details`, `feedback_stats`.
 
-**`share_token` is an access token. Never opt it in**, despite it being a valid `select` value and a
-plain scalar.
-
 ## C - content or free text
 
 Opting one of these in is an explicit content decision, not a configuration tweak:
 `events`, `extra`, `serialized`, `manifest`, `error`, `name`.
 
-Hard-denied and NOT opt-in-able at all: `inputs`, `outputs`, `messages`, `inputs_preview`,
-`outputs_preview` (previews are truncated renderings of the real prompt and response, so they sit on
-the never-subtractable floor `source.AbsoluteNeverDenyKeys`, #95), and `inputs_s3_urls` /
-`outputs_s3_urls` (signed URLs = a body plus a credential, via `hardDeniedRunsFields`). All are
-rejected fail-fast at config load.
+## D - hard-denied fields
+
+Neither opt-in list can include message bodies or previews. Previews are truncated renderings of the
+real prompt and response, so they belong to the shared floor `source.AbsoluteNeverDenyKeys`.
+LangSmith also hard-denies `share_token` (an access credential), `inputs_s3_urls`, `outputs_s3_urls`
+and all `*_or_signed_url` select values (which can carry signed links to raw content). A config
+that opts in to any of these fields is rejected at startup. See `hardDeniedRunsFields` in
+[`runs_settings.go`](../runs_settings.go).
 
 ## Indexed-tier promotions
 

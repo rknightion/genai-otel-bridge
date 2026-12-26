@@ -236,8 +236,10 @@ or the corresponding `settings` entry on an unversioned loop, contains
 a field from the hard-denied content floor: `gen_ai.*`, `input.value`, `output.value`,
 `request`, `response`, `inputs`, `outputs`, `messages`, `prompts`, `completion`, `completions`, `inputs_preview`, `outputs_preview`, `metadata`, or `portkeyHeaders`.
 
-**Fix:** remove the field from the opt-in list. These fields cannot be emitted. For
-LangSmith, also check that `inputs_s3_urls` and `outputs_s3_urls` are not in the list.
+For [LangSmith runs](langsmith.md#optional-record-fields), both opt-in lists also reject
+`share_token`, `inputs_s3_urls`, `outputs_s3_urls` and the `*_or_signed_url` fields.
+
+**Fix:** remove the field named in the error from the opt-in list. These fields cannot be emitted.
 
 See [Content Governance](./governance.md) for the full model.
 

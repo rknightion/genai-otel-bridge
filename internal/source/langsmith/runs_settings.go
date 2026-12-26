@@ -41,6 +41,12 @@ var hardDeniedRunsFields = func() map[string]bool {
 	m := source.LogFieldSet(source.AbsoluteNeverDenyKeys()...)
 	m["inputs_s3_urls"] = true
 	m["outputs_s3_urls"] = true
+	m["inputs_or_signed_url"] = true
+	m["outputs_or_signed_url"] = true
+	m["error_or_signed_url"] = true
+	m["events_or_signed_url"] = true
+	m["extra_or_signed_url"] = true
+	m["serialized_or_signed_url"] = true
 	m["share_token"] = true
 	return m
 }()

@@ -65,3 +65,25 @@ func TestTerraformValidationMissingTools(t *testing.T) {
 		})
 	}
 }
+
+func TestChartToolsExcludeK3d(t *testing.T) {
+	for _, tc := range []struct {
+		recipe  string
+		wantK3d bool
+	}{
+		{"helm-lint", false},
+		{"helm-default-render", false},
+		{"k3d-up", true},
+		{"k3d-down", true},
+	} {
+		t.Run(tc.recipe, func(t *testing.T) {
+			out, err := justCommand(t, "--dry-run", tc.recipe).CombinedOutput()
+			if err != nil {
+				t.Fatalf("plan %s: %v\n%s", tc.recipe, err, out)
+			}
+			if installs := strings.Contains(string(out), "k3d-io/k3d/releases/"); installs != tc.wantK3d {
+				t.Errorf("%s plans to download k3d: %t, want %t", tc.recipe, installs, tc.wantK3d)
+			}
+		})
+	}
+}

@@ -34,7 +34,7 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Region markers delimit the generated `config:` block inside values.yaml. The generator replaces

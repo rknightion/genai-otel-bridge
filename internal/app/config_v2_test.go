@@ -109,6 +109,58 @@ func TestTypedConfigRefusesAmbiguity(t *testing.T) {
 	}
 }
 
+func TestConfigValidationFieldNames(t *testing.T) {
+	const badTenant = `version: 2
+identity: {service_namespace: bridge, deployment_environment: test}
+ha: {coordinator: lease, checkpoint: configmap}
+emit:
+  self:
+    otlp: {endpoint: "https://self.example", instance_id: "123", token: ${TEST_TOK}}
+defaults:
+  portkey:
+    analytics: {interval: 1s, window: 1m, settle_delay: 10m}
+tenants:
+  sample:
+    identity: {service_namespace: sample, deployment_environment: test}
+    destinations:
+      main: {endpoint: "http://private.example", instance_id: "456", token_file: dest-token}
+    targets:
+      prod:
+        type: portkey
+        credentials: prod-key
+        workspace: {name: example-workspace, id: ""}
+        destination: main
+`
+	standalone := strings.Replace(typedSource, "    groups:", "    source_instance: checkpoint-name\n    groups:\n      interval: 1s", 1)
+	legacy := strings.NewReplacer("emit_workers: 1", "emit_workers: 2", "cadence: 60s", "cadence: 1s", "window: 50m", "window: 1h").Replace(validCfg)
+	t.Setenv("TEST_ENDPOINT", "https://example.com")
+	for _, tc := range []struct {
+		name, body string
+		want, omit []string
+	}{
+		{"tenant", badTenant, []string{"defaults.portkey.analytics.interval", "defaults.portkey.analytics.window", "settle_delay", "tenants.sample.targets.prod.workspace.id", "tenants.sample.destinations.main.endpoint", "[redacted]"}, []string{".loops.", "cadence", ".scope.", "main.otlp.", "private.example"}},
+		{"standalone", standalone, []string{"sources.sample.groups.interval"}, []string{"cadence"}},
+		{"legacy", legacy, []string{"queue.emit_workers", "portkey-test/analytics: cadence", "would flip bucket granularity"}, []string{".interval"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := ValidateConfigFile(writeCfg(t, tc.body))
+			if err == nil {
+				t.Fatal("expected config validation to fail")
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("missing %q in validation error: %v", want, err)
+				}
+			}
+			for _, omit := range append(tc.omit, "C3", "H5", "M3") {
+				if strings.Contains(err.Error(), omit) {
+					t.Errorf("unexpected %q in validation error: %v", omit, err)
+				}
+			}
+		})
+	}
+}
+
 func TestMigratePreservesConfigAndPlan(t *testing.T) {
 	tenants, err := os.ReadFile("../config/testdata/tenants.yaml")
 	if err != nil {

@@ -39,10 +39,11 @@ func TestEncodeLogsDeterministic(t *testing.T) {
 	id2 := map[string]string{"deployment.environment.name": "dev", "service.namespace": "genai-otel-bridge-meta"}
 	l1 := []model.LogRecord{
 		logRec("", "INFO", map[string]string{"ai_model": "gpt-5", "ai_provider": "openai"}, map[string]string{"trace_id": "t1", "cost": "0.1"}, ts1),
-		logRec("", "INFO", map[string]string{"ai_provider": "openai", "ai_model": "gpt-5"}, map[string]string{"cost": "0.2", "trace_id": "t2"}, ts2),
+		logRec("", "INFO", map[string]string{"ai_provider": "openai", "ai_model": "gpt-5"}, map[string]string{"cost": "0.2", "trace_id": "t2"}, ts1),
 		logRec("", "ERROR", map[string]string{"ai_model": "claude"}, map[string]string{"trace_id": "t3"}, ts1),
+		logRec("", "INFO", map[string]string{"ai_model": "gpt-5", "ai_provider": "openai"}, map[string]string{"trace_id": "t4"}, ts2),
 	}
-	l2 := []model.LogRecord{l1[2], l1[0], l1[1]} // reversed-ish
+	l2 := []model.LogRecord{l1[3], l1[2], l1[1], l1[0]} // reverse groups, timestamps and the label tie
 	b1, err := EncodeLogs(id1, l1)
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,34 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.3](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.2...v8.0.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* align validation prerequisites and staged file checks ([#883](https://github.com/rknightion/genai-otel-bridge/issues/883)) ([b173d05](https://github.com/rknightion/genai-otel-bridge/commit/b173d055c340ef605bd7c81222145fffacf81435))
+* **cli:** reject stray arguments and document checkpoint recovery ([#880](https://github.com/rknightion/genai-otel-bridge/issues/880)) ([35a2ca5](https://github.com/rknightion/genai-otel-bridge/commit/35a2ca560054e9f2323f95117e667e9f13e341c6))
+* **deps:** update module go.yaml.in/yaml/v3 to v4 ([#889](https://github.com/rknightion/genai-otel-bridge/issues/889)) ([4d9ccd8](https://github.com/rknightion/genai-otel-bridge/commit/4d9ccd869137d39fea33622308fcda26663f6828))
+* **langsmith:** reject share tokens and signed URLs in run field lists ([#878](https://github.com/rknightion/genai-otel-bridge/issues/878)) ([1fe03df](https://github.com/rknightion/genai-otel-bridge/commit/1fe03dfbd560b71f8c7718d7fac60b85edba5503))
+* name configuration fields consistently and update the YAML reader ([#887](https://github.com/rknightion/genai-otel-bridge/issues/887)) ([290ff20](https://github.com/rknightion/genai-otel-bridge/commit/290ff200eeb51b6e800502a0e99df5a077c4c65d))
+* report bounded emission and checkpoint outcomes ([#885](https://github.com/rknightion/genai-otel-bridge/issues/885)) ([04f4689](https://github.com/rknightion/genai-otel-bridge/commit/04f4689ed2975b17ac5e16aec4e7434f5d91a519))
+
+
+### Performance
+
+* reuse OTLP label sort keys when entries tie ([#890](https://github.com/rknightion/genai-otel-bridge/issues/890)) ([3bf532a](https://github.com/rknightion/genai-otel-bridge/commit/3bf532a2e31e406823172ba3821d11c9dfcfc1f0))
+
+
+### Documentation
+
+* refresh documentation for changes since 1fe03dfbd560 ([#886](https://github.com/rknightion/genai-otel-bridge/issues/886)) ([7fa8d3a](https://github.com/rknightion/genai-otel-bridge/commit/7fa8d3ac604a915320b3f2a322d8abda6a4fc0d4))
+* refresh documentation for changes since 7fa8d3ac604a ([#891](https://github.com/rknightion/genai-otel-bridge/issues/891)) ([a7124c8](https://github.com/rknightion/genai-otel-bridge/commit/a7124c8c28f4a68f765bd8da9f458d7923f20fb0))
+
+
+### Build & CI
+
+* gate release notices and serialise release requests ([#884](https://github.com/rknightion/genai-otel-bridge/issues/884)) ([2986111](https://github.com/rknightion/genai-otel-bridge/commit/2986111d3531442d6aafacb348132cbdf34919a8))
+
 ## [8.0.2](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.1...v8.0.2) (2026-12-24)
 
 

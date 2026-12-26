@@ -122,7 +122,7 @@ Install the published OCI chart. Chart versions omit the leading `v` from the re
 <!-- x-release-please-start-version -->
 ```bash
 helm install genai-otel-bridge oci://ghcr.io/rknightion/charts/genai-otel-bridge \
-  --version 8.0.2 \
+  --version 8.0.3 \
   -f my-values.yaml
 ```
 
@@ -136,7 +136,7 @@ Override `image:` to point at your registry and tag:
 
 ```bash
 helm install genai-otel-bridge ./deploy/helm \
-  --set image=ghcr.io/rknightion/genai-otel-bridge:8.0.2 \
+  --set image=ghcr.io/rknightion/genai-otel-bridge:8.0.3 \
   -f my-values.yaml
 ```
 <!-- x-release-please-end -->

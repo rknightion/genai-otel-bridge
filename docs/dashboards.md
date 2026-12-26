@@ -143,6 +143,13 @@ The Portkey rules encode the correct query patterns for per-bucket gauges (using
 | `langsmith:cost_usd:window_total` | The same for cost: spend over the trailing `stats_window` |
 | `langsmith:tokens:window_total` | The same for tokens over the trailing `stats_window` |
 
+When upgrading, replace references to `langsmith:runs:sum_5m`, `langsmith:cost_usd:sum_5m`
+and `langsmith:tokens:sum_5m` in your dashboards and alerts with the corresponding
+`window_total` rules above. The replacement values cover the trailing `stats_window`, not five
+minutes. Delete the retired rules from your Grafana stack: pushing the directory does not remove
+them. If left in place, they continue to add overlapping windows and overstate the totals; if
+deleted without updating your queries, those queries no longer receive current values.
+
 !!! note "Per-bucket gauge semantics"
     `langsmith_runs`, `langsmith_tokens` and `langsmith_cost_usd` are not per-bucket: each point is the
     total over the trailing `stats_window` (aggregate-now). Read them with `last_over_time`; never

@@ -551,3 +551,42 @@ func TestRenderValue_Determinism(t *testing.T) {
 		t.Errorf("RenderValue is non-deterministic:\nrun1:\n%s\nrun2:\n%s", out1, out2)
 	}
 }
+
+// TestRenderValue_MatchesZeroComments verifies that RenderValue and renderValueWithComments with
+// zero comments share the same unified path and produce byte-identical output, and reject invalid
+// inputs (nil pointer, non-struct).
+func TestRenderValue_MatchesZeroComments(t *testing.T) {
+	v := struct {
+		Name     string            `yaml:"name"`
+		Interval Duration          `yaml:"interval"`
+		Tags     []string          `yaml:"tags"`
+		Labels   map[string]string `yaml:"labels"`
+	}{
+		Name:     "demo",
+		Interval: Duration(5 * time.Minute),
+		Tags:     []string{"a", "b"},
+		Labels:   map[string]string{"z": "2", "a": "1"},
+	}
+	a, err := RenderValue(&v, "")
+	if err != nil {
+		t.Fatalf("RenderValue: %v", err)
+	}
+	b, err := renderValueWithComments(&v, valueComments{})
+	if err != nil {
+		t.Fatalf("renderValueWithComments: %v", err)
+	}
+	if string(a) != string(b) {
+		t.Errorf("RenderValue and zero-comment renderValueWithComments diverged:\n--- RenderValue ---\n%s\n--- renderValueWithComments ---\n%s", a, b)
+	}
+
+	var nilPtr *rvScalar
+	if _, err := RenderValue(nilPtr, ""); err == nil {
+		t.Error("RenderValue(nilPtr): expected error, got nil")
+	}
+	if _, err := renderValueWithComments(nilPtr, valueComments{}); err == nil {
+		t.Error("renderValueWithComments(nilPtr): expected error, got nil")
+	}
+	if _, err := RenderValue("not-a-struct", ""); err == nil {
+		t.Error("RenderValue(string): expected error, got nil")
+	}
+}

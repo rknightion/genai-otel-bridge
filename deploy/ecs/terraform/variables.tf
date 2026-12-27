@@ -19,7 +19,7 @@ variable "image" {
   description = <<-EOT
     Full container image reference (registry/repo:tag). Defaults to the public GHCR image.
     Override to point at a GHCR pull-through proxy, an ECR mirror, or a specific digest:
-      image = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/genai-otel-bridge:8.0.2"
+      image = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/genai-otel-bridge:8.0.3"
     The image is multi-arch (amd64 + arm64 / Graviton) — Fargate selects the right variant automatically.
   EOT
   # x-release-please-end

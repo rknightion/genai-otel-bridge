@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.5](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.4...v8.0.5) (2026-12-27)
+
+
+### Performance
+
+* **otlp:** pool gzip writers and deduplicate helmgen value rendering ([#911](https://github.com/rknightion/genai-otel-bridge/issues/911)) ([924f663](https://github.com/rknightion/genai-otel-bridge/commit/924f663e139fb39b4be78ea1d31c1b24528e85ca))
+
 ## [8.0.4](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.3...v8.0.4) (2026-12-27)
 
 

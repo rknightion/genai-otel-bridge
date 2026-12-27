@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rknightion/genai-otel-bridge/internal/emit"
@@ -384,15 +385,26 @@ func jittered(d time.Duration, j float64) time.Duration {
 	return d + time.Duration(float64(d)*j*(rand.Float64()*2-1)) //nolint:gosec // G404: non-cryptographic retry backoff jitter.
 }
 
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		// gzip.BestSpeed is a valid constant level, so NewWriterLevel cannot fail.
+		zw, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return zw
+	},
+}
+
 func gzipBytes(b []byte) ([]byte, error) {
+	zw := gzipWriterPool.Get().(*gzip.Writer)
 	var buf bytes.Buffer
-	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	zw.Reset(&buf)
 	if _, err := zw.Write(b); err != nil {
 		return nil, err
 	}
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
+	zw.Reset(io.Discard)
+	gzipWriterPool.Put(zw)
 	return buf.Bytes(), nil
 }
 

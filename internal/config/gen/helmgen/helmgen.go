@@ -268,9 +268,13 @@ func RenderTypeProfile(typ reflect.Type, srcPath string, profile Profile) ([]byt
 	if err != nil {
 		return nil, err
 	}
+	return encodeYAML(node)
+}
+
+func encodeYAML(node *yaml.Node) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2) // match the prior baked-config style (2-space nesting), not yaml.v3's default 4
+	enc.SetIndent(2) // match the prior baked-config style (2-space nesting), not go.yaml.in/yaml/v4's default 4
 	if err := enc.Encode(node); err != nil {
 		return nil, fmt.Errorf("helmgen: marshal: %w", err)
 	}
@@ -491,6 +495,10 @@ func isDurationType(t reflect.Type) bool {
 //
 // Determinism: identical input value ⇒ identical bytes (map keys sorted ascending).
 func RenderValue(v any, srcPath string) ([]byte, error) {
+	return renderValue(v, srcPath, valueComments{})
+}
+
+func renderValue(v any, srcPath string, comments valueComments) ([]byte, error) {
 	docs, err := parseFieldDocs(srcPath)
 	if err != nil {
 		return nil, err
@@ -498,27 +506,18 @@ func RenderValue(v any, srcPath string) ([]byte, error) {
 	rv := reflect.ValueOf(v)
 	for rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
-			return nil, fmt.Errorf("helmgen: RenderValue: nil pointer")
+			return nil, fmt.Errorf("helmgen: renderValue: nil pointer")
 		}
 		rv = rv.Elem()
 	}
 	if rv.Kind() != reflect.Struct {
-		return nil, fmt.Errorf("helmgen: RenderValue: expected struct, got %s", rv.Kind())
+		return nil, fmt.Errorf("helmgen: renderValue: expected struct, got %s", rv.Kind())
 	}
-	node, err := renderValueStruct(rv, docs, valueComments{})
+	node, err := renderValueStruct(rv, docs, comments)
 	if err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(node); err != nil {
-		return nil, fmt.Errorf("helmgen: RenderValue: marshal: %w", err)
-	}
-	if err := enc.Close(); err != nil {
-		return nil, fmt.Errorf("helmgen: RenderValue: close encoder: %w", err)
-	}
-	return buf.Bytes(), nil
+	return encodeYAML(node)
 }
 
 // valueComments carries an example's head-comments down the value path. settings is keyed by the key
@@ -767,32 +766,5 @@ func RenderExampleBlock(examples []Example) ([]byte, error) {
 // Example's SettingsComments and LoopComments). Zero comments → byte-identical output to the
 // pre-unified path.
 func renderValueWithComments(v any, comments valueComments) ([]byte, error) {
-	docs, err := parseFieldDocs("") // no doc comments on the value/example path
-	if err != nil {
-		return nil, err
-	}
-	rv := reflect.ValueOf(v)
-	for rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return nil, fmt.Errorf("helmgen: renderValueWithComments: nil pointer")
-		}
-		rv = rv.Elem()
-	}
-	if rv.Kind() != reflect.Struct {
-		return nil, fmt.Errorf("helmgen: renderValueWithComments: expected struct, got %s", rv.Kind())
-	}
-	node, err := renderValueStruct(rv, docs, comments)
-	if err != nil {
-		return nil, err
-	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(node); err != nil {
-		return nil, fmt.Errorf("helmgen: renderValueWithComments: marshal: %w", err)
-	}
-	if err := enc.Close(); err != nil {
-		return nil, fmt.Errorf("helmgen: renderValueWithComments: close encoder: %w", err)
-	}
-	return buf.Bytes(), nil
+	return renderValue(v, "", comments)
 }

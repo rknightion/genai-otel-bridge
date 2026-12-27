@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.6](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.5...v8.0.6) (2026-12-27)
+
+
+### Build & CI
+
+* **release:** dispatch release-please after auto-merge ([#916](https://github.com/rknightion/genai-otel-bridge/issues/916)) ([24779a4](https://github.com/rknightion/genai-otel-bridge/commit/24779a4ee3adc6421cfbaf375156b9235f2486e5))
+
 ## [8.0.5](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.4...v8.0.5) (2026-12-27)
 
 

@@ -47,12 +47,12 @@ flowchart LR
 
 ### Deploy on Kubernetes (Helm)
 
-Install from the published OCI chart on GHCR (tags omit the leading `v`, e.g. `8.0.3`): <!-- x-release-please-version -->
+Install from the published OCI chart on GHCR (tags omit the leading `v`, e.g. `8.0.4`): <!-- x-release-please-version -->
 
 <!-- x-release-please-start-version -->
 ```bash
 helm install genai-otel-bridge oci://ghcr.io/rknightion/charts/genai-otel-bridge \
-  --version 8.0.3 \
+  --version 8.0.4 \
   -f my-values.yaml
 ```
 <!-- x-release-please-end -->

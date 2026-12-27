@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.4](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.3...v8.0.4) (2026-12-27)
+
+
+### Documentation
+
+* refresh documentation for changes since a7124c8c28f4 ([#901](https://github.com/rknightion/genai-otel-bridge/issues/901)) ([0f6346b](https://github.com/rknightion/genai-otel-bridge/commit/0f6346b33d794e3c21021d2b4418945fba3e32fc))
+
+
+### Build & CI
+
+* **semconv:** retry transient Weaver registry clone errors ([#907](https://github.com/rknightion/genai-otel-bridge/issues/907)) ([3b1fec7](https://github.com/rknightion/genai-otel-bridge/commit/3b1fec79aaf93f453110d0426b6573e47ba51356))
+
 ## [8.0.3](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.2...v8.0.3) (2026-12-26)
 
 

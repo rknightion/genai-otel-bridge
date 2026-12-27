@@ -109,13 +109,13 @@ test-python:
 [group('check')]
 [no-exit-message]
 test-race:
-    {{ go }} test -race ./...
+    CGO_ENABLED=1 {{ go }} test -race ./...
 
 # Run the acceptance gates.
 [group('check')]
 [no-exit-message]
 test-acceptance:
-    {{ go }} test -race -tags acceptance ./internal/app/
+    CGO_ENABLED=1 {{ go }} test -race -tags acceptance ./internal/app/
 
 # Run envtest integration against a local kube-apiserver and etcd.
 [group('check')]

@@ -30,9 +30,13 @@ jobs:
     uses: rknightion/.github/.github/workflows/changes.yml@4c357ce7cfb8d9b7f6282fd66125ec065daa7458 # v1.69.1
     with:
       version-files: |
-        # release-please's extra-file: the chart's version and appVersion lines carry
-        # x-release-please-version.
+        # release-please's extra-files: the chart's version and appVersion lines plus docs and
+        # Terraform references carry x-release-please-version markers.
         deploy/helm/Chart.yaml
+        README.md
+        docs/installation.md
+        deploy/ecs/terraform/README.md
+        deploy/ecs/terraform/variables.tf
       vended-paths: |
         .agents/skills/**
         .claude/skills/**

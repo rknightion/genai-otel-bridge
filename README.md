@@ -47,6 +47,11 @@ flowchart LR
 
 ### Deploy on Kubernetes (Helm)
 
+Create a [Kubernetes Secret](./docs/installation.md#1-create-the-secret) for the values
+file's environment references before installing. For a new Portkey deployment, start from a
+[Portkey values example](./docs/installation.md#portkey-values) and choose the collections
+to enable. For LangSmith, follow the [LangSmith source guide](./docs/langsmith.md).
+
 Install from the published OCI chart on GHCR (tags omit the leading `v`, e.g. `8.0.6`): <!-- x-release-please-version -->
 
 <!-- x-release-please-start-version -->

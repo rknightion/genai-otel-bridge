@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.7](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.6...v8.0.7) (2026-12-27)
+
+
+### Documentation
+
+* link the Helm setup prerequisites ([#925](https://github.com/rknightion/genai-otel-bridge/issues/925)) ([1d88159](https://github.com/rknightion/genai-otel-bridge/commit/1d88159db55bd7d1095e87263394e440b664d0e6))
+
 ## [8.0.6](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.5...v8.0.6) (2026-12-27)
 
 

@@ -52,7 +52,7 @@ jobs:
       # the tailnet; a failure here is infrastructure, not the commit.
       - name: Mint a scoped release token
         id: bao
-        uses: rknightion/.github/.github/actions/broker-token@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
+        uses: rknightion/.github/.github/actions/broker-token@c878e450337539cd441bb26e35424fbbed28108d # v1.69.7
         with:
           permission-set: release-please-genai-otel-bridge
           tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}

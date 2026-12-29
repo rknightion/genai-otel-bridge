@@ -45,11 +45,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Gate the publish on CI actually being green for this exact commit. Runs whenever
-  # github.event_name is `push`: the edge path and the release-please call, whose event
-  # is the caller's push (github.sha there is the pushed commit). The auto-rc call
-  # (workflow_run, which only fires once CI has concluded green) and a manual dispatch
-  # skip it, so a `skipped` result lets publishing proceed without waiting.
+  # On a push, release-please waits for ci-success on the pushed commit (github.sha).
+  # Edge publishing and automatic release candidates call this workflow via workflow_run
+  # after CI succeeds, so they skip the wait. Manual runs (workflow_dispatch), whether
+  # direct or via release-please, also skip it. A skipped result lets publishing proceed.
   wait-for-ci:
     name: wait-for-ci-success
     if: github.event_name == 'push'

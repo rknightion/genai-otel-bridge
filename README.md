@@ -52,12 +52,12 @@ file's environment references before installing. For a new Portkey deployment, s
 [Portkey values example](./docs/installation.md#portkey-values) and choose the collections
 to enable. For LangSmith, follow the [LangSmith source guide](./docs/langsmith.md).
 
-Install from the published OCI chart on GHCR (tags omit the leading `v`, e.g. `8.0.8`): <!-- x-release-please-version -->
+Install from the published OCI chart on GHCR (tags omit the leading `v`, e.g. `8.0.9`): <!-- x-release-please-version -->
 
 <!-- x-release-please-start-version -->
 ```bash
 helm install genai-otel-bridge oci://ghcr.io/rknightion/charts/genai-otel-bridge \
-  --version 8.0.8 \
+  --version 8.0.9 \
   -f my-values.yaml
 ```
 <!-- x-release-please-end -->

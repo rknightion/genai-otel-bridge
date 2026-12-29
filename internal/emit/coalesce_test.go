@@ -3,6 +3,8 @@
 package emit
 
 import (
+	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -102,5 +104,52 @@ func TestCoalesceDPM_Empty(t *testing.T) {
 	out, capped := CoalesceDPM(nil, 1)
 	if capped != 0 || len(out) != 0 {
 		t.Fatalf("empty in → empty out; got capped=%d len=%d", capped, len(out))
+	}
+}
+
+func TestCoalesceDPM_PreservesSurvivorOrder(t *testing.T) {
+	base := time.Unix(0, 0).UTC()
+	tie := base.Add(40 * time.Second)
+	in := []model.Sample{
+		g("a", tie, 3, nil),
+		g("b", base.Add(35*time.Second), 5, nil),
+		g("a", tie, 2, nil), // Only this lower-value tie should be dropped.
+		g("c", base, 4, nil),
+		g("a", base.Add(50*time.Second), 1, nil),
+		g("b", base.Add(10*time.Second), 6, nil),
+	}
+	want := []model.Sample{in[0], in[1], in[3], in[4], in[5]}
+	out, capped := CoalesceDPM(in, 2)
+	if capped != 1 || !reflect.DeepEqual(out, want) {
+		t.Fatalf("got capped=%d, samples=%v; want capped=1, samples=%v", capped, out, want)
+	}
+}
+
+func TestCoalesceDPM_ReturnsInputWhenCollisionsFitCap(t *testing.T) {
+	base := time.Unix(0, 0).UTC()
+	in := []model.Sample{g("a", base, 1, nil), g("a", base.Add(time.Second), 2, nil)}
+	out, capped := CoalesceDPM(in, 2)
+	if capped != 0 || len(out) != len(in) || &out[0] != &in[0] {
+		t.Fatalf("expected original input slice and no drops; got capped=%d, samples=%v", capped, out)
+	}
+}
+
+func BenchmarkCoalesceDPMNoCollisions(b *testing.B) {
+	in := make([]model.Sample, 5000)
+	ts := time.Unix(0, 0).UTC()
+	for i := range in {
+		in[i] = g("requests_total", ts, 1, map[string]string{
+			"partition": strconv.Itoa(i), "operation": "generate", "status": "ok",
+			"model": "example", "provider": "example",
+		})
+	}
+	b.ReportAllocs()
+	var out []model.Sample
+	var capped int
+	for b.Loop() {
+		out, capped = CoalesceDPM(in, 1)
+	}
+	if capped != 0 || len(out) != len(in) || &out[0] != &in[0] {
+		b.Fatalf("expected original input slice and no drops; got capped=%d, len=%d", capped, len(out))
 	}
 }

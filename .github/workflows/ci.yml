@@ -1,5 +1,6 @@
 # GitHub Actions CI. This repo is canonical.
-# Gate + k3d e2e on every push/PR. The `ci-success` aggregator is the single required check.
+# Gate + k3d e2e on every pull request, and on a push whose tree no pull request tested. The `ci-success`
+# aggregator is the single required check.
 # Releases are automated by release-please.yml (which calls publish.yml) — NOT here.
 name: CI
 on:
@@ -23,10 +24,14 @@ jobs:
   # Fast paths (rknightion/.github docs/changes/README.md): a Renovate pull request that only moves
   # hub reusable workflow pins, a release-please pull request or a vend-sync pull request skips the
   # application suites gated on `needs.changes.outputs.app` below. Lint, security checks and
-  # ci-success always run. No `if:`: on any event but a pull request it answers app 'true'.
+  # ci-success always run. No `if:`: on any event but a pull request it answers app 'true'. On a push,
+  # tested_tree is 'true' only when the merged pull request already tested this exact tree; the suites
+  # then skip and warm-cache compiles in their place.
   changes:
     permissions:
       contents: read
+      pull-requests: read # tested_tree: the pull request this push merged
+      checks: read # and that pull request's check runs
     uses: rknightion/.github/.github/workflows/changes.yml@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
     with:
       version-files: |
@@ -47,6 +52,9 @@ jobs:
         .github/privacy/identifier-patterns.txt
         .grafana/Dockerfile
         .vended.json
+      tested-check: |
+        ci-success
+        test
 
   # Keep slow gate legs parallel. Build and acceptance share a runner, and acceptance still
   # reports separately if build fails. go vet is not a separate step: golangci-lint runs govet over
@@ -55,7 +63,7 @@ jobs:
   gate:
     name: ${{ matrix.name }}
     needs: [changes]
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -87,8 +95,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The test legs each own a build cache and are the only jobs that save one,
-      # at most once a day on main. Pull requests restore it.
+      # The test legs each own a build cache and save it, at most once a day on main (warm-cache
+      # saves it on a push that skips them). Pull requests restore it.
       - uses: rknightion/.github/.github/actions/setup-go@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
         if: matrix.go-cache-scope
         with:
@@ -125,6 +133,39 @@ jobs:
       - name: Acceptance tests
         if: ${{ !cancelled() && matrix.name == 'build and acceptance' && steps.setup-just.outcome == 'success' }}
         run: just test-acceptance
+
+  # The test and race legs of `gate` own the build caches. When a push skips them for a tested tree,
+  # this compiles the same packages so the caches are still saved. Not a check, so ci-success does
+  # not wait for it.
+  warm-cache:
+    name: warm ${{ matrix.scope }} build cache
+    needs: [changes]
+    if: needs.changes.outputs.tested_tree == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOFLAGS: -mod=readonly
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: test
+            run: just warm-cache
+          - scope: race
+            run: just warm-race-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: rknightion/.github/.github/actions/setup-go@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        with:
+          scope: ${{ matrix.scope }}
+          save: 'true'
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          # renovate: datasource=github-releases depName=casey/just
+          just-version: '1.60.0'
+      - run: ${{ matrix.run }}
 
   # Lint and hygiene always run, the fast paths included: the forbidden-words guard in hygiene scans
   # every tracked file, vended ones too, and only this job receives its term list.
@@ -184,6 +225,7 @@ jobs:
     if: >-
       (github.event_name == 'push' || github.event_name == 'pull_request')
       && needs.changes.outputs.app == 'true'
+      && needs.changes.outputs.tested_tree != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,7 +276,7 @@ jobs:
   # leg) because GitHub Actions does not support per-leg service containers on a shared matrix.
   dynamodb-backends:
     needs: [changes]
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -269,7 +311,7 @@ jobs:
     name: helm schema validate (kubeconform)
     needs: [changes]
     if: >-
-      needs.changes.outputs.app == 'true'
+      (needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true')
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
@@ -328,24 +370,40 @@ jobs:
           echo "A required job failed or was cancelled: ${RESULTS}"
           exit 1
       # A skipped job reports success. It counts as a pass only when changes succeeded and said the
-      # application suites need not run (rknightion/.github docs/changes/README.md). e2e is not listed:
-      # it skips itself on workflow_dispatch, where changes always says the suites must run.
+      # application suites need not run (rknightion/.github docs/changes/README.md): app 'false', or, on
+      # a push, tested_tree 'true'.
       - name: Fail if an application suite was skipped without a verdict
         env:
+          EVENT: ${{ github.event_name }}
           CHANGES: ${{ needs.changes.result }}
           APP: ${{ needs.changes.outputs.app }}
+          TESTED: ${{ needs.changes.outputs.tested_tree }}
+          E2E: ${{ needs.e2e.result }}
           SUITES: ${{ needs.gate.result }} ${{ needs.dynamodb-backends.result }} ${{ needs.helm-schema-validate.result }}
         run: |
           if [[ "$CHANGES" != success || ( "$APP" != true && "$APP" != false ) ]]; then
             echo "::error::changes gave no verdict (result $CHANGES, app '$APP')"
             exit 1
           fi
+          if [[ "$TESTED" != true && "$TESTED" != false ]]; then
+            echo "::error::changes gave no tested_tree verdict ('$TESTED')"
+            exit 1
+          fi
+          must_run="$APP"
+          if [[ "$EVENT" == push && "$TESTED" == true ]]; then
+            must_run=false
+          fi
           for result in $SUITES; do
-            if [[ "$APP" == true && "$result" != success ]]; then
+            if [[ "$must_run" == true && "$result" != success ]]; then
               echo "::error::the application suites had to run, and one ended $result"
               exit 1
             fi
           done
+          # e2e skips itself on workflow_dispatch.
+          if [[ "$must_run" == true && "$EVENT" != workflow_dispatch && "$E2E" != success ]]; then
+            echo "::error::e2e had to run, and it ended $E2E"
+            exit 1
+          fi
       # A skipped job reports success, so on a pull request the pull request checks must have
       # actually run and passed. Off a pull request they are skipped by design.
       - name: Fail if a pull request check did not run

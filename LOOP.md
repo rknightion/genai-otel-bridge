@@ -37,7 +37,7 @@ gh workflow run red-proof.yml -f ref="$ref" -f package=./internal/coordinate -f 
 
 ## Traps
 
-- Every push to `main` runs `publish.yml` (edge image and chart); a release PR merge tags and
+- Every green `CI` push to `main` runs `edge-publish.yml` (calling `publish.yml` for the edge image and chart); a release PR merge tags and
   publishes. Published artifacts carry no `v` prefix: use `X.Y.Z` in image references.
 - A clean local `just check` does not replace hosted CI. `tf-validate` self-skips without the IaC
   tools, and `forbidden-words` scans only built-in credential shapes without

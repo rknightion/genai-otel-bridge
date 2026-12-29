@@ -68,4 +68,78 @@ func TestReleaseWorkflowGuards(t *testing.T) {
 			t.Error("release-please concurrency must not extend to the workflow or publish job")
 		}
 	})
+
+	t.Run("edge publish CI gate", func(t *testing.T) {
+		var edge struct {
+			On struct {
+				Run struct {
+					Workflows []string
+					Types     []string
+					Branches  []string
+				} `yaml:"workflow_run"`
+			}
+			Jobs map[string]struct {
+				If          string
+				Uses        string
+				Permissions map[string]string
+				With        map[string]string
+			}
+		}
+		readWorkflow(t, "edge-publish.yml", &edge)
+		run := edge.On.Run
+		if !slices.Equal(run.Workflows, []string{"CI"}) || !slices.Equal(run.Types, []string{"completed"}) || !slices.Equal(run.Branches, []string{"main"}) {
+			t.Errorf("edge-publish must follow completed CI runs on main; trigger = %+v", run)
+		}
+		job, ok := edge.Jobs["edge"]
+		if !ok {
+			t.Fatal("edge-publish.yml must define an edge job")
+		}
+		if job.Uses != "./.github/workflows/publish.yml" {
+			t.Errorf("edge job uses = %q; want ./.github/workflows/publish.yml", job.Uses)
+		}
+		if job.Permissions["checks"] != "read" {
+			t.Errorf("edge job permissions.checks = %q; want read (required by publish.yml wait-for-ci)", job.Permissions["checks"])
+		}
+		predicate := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(job.If, "${{"), "}}"))
+		terms := strings.Split(predicate, "&&")
+		for i := range terms {
+			terms[i] = strings.TrimSpace(terms[i])
+		}
+		slices.Sort(terms)
+		want := []string{
+			"github.event.workflow_run.conclusion == 'success'",
+			"github.event.workflow_run.event == 'push'",
+			"github.event.workflow_run.head_repository.full_name == github.repository",
+		}
+		if !slices.Equal(terms, want) {
+			t.Errorf("edge-publish gate = %q; want %v", job.If, want)
+		}
+		if got := job.With["checkout_ref"]; got != "${{ github.event.workflow_run.head_sha }}" {
+			t.Errorf("edge-publish checkout_ref = %q; want tested workflow_run head_sha", got)
+		}
+
+		var publish struct {
+			On struct {
+				Push any `yaml:"push"`
+				Call struct {
+					Inputs map[string]struct {
+						Type string
+					} `yaml:"inputs"`
+				} `yaml:"workflow_call"`
+			}
+			Jobs map[string]struct {
+				With map[string]string
+			}
+		}
+		readWorkflow(t, "publish.yml", &publish)
+		if publish.On.Push != nil {
+			t.Error("publish.yml must not trigger directly on push (edge-publish.yml triggers on workflow_run)")
+		}
+		if publish.On.Call.Inputs["checkout_ref"].Type != "string" {
+			t.Error("publish.yml workflow_call must accept a string checkout_ref input")
+		}
+		if got := publish.Jobs["image"].With["checkout-ref"]; got != "${{ inputs.checkout_ref }}" {
+			t.Errorf("publish.yml image checkout-ref = %q; want ${{ inputs.checkout_ref }}", got)
+		}
+	})
 }

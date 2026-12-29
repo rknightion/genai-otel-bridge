@@ -1,0 +1,36 @@
+# Edge publisher: fires after CI completes green on main instead of starting on push
+# and holding a runner slot polling ci-success. Calls publish.yml with the exact tested
+# commit SHA so container-publish pins the checkout and tags the tested revision.
+name: edge-publish
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only push events from this repository pass the job gate below
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-publish
+  cancel-in-progress: false
+
+jobs:
+  edge:
+    name: edge (:main image)
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+      checks: read            # publish.yml's wait-for-ci job declares checks: read; a caller must
+                              # grant every called job's permissions even when that job is skipped
+    uses: ./.github/workflows/publish.yml
+    with:
+      checkout_ref: ${{ github.event.workflow_run.head_sha }}

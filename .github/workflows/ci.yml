@@ -15,9 +15,14 @@ on:
 permissions:
   contents: read
 
-# Cancel a superseded run on the same ref (rapid pushes / PR updates) to free runners.
+# A newer run can replace a pending run in the same group, even on main. Give release
+# pushes their own group because publish.yml waits for ci-success on that exact SHA.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: >-
+    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    startsWith(github.event.head_commit.message, 'chore(main): release ') &&
+    format('ci-{0}-release-{1}', github.workflow, github.sha) ||
+    format('ci-{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:

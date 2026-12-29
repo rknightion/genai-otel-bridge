@@ -1,6 +1,25 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.8](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.7...v8.0.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update go modules (non-major) ([#939](https://github.com/rknightion/genai-otel-bridge/issues/939)) ([ee98a04](https://github.com/rknightion/genai-otel-bridge/commit/ee98a045f3ee6cbc844984d84eeb686bf0eddfd3))
+
+
+### Performance
+
+* allocate coalescing state only when needed ([#948](https://github.com/rknightion/genai-otel-bridge/issues/948)) ([ef2727f](https://github.com/rknightion/genai-otel-bridge/commit/ef2727feed248fd49b83bfca38ebfad595fec620))
+
+
+### Build & CI
+
+* give release pushes their own concurrency group ([#947](https://github.com/rknightion/genai-otel-bridge/issues/947)) ([84f045b](https://github.com/rknightion/genai-otel-bridge/commit/84f045b96cf679dcfe5b83be8934ca9f16487c57))
+* skip suites on main when the pull request tested the same tree ([#944](https://github.com/rknightion/genai-otel-bridge/issues/944)) ([7066dd3](https://github.com/rknightion/genai-otel-bridge/commit/7066dd321745a85c3e7d50bb4b57b00ad8cbf8eb))
+* trigger edge publish via workflow_run and scope push security scans ([#945](https://github.com/rknightion/genai-otel-bridge/issues/945)) ([0f653a2](https://github.com/rknightion/genai-otel-bridge/commit/0f653a24c1d92db00b615821e8842a51c8a6bff6))
+
 ## [8.0.7](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.6...v8.0.7) (2026-12-27)
 
 

@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'Dockerfile*'
+      - '**/Dockerfile*'
       - '**/*.dockerfile'
       - '.dockerignore'
       - '.hadolint.yaml'

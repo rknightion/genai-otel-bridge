@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.9](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.8...v8.0.9) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update go modules (non-major) ([#950](https://github.com/rknightion/genai-otel-bridge/issues/950)) ([6c0a7cf](https://github.com/rknightion/genai-otel-bridge/commit/6c0a7cf5aca382e3b22e0e88bc59adc029a5fce5))
+
+
+### Documentation
+
+* distinguish edge and release CI waits in the publisher ([#952](https://github.com/rknightion/genai-otel-bridge/issues/952)) ([914958a](https://github.com/rknightion/genai-otel-bridge/commit/914958a20e5d709a33abb7c68713b80a6a74f37f))
+
 ## [8.0.8](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.7...v8.0.8) (2026-12-29)
 
 

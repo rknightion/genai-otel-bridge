@@ -69,6 +69,27 @@ func TestReleaseWorkflowGuards(t *testing.T) {
 		}
 	})
 
+	t.Run("release push CI concurrency", func(t *testing.T) {
+		var workflow struct {
+			Concurrency struct {
+				Group            string
+				CancelInProgress string `yaml:"cancel-in-progress"`
+			}
+		}
+		readWorkflow(t, "ci.yml", &workflow)
+		// Release publishing waits for this SHA's ci-success, so a later push must not replace its pending CI run.
+		const want = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && " +
+			"startsWith(github.event.head_commit.message, 'chore(main): release ') && " +
+			"format('ci-{0}-release-{1}', github.workflow, github.sha) || " +
+			"format('ci-{0}-{1}', github.workflow, github.ref) }}"
+		if got := workflow.Concurrency.Group; got != want {
+			t.Errorf("CI must give release pushes to main a SHA-scoped concurrency group; got %q", got)
+		}
+		if got := workflow.Concurrency.CancelInProgress; got != "${{ github.ref != 'refs/heads/main' }}" {
+			t.Errorf("CI must cancel in-progress runs only outside main; cancel-in-progress = %q", got)
+		}
+	})
+
 	t.Run("edge publish CI gate", func(t *testing.T) {
 		var edge struct {
 			On struct {

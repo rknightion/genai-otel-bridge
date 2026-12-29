@@ -4,8 +4,8 @@
 package emit
 
 import (
-	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,8 +17,8 @@ import (
 // STATELESS, intra-batch stage: it runs in schedule.LoopRunner.ProcessBatch BEFORE splitByBucket, so a
 // sub-minute / grouped source that produces several distinct-timestamp points inside one minute for one
 // series is collapsed before those points fan into separate per-bucket emits (each of which Mimir would
-// otherwise accept = >1DPM). Returns the surviving samples (input order preserved on the common no-op
-// path) and the count suppressed (counted via genai_otel_bridge_samples_capped_total, never silent).
+// otherwise accept = >1DPM). Returns the surviving samples in input order and the count suppressed
+// (counted via genai_otel_bridge_samples_capped_total, never silent).
 //
 // Why stateless / intra-batch is sufficient (no cross-batch seen-set on the gap-free path):
 //   - cross-batch same-minute re-emit is already prevented by bucket-settle + the forward-only,
@@ -44,17 +44,28 @@ func CoalesceDPM(samples []model.Sample, maxDPM int) (kept []model.Sample, cappe
 		series string
 		minute int64
 	}
-	groups := map[key][]int{}
+	type group struct {
+		first int
+		idxs  []int // includes first once a second sample joins the group
+	}
+	groups := make(map[key]group, len(samples))
 	for i, s := range samples {
 		k := key{seriesKey(s), s.Timestamp.Truncate(time.Minute).UnixNano()}
-		groups[k] = append(groups[k], i)
+		g, exists := groups[k]
+		switch {
+		case !exists:
+			g.first = i
+		case g.idxs == nil:
+			g.idxs = []int{g.first, i}
+		default:
+			g.idxs = append(g.idxs, i)
+		}
+		groups[k] = g
 	}
-	keep := make([]bool, len(samples))
-	for _, idxs := range groups {
+	var drop []bool
+	for _, g := range groups {
+		idxs := g.idxs
 		if len(idxs) <= maxDPM {
-			for _, i := range idxs {
-				keep[i] = true
-			}
 			continue
 		}
 		sort.SliceStable(idxs, func(a, b int) bool {
@@ -64,20 +75,20 @@ func CoalesceDPM(samples []model.Sample, maxDPM int) (kept []model.Sample, cappe
 			}
 			return samples[idxs[a]].Value > samples[idxs[b]].Value // deterministic tie-break
 		})
-		for j, i := range idxs {
-			if j < maxDPM {
-				keep[i] = true
-			} else {
-				capped++
-			}
+		if drop == nil {
+			drop = make([]bool, len(samples))
 		}
+		for _, i := range idxs[maxDPM:] {
+			drop[i] = true
+		}
+		capped += len(idxs) - maxDPM
 	}
 	if capped == 0 {
-		return samples, 0 // common case: no allocation, bytes unchanged downstream
+		return samples, 0 // common case: no new output slice
 	}
 	out := make([]model.Sample, 0, len(samples)-capped)
 	for i, s := range samples {
-		if keep[i] {
+		if !drop[i] {
 			out = append(out, s)
 		}
 	}
@@ -92,15 +103,39 @@ func CoalesceDPM(samples []model.Sample, maxDPM int) (kept []model.Sample, cappe
 // inside the FROZEN encoder; this one is a grouping key. They need only both be collision-safe, not
 // byte-identical. Keep both length-prefixed if either changes.
 func seriesKey(s model.Sample) string {
-	keys := make([]string, 0, len(s.Labels))
-	for k := range s.Labels {
+	var stackKeys [8]string
+	keys := stackKeys[:0]
+	if len(s.Labels) > len(stackKeys) {
+		keys = make([]string, 0, len(s.Labels))
+	}
+	size := lenPrefixedSize(s.Name) + lenPrefixedSize(s.Unit)
+	for k, v := range s.Labels {
 		keys = append(keys, k)
+		size += lenPrefixedSize(k) + lenPrefixedSize(v)
 	}
 	sort.Strings(keys)
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d:%s%d:%s", len(s.Name), s.Name, len(s.Unit), s.Unit)
+	b.Grow(size)
+	writeLenPrefixed(&b, s.Name)
+	writeLenPrefixed(&b, s.Unit)
 	for _, k := range keys {
-		fmt.Fprintf(&b, "%d:%s%d:%s", len(k), k, len(s.Labels[k]), s.Labels[k])
+		writeLenPrefixed(&b, k)
+		writeLenPrefixed(&b, s.Labels[k])
 	}
 	return b.String()
+}
+
+func lenPrefixedSize(s string) int {
+	size := len(s) + 2 // colon and at least one decimal digit
+	for n := len(s); n >= 10; n /= 10 {
+		size++
+	}
+	return size
+}
+
+func writeLenPrefixed(b *strings.Builder, s string) {
+	var prefix [20]byte
+	b.Write(strconv.AppendInt(prefix[:0], int64(len(s)), 10))
+	b.WriteByte(':')
+	b.WriteString(s)
 }

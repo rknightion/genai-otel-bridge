@@ -2,6 +2,23 @@ name: Docker Security
 on:
   push:
     branches: [main]
+    paths:
+      - 'Dockerfile*'
+      - '**/*.dockerfile'
+      - '.dockerignore'
+      - '.hadolint.yaml'
+      - '.trivyignore*'
+      - 'go.mod'
+      - 'go.sum'
+      - '**.go'
+      - 'deploy/**'
+      - 'scripts/notices.sh'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'tools/quint/package.json'
+      - 'tools/quint/package-lock.json'
+      - 'LICENSE'
+      - '.github/workflows/docker-security.yml'
   schedule:
     - cron: '21 5 * * 1'
   workflow_dispatch:

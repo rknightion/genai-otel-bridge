@@ -37,7 +37,7 @@ jobs:
       contents: read
       pull-requests: read # tested_tree: the pull request this push merged
       checks: read # and that pull request's check runs
-    uses: rknightion/.github/.github/workflows/changes.yml@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+    uses: rknightion/.github/.github/workflows/changes.yml@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
     with:
       version-files: |
         # release-please's extra-files: the chart's version and appVersion lines plus docs and
@@ -102,7 +102,7 @@ jobs:
           persist-credentials: false
       # The test legs each own a build cache and save it, at most once a day on main (warm-cache
       # saves it on a push that skips them). Pull requests restore it.
-      - uses: rknightion/.github/.github/actions/setup-go@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+      - uses: rknightion/.github/.github/actions/setup-go@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
         if: matrix.go-cache-scope
         with:
           scope: ${{ matrix.go-cache-scope }}
@@ -122,7 +122,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+      - uses: rknightion/.github/.github/actions/setup-uv@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
         if: matrix.python
       - run: uv sync --locked
         if: matrix.python
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rknightion/.github/.github/actions/setup-go@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+      - uses: rknightion/.github/.github/actions/setup-go@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
         with:
           scope: ${{ matrix.scope }}
           save: 'true'
@@ -199,7 +199,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=casey/just
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+      - uses: rknightion/.github/.github/actions/setup-uv@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
       - run: uv sync --locked
       # IaC toolchain for the `tf-validate` hygiene step: OpenTofu (tofu-native), tflint (correctness),
       # and checkov (AWS security posture). Only the hygiene leg needs them.
@@ -262,7 +262,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check the docs
-        uses: rknightion/.github/.github/actions/docs-check@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+        uses: rknightion/.github/.github/actions/docs-check@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
         with:
           settings-command: go run -mod=readonly ./internal/config/listsettings
           settings-pages: config-reference.md
@@ -271,7 +271,7 @@ jobs:
   secret-scan:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
     with:
       config_path: .betterleaks.toml
       trufflehog_exclude_detectors: URI
@@ -320,7 +320,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
     with:
       # This chart renders CRD kinds (ExternalSecret + SecretStore) that kubeconform has no
       # built-in schema for. Give it the schema rather than reaching for
@@ -340,7 +340,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
 
   # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
   zizmor:
@@ -348,7 +348,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@1b48bd732168330d665a6344efaa370ef6e7aceb # v1.70.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@1540ec6a98b6b366780abea2ff407b6bd034b3bd # v1.70.1
     with:
       enforce: true
 

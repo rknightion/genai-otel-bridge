@@ -22,6 +22,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     permissions:
       contents: write
@@ -29,8 +30,6 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-      checks: read            # publish.yml's wait-for-ci job declares checks: read; a caller must
-                              # grant every called job's permissions even when that job is skipped
     uses: ./.github/workflows/publish.yml
     with:
       checkout_ref: ${{ github.event.workflow_run.head_sha }}

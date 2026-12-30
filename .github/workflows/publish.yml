@@ -1,14 +1,11 @@
 # Publish the multi-arch image + Helm chart to GHCR via the shared rknightion
 # container-publish reusable (native amd64+arm64 matrix, cosign signing, provenance,
 # syft SPDX+CycloneDX SBOM, Trivy, OCI Helm chart publish). Triggers: called by
-# edge-publish.yml (workflow_run, fired after CI completes green on main, passing
-# checkout_ref for the tested commit), called by release-please.yml when a release is
-# created (release_tag set), called by auto-rc.yml for a release candidate, and
-# workflow_dispatch-able (empty release_tag = edge :main test build, or a tag to
-# re-publish). In a called workflow github.event_name is the caller's event, so the
-# release-please call (a push) waits for ci-success via wait-for-ci; the edge-publish
-# and auto-rc calls (workflow_run, fired after CI concluded green) and a manual
-# dispatch skip the wait.
+# edge-publish.yml (workflow_run after CI completes green on main), called by
+# release-publish.yml (workflow_run after CI and release-please succeed on main),
+# called by auto-rc.yml for a release candidate, and workflow_dispatch-able (empty
+# release_tag = edge :main test build, or a tag to re-publish). Callers gate on CI
+# before invoking this workflow, so it never holds a runner polling ci-success.
 name: publish
 
 on:
@@ -24,7 +21,7 @@ on:
         type: boolean
         default: false
       checkout_ref:
-        description: "Trusted caller-selected commit SHA for edge builds; empty uses release_tag or event ref"
+        description: "Trusted caller-selected commit SHA; empty uses release_tag or event ref"
         required: false
         type: string
         default: ""
@@ -39,66 +36,18 @@ on:
 permissions:
   contents: read
 
-# A release merge runs this workflow twice for one commit: edge-publish.yml (passing
-# checkout_ref for the tested commit) and release-please.yml (push event, github.sha).
-# Both push to the same image repository and both write the :main tags, so they take
-# turns on commit-<sha>, never cancelling. Any other path (auto-rc or workflow_dispatch)
-# gets a group of its own run_id so a third arrival never cancels a pending member.
+# A release merge runs this workflow twice for one commit: edge-publish.yml (empty
+# release_tag) and release-publish.yml (release_tag set), both passing checkout_ref
+# for the verified commit. Both push to the same image repository and write the :main
+# tags, so they take turns on commit-<sha>, never cancelling. Any other path (auto-rc
+# or workflow_dispatch) gets a group of its own run_id so a third arrival never
+# cancels a pending member.
 concurrency:
-  group: publish-${{ github.event_name == 'push' && format('commit-{0}', github.sha) || (inputs.checkout_ref != '' && format('commit-{0}', inputs.checkout_ref) || format('run-{0}', github.run_id)) }}
+  group: publish-${{ inputs.checkout_ref != '' && format('commit-{0}', inputs.checkout_ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
-  # On a push, release-please waits for ci-success on the pushed commit (github.sha).
-  # Edge publishing and automatic release candidates call this workflow via workflow_run
-  # after CI succeeds, so they skip the wait. Manual runs (workflow_dispatch), whether
-  # direct or via release-please, also skip it. A skipped result lets publishing proceed.
-  wait-for-ci:
-    name: wait-for-ci-success
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      checks: read
-    steps:
-      - name: Poll the ci-success check for this commit
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          echo "Waiting for the ci-success check on ${SHA}..."
-          for i in $(seq 1 90); do
-            # One request, filtered server-side by name: an unfiltered list is paged at
-            # 30 and this commit can carry more check runs than that, and reading status
-            # and conclusion from two requests can see a check complete in between.
-            if ! state=$(gh api \
-              "repos/${REPO}/commits/${SHA}/check-runs?check_name=ci-success&per_page=100" \
-              --jq '[.check_runs[]] | last | "\(.status // "") \(.conclusion // "")"'); then
-              echo "check-runs request failed; sleeping 30s (${i}/90)"
-              sleep 30
-              continue
-            fi
-            read -r status conclusion <<< "${state}"
-            if [ "${status}" = "completed" ]; then
-              echo "ci-success conclusion: ${conclusion}"
-              if [ "${conclusion}" = "success" ]; then
-                exit 0
-              fi
-              echo "ci-success did not succeed (conclusion=${conclusion}) — refusing to publish"
-              exit 1
-            fi
-            echo "ci-success not yet completed (status=${status:-not started}); sleeping 30s (${i}/90)"
-            sleep 30
-          done
-          echo "Timed out waiting for ci-success to complete"
-          exit 1
-
   image:
-    needs: [wait-for-ci]
-    if: always() && (needs.wait-for-ci.result == 'success' || needs.wait-for-ci.result == 'skipped')
     permissions:
       contents: write        # SBOMs + chart attached to the release (when release_tag set)
       packages: write
@@ -116,11 +65,7 @@ jobs:
   # go-licenses third-party notices (Go-specific; migrates to the shared binaries
   # reusable later). Releases only.
   notices:
-    needs: [wait-for-ci]
-    if: >-
-      always() &&
-      (needs.wait-for-ci.result == 'success' || needs.wait-for-ci.result == 'skipped') &&
-      inputs.release_tag != ''
+    if: inputs.release_tag != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -129,7 +74,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.release_tag }}
+          ref: ${{ inputs.checkout_ref || inputs.release_tag }}
           persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

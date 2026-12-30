@@ -1,10 +1,10 @@
 # Release automation. On every push to main, release-please maintains a "release PR" that accrues
 # changes and, from the Conventional Commits since the last release, computes the next semver and
-# updates CHANGELOG.md + deploy/helm/Chart.yaml (version + appVersion). Merging that PR tags vX.Y.Z,
-# creates the GitHub Release (notes = that version's changelog section), and triggers the publish below.
+# updates CHANGELOG.md + deploy/helm/Chart.yaml (version + appVersion). Merging that PR tags vX.Y.Z
+# and creates the GitHub Release (notes = that version's changelog section); release-publish.yml
+# then verifies push-to-main CI (ci-success) and calls publish.yml without holding a runner waiting.
 #
-# NB: publish runs HERE, gated on release_created, not from a v* tag-push event, so the release image
-# and chart come from this same run. The release PR is opened with a short-lived GitHub App installation
+# The release PR is opened with a short-lived GitHub App installation
 # token minted for this repository (the broker-token step below), not with GITHUB_TOKEN, so CI runs on it
 # like any other pull request. Merge it once ci-success is green, as for any other pull request; its
 # content (changelog + version bump) was already validated when the underlying commits landed.
@@ -64,21 +64,3 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           token: ${{ steps.bao.outputs.token }}
-
-  # Build + push the image and chart for the freshly-created tag. Same run as the merge that created it.
-  publish:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
-    uses: ./.github/workflows/publish.yml
-    permissions:
-      contents: write        # attach SBOMs + third-party notices + chart to the GitHub Release
-      packages: write
-      id-token: write         # cosign keyless signing + provenance attestation
-      attestations: write
-      security-events: write  # Trivy SARIF upload
-      checks: read            # publish.yml's wait-for-ci job reads the ci-success check. It runs on
-                              # this path: in a called workflow github.event_name is the caller's
-                              # (push). A called workflow's job perms must be within the caller's
-                              # grant or the whole run dies at startup (startup_failure).
-    with:
-      release_tag: ${{ needs.release-please.outputs.tag_name }}

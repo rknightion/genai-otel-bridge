@@ -1,0 +1,208 @@
+# Stable release publisher: fires when CI or release-please completes on main instead of
+# holding a runner polling ci-success. Checks that a stable release tag peels to the exact
+# workflow_run head_sha and that push-to-main CI (and its ci-success check) succeeded for
+# that same SHA before calling publish.yml.
+name: release-publish
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only default-branch pushes and release-please workflow_dispatch from this repository pass the job gate below; check never checks out code
+    workflows: [CI, release-please]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-publish-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: verify release and ci-success
+    # Only accept successful runs on main from this repository. CI must come from a push
+    # (never a pull request or fork); release-please may also come from workflow_dispatch
+    # (for example when arm-automerge dispatches it after merging the release PR).
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (
+        github.event.workflow_run.event == 'push' ||
+        (github.event.workflow_run.path == '.github/workflows/release-please.yml' && github.event.workflow_run.event == 'workflow_dispatch')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      publish: ${{ steps.verify.outputs.publish }}
+      release_tag: ${{ steps.verify.outputs.release_tag }}
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - name: Verify stable release tag and ci-success for this commit
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_PATH: ${{ github.event.workflow_run.path }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::unexpected workflow_run head_sha: ${SHA}"
+            exit 1
+          fi
+          if [ "${TRIGGER_PATH}" != ".github/workflows/ci.yml" ] && [ "${TRIGGER_PATH}" != ".github/workflows/release-please.yml" ]; then
+            echo "::error::unexpected triggering workflow path: ${TRIGGER_PATH}"
+            exit 1
+          fi
+
+          repo_name="${REPO##*/}"
+
+          # Find stable (non-draft, non-prerelease) releases whose target_commitish matches SHA.
+          # Filtering target_commitish avoids tag lookups on non-release pushes; peeling the
+          # actual git tag ref below rejects a tag that moved to a different commit.
+          candidates="$(gh api "repos/${REPO}/releases?per_page=100" \
+            | jq -r --arg sha "${SHA}" '
+              [.[]
+                | select(.draft == false and .prerelease == false)
+                | select(.tag_name | test("\\Av[0-9]+\\.[0-9]+\\.[0-9]+\\z"))
+                | select(.target_commitish == $sha)
+                | .tag_name]
+              | .[]')"
+
+          matched_tag=""
+          while IFS= read -r tag; do
+            [ -n "${tag}" ] || continue
+            if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::warning::skipping release with unexpected tag format: ${tag}"
+              continue
+            fi
+            ref_json="$(gh api "repos/${REPO}/git/ref/tags/${tag}")"
+            obj_type="$(printf '%s' "${ref_json}" | jq -r '.object.type')"
+            obj_sha="$(printf '%s' "${ref_json}" | jq -r '.object.sha')"
+            if [ "${obj_type}" = "tag" ]; then
+              tag_json="$(gh api "repos/${REPO}/git/tags/${obj_sha}")"
+              obj_type="$(printf '%s' "${tag_json}" | jq -r '.object.type')"
+              obj_sha="$(printf '%s' "${tag_json}" | jq -r '.object.sha')"
+            fi
+            if [ "${obj_type}" != "commit" ] || [ "${obj_sha}" != "${SHA}" ]; then
+              echo "::warning::skipping release ${tag}: tag resolves to ${obj_type}:${obj_sha}, not commit:${SHA}"
+              continue
+            fi
+            if [ -n "${matched_tag}" ]; then
+              echo "::error::multiple stable release tags (${matched_tag}, ${tag}) point to ${SHA}"
+              exit 1
+            fi
+            matched_tag="${tag}"
+          done <<< "${candidates}"
+
+          if [ -z "${matched_tag}" ]; then
+            echo "No stable release tag points to ${SHA}; nothing to publish."
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Skip if all expected release assets are already uploaded so back-to-back CI and
+          # release-please completions do not double-publish. Manual publish.yml dispatch
+          # bypasses this check and always re-publishes.
+          version="${matched_tag#v}"
+          matched_assets="$(gh api "repos/${REPO}/releases/tags/${matched_tag}" | jq -r '.assets[].name')"
+          missing=false
+          for asset in \
+            "THIRD_PARTY_NOTICES.md" \
+            "${repo_name}.spdx.json" \
+            "${repo_name}.cdx.json" \
+            "${repo_name}-${version}.tgz"; do
+            if ! grep -Fxq "${asset}" <<< "${matched_assets}"; then
+              missing=true
+              break
+            fi
+          done
+          if [ "${missing}" = "false" ]; then
+            echo "Release ${matched_tag} already has all expected assets; skipping."
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Check once (no polling) that the latest push-to-main CI run for SHA succeeded and
+          # its ci-success check passed. If release-please finishes before CI completes, exit
+          # cleanly and let CI's workflow_run trigger the publish when it finishes.
+          ci_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push&branch=main&per_page=100" \
+            | jq -c --arg sha "${SHA}" --arg repo "${REPO}" '
+              [.workflow_runs[]
+                | select(.head_sha == $sha and .event == "push" and .head_branch == "main" and .head_repository.full_name == $repo)]
+              | sort_by(.run_started_at, .id) | last // empty')"
+
+          if [ -z "${ci_run}" ]; then
+            if [ "${TRIGGER_PATH}" = ".github/workflows/release-please.yml" ]; then
+              echo "No push-to-main CI run found yet for ${SHA}; deferring to CI completion."
+              echo "publish=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "::error::no push-to-main CI run found for ${SHA}"
+            exit 1
+          fi
+
+          ci_status="$(printf '%s' "${ci_run}" | jq -r '.status // ""')"
+          ci_conclusion="$(printf '%s' "${ci_run}" | jq -r '.conclusion // ""')"
+          suite_id="$(printf '%s' "${ci_run}" | jq -r '.check_suite_id // ""')"
+
+          if [ "${ci_status}" != "completed" ]; then
+            if [ "${TRIGGER_PATH}" = ".github/workflows/release-please.yml" ]; then
+              echo "Push-to-main CI for ${SHA} is ${ci_status:-unknown}; deferring to CI completion."
+              echo "publish=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "::error::push-to-main CI run for ${SHA} is not completed (status=${ci_status:-unknown})"
+            exit 1
+          fi
+
+          if [ "${ci_conclusion}" != "success" ]; then
+            echo "::error::push-to-main CI run for ${SHA} did not succeed (conclusion=${ci_conclusion:-missing}) - refusing to publish ${matched_tag}"
+            exit 1
+          fi
+
+          if [[ ! "${suite_id}" =~ ^[0-9]+$ ]]; then
+            echo "::error::invalid check_suite_id for CI run on ${SHA}: ${suite_id}"
+            exit 1
+          fi
+
+          check_run="$(gh api "repos/${REPO}/check-suites/${suite_id}/check-runs?check_name=ci-success&per_page=100" \
+            | jq -c --arg sha "${SHA}" '
+              [.check_runs[]
+                | select(.app.slug == "github-actions" and .head_sha == $sha and .name == "ci-success")]
+              | sort_by(.id) | last // empty')"
+
+          check_status="$(printf '%s' "${check_run}" | jq -r '.status // ""')"
+          check_conclusion="$(printf '%s' "${check_run}" | jq -r '.conclusion // ""')"
+
+          if [ "${check_status}" != "completed" ] || [ "${check_conclusion}" != "success" ]; then
+            echo "::error::ci-success check for ${SHA} did not succeed (status=${check_status:-missing}, conclusion=${check_conclusion:-missing}) - refusing to publish ${matched_tag}"
+            exit 1
+          fi
+
+          {
+            echo "publish=true"
+            echo "release_tag=${matched_tag}"
+            echo "sha=${SHA}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Verified ${matched_tag} at ${SHA} with passing push-to-main CI (ci-success=success)."
+
+  publish:
+    name: release
+    needs: [check]
+    if: needs.check.outputs.publish == 'true'
+    permissions:
+      contents: write        # attach SBOMs + third-party notices + chart to the GitHub Release
+      packages: write
+      id-token: write        # cosign keyless signing + provenance attestation
+      attestations: write
+      security-events: write # Trivy SARIF upload
+    uses: ./.github/workflows/publish.yml
+    with:
+      release_tag: ${{ needs.check.outputs.release_tag }}
+      checkout_ref: ${{ needs.check.outputs.sha }}

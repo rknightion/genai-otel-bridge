@@ -1,7 +1,7 @@
 # GitHub Actions CI. This repo is canonical.
 # Gate + k3d e2e on every pull request, and on a push whose tree no pull request tested. The `ci-success`
 # aggregator is the single required check.
-# Releases are automated by release-please.yml (which calls publish.yml) — NOT here.
+# Releases are tagged by release-please.yml and published by release-publish.yml (NOT here).
 name: CI
 on:
   push:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 # A newer run can replace a pending run in the same group, even on main. Give release
-# pushes their own group because publish.yml waits for ci-success on that exact SHA.
+# pushes their own group because release-publish.yml checks ci-success on that exact SHA.
 concurrency:
   group: >-
     ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&

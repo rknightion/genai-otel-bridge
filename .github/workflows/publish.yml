@@ -19,6 +19,10 @@ on:
         required: false
         type: string
         default: ""
+      require-draft:
+        description: "Only attach release assets to a draft"
+        type: boolean
+        default: false
       checkout_ref:
         description: "Trusted caller-selected commit SHA for edge builds; empty uses release_tag or event ref"
         required: false
@@ -105,6 +109,7 @@ jobs:
     with:
       release-tag: ${{ inputs.release_tag }}
       checkout-ref: ${{ inputs.checkout_ref }}
+      require-draft: ${{ inputs.require-draft || false }}
       trivy-ignore-unfixed: true
       helm-chart-path: deploy/helm
 
@@ -139,6 +144,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          REQUIRE_DRAFT: ${{ inputs.require-draft || false }}
         run: |
+          set -euo pipefail
           just notices
+          if [ "$REQUIRE_DRAFT" = true ]; then
+            test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          fi
           gh release upload "${RELEASE_TAG}" THIRD_PARTY_NOTICES.md --clobber

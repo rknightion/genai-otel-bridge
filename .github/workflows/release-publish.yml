@@ -1,7 +1,9 @@
 # Stable release publisher: fires when CI or release-please completes on main instead of
-# holding a runner polling ci-success. Checks that a stable release tag peels to the exact
-# workflow_run head_sha and that push-to-main CI (and its ci-success check) succeeded for
-# that same SHA before calling publish.yml.
+# holding a runner polling ci-success. On CI completions, checks only releases targeting
+# head_sha. On release-please completions (including workflow_dispatch retries after main
+# advanced), discovers releases published during that run, peels each tag ref to its commit
+# SHA, and verifies push-to-main CI (and ci-success) for that peeled commit before calling
+# publish.yml.
 name: release-publish
 
 on:
@@ -48,6 +50,8 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           TRIGGER_PATH: ${{ github.event.workflow_run.path }}
+          TRIGGER_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          TRIGGER_UPDATED_AT: ${{ github.event.workflow_run.updated_at }}
         run: |
           set -euo pipefail
 
@@ -59,23 +63,44 @@ jobs:
             echo "::error::unexpected triggering workflow path: ${TRIGGER_PATH}"
             exit 1
           fi
+          if [ "${TRIGGER_PATH}" = ".github/workflows/release-please.yml" ]; then
+            iso_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+            if [[ ! "${TRIGGER_CREATED_AT}" =~ $iso_re ]] || [[ ! "${TRIGGER_UPDATED_AT}" =~ $iso_re ]]; then
+              echo "::error::unexpected workflow_run timestamps: created_at=${TRIGGER_CREATED_AT} updated_at=${TRIGGER_UPDATED_AT}"
+              exit 1
+            fi
+          fi
 
           repo_name="${REPO##*/}"
 
-          # Find stable (non-draft, non-prerelease) releases whose target_commitish matches SHA.
-          # Filtering target_commitish avoids tag lookups on non-release pushes; peeling the
-          # actual git tag ref below rejects a tag that moved to a different commit.
+          # On CI completion, only inspect stable releases targeting head_sha. On release-please
+          # completion (which can tag an earlier merged release PR after main advanced), inspect
+          # stable releases published during that run so older unpublished releases are untouched.
+          # Always peel the git tag ref below and verify CI against the peeled commit SHA.
           candidates="$(gh api "repos/${REPO}/releases?per_page=100" \
-            | jq -r --arg sha "${SHA}" '
+            | jq -r \
+              --arg trigger "${TRIGGER_PATH}" \
+              --arg sha "${SHA}" \
+              --arg since "${TRIGGER_CREATED_AT}" \
+              --arg until "${TRIGGER_UPDATED_AT}" '
               [.[]
                 | select(.draft == false and .prerelease == false)
                 | select(.tag_name | test("\\Av[0-9]+\\.[0-9]+\\.[0-9]+\\z"))
-                | select(.target_commitish == $sha)
-                | .tag_name]
+                | select(
+                    if $trigger == ".github/workflows/ci.yml" then
+                      .target_commitish == $sha
+                    else
+                      (.published_at != null)
+                      and ((.published_at | fromdateiso8601) >= ($since | fromdateiso8601))
+                      and ((.published_at | fromdateiso8601) <= ($until | fromdateiso8601))
+                    end
+                  )
+                | [.tag_name, (.target_commitish // "")] | @tsv]
               | .[]')"
 
           matched_tag=""
-          while IFS= read -r tag; do
+          target_sha=""
+          while IFS=$'\t' read -r tag target_commitish; do
             [ -n "${tag}" ] || continue
             if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::warning::skipping release with unexpected tag format: ${tag}"
@@ -89,19 +114,28 @@ jobs:
               obj_type="$(printf '%s' "${tag_json}" | jq -r '.object.type')"
               obj_sha="$(printf '%s' "${tag_json}" | jq -r '.object.sha')"
             fi
-            if [ "${obj_type}" != "commit" ] || [ "${obj_sha}" != "${SHA}" ]; then
-              echo "::warning::skipping release ${tag}: tag resolves to ${obj_type}:${obj_sha}, not commit:${SHA}"
+            if [ "${obj_type}" != "commit" ] || [[ ! "${obj_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::warning::skipping release ${tag}: tag resolves to ${obj_type}:${obj_sha}, not a commit"
+              continue
+            fi
+            if [ "${TRIGGER_PATH}" = ".github/workflows/ci.yml" ] && [ "${obj_sha}" != "${SHA}" ]; then
+              echo "::warning::skipping release ${tag}: tag resolves to ${obj_sha}, not ${SHA}"
+              continue
+            fi
+            if [[ "${target_commitish}" =~ ^[0-9a-f]{40}$ ]] && [ "${obj_sha}" != "${target_commitish}" ]; then
+              echo "::warning::skipping release ${tag}: tag resolves to ${obj_sha}, not target_commitish ${target_commitish}"
               continue
             fi
             if [ -n "${matched_tag}" ]; then
-              echo "::error::multiple stable release tags (${matched_tag}, ${tag}) point to ${SHA}"
+              echo "::error::multiple stable release tags (${matched_tag}, ${tag}) matched this run"
               exit 1
             fi
             matched_tag="${tag}"
+            target_sha="${obj_sha}"
           done <<< "${candidates}"
 
           if [ -z "${matched_tag}" ]; then
-            echo "No stable release tag points to ${SHA}; nothing to publish."
+            echo "No matching stable release found; nothing to publish."
             echo "publish=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
@@ -128,22 +162,22 @@ jobs:
             exit 0
           fi
 
-          # Check once (no polling) that the latest push-to-main CI run for SHA succeeded and
-          # its ci-success check passed. If release-please finishes before CI completes, exit
+          # Check once (no polling) that the latest push-to-main CI run for target_sha succeeded
+          # and its ci-success check passed. If release-please finishes before CI completes, exit
           # cleanly and let CI's workflow_run trigger the publish when it finishes.
-          ci_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push&branch=main&per_page=100" \
-            | jq -c --arg sha "${SHA}" --arg repo "${REPO}" '
+          ci_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${target_sha}&event=push&branch=main&per_page=100" \
+            | jq -c --arg sha "${target_sha}" --arg repo "${REPO}" '
               [.workflow_runs[]
                 | select(.head_sha == $sha and .event == "push" and .head_branch == "main" and .head_repository.full_name == $repo)]
               | sort_by(.run_started_at, .id) | last // empty')"
 
           if [ -z "${ci_run}" ]; then
             if [ "${TRIGGER_PATH}" = ".github/workflows/release-please.yml" ]; then
-              echo "No push-to-main CI run found yet for ${SHA}; deferring to CI completion."
+              echo "No push-to-main CI run found yet for ${target_sha}; deferring to CI completion."
               echo "publish=false" >> "${GITHUB_OUTPUT}"
               exit 0
             fi
-            echo "::error::no push-to-main CI run found for ${SHA}"
+            echo "::error::no push-to-main CI run found for ${target_sha}"
             exit 1
           fi
 
@@ -153,26 +187,26 @@ jobs:
 
           if [ "${ci_status}" != "completed" ]; then
             if [ "${TRIGGER_PATH}" = ".github/workflows/release-please.yml" ]; then
-              echo "Push-to-main CI for ${SHA} is ${ci_status:-unknown}; deferring to CI completion."
+              echo "Push-to-main CI for ${target_sha} is ${ci_status:-unknown}; deferring to CI completion."
               echo "publish=false" >> "${GITHUB_OUTPUT}"
               exit 0
             fi
-            echo "::error::push-to-main CI run for ${SHA} is not completed (status=${ci_status:-unknown})"
+            echo "::error::push-to-main CI run for ${target_sha} is not completed (status=${ci_status:-unknown})"
             exit 1
           fi
 
           if [ "${ci_conclusion}" != "success" ]; then
-            echo "::error::push-to-main CI run for ${SHA} did not succeed (conclusion=${ci_conclusion:-missing}) - refusing to publish ${matched_tag}"
+            echo "::error::push-to-main CI run for ${target_sha} did not succeed (conclusion=${ci_conclusion:-missing}) - refusing to publish ${matched_tag}"
             exit 1
           fi
 
           if [[ ! "${suite_id}" =~ ^[0-9]+$ ]]; then
-            echo "::error::invalid check_suite_id for CI run on ${SHA}: ${suite_id}"
+            echo "::error::invalid check_suite_id for CI run on ${target_sha}: ${suite_id}"
             exit 1
           fi
 
           check_run="$(gh api "repos/${REPO}/check-suites/${suite_id}/check-runs?check_name=ci-success&per_page=100" \
-            | jq -c --arg sha "${SHA}" '
+            | jq -c --arg sha "${target_sha}" '
               [.check_runs[]
                 | select(.app.slug == "github-actions" and .head_sha == $sha and .name == "ci-success")]
               | sort_by(.id) | last // empty')"
@@ -181,16 +215,16 @@ jobs:
           check_conclusion="$(printf '%s' "${check_run}" | jq -r '.conclusion // ""')"
 
           if [ "${check_status}" != "completed" ] || [ "${check_conclusion}" != "success" ]; then
-            echo "::error::ci-success check for ${SHA} did not succeed (status=${check_status:-missing}, conclusion=${check_conclusion:-missing}) - refusing to publish ${matched_tag}"
+            echo "::error::ci-success check for ${target_sha} did not succeed (status=${check_status:-missing}, conclusion=${check_conclusion:-missing}) - refusing to publish ${matched_tag}"
             exit 1
           fi
 
           {
             echo "publish=true"
             echo "release_tag=${matched_tag}"
-            echo "sha=${SHA}"
+            echo "sha=${target_sha}"
           } >> "${GITHUB_OUTPUT}"
-          echo "Verified ${matched_tag} at ${SHA} with passing push-to-main CI (ci-success=success)."
+          echo "Verified ${matched_tag} at ${target_sha} with passing push-to-main CI (ci-success=success)."
 
   publish:
     name: release

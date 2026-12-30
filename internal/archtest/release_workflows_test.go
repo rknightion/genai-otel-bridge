@@ -294,13 +294,21 @@ func TestReleaseWorkflowGuards(t *testing.T) {
 			sha      = "1111111111111111111111111111111111111111"
 			otherSHA = "2222222222222222222222222222222222222222"
 			tagObj   = "3333333333333333333333333333333333333333"
+			newerSHA = "4444444444444444444444444444444444444444"
+			created  = "2026-12-30T10:00:00Z"
+			updated  = "2026-12-30T10:02:00Z"
+			inRun    = "2026-12-30T10:01:00Z"
+			oldTime  = "2026-12-27T02:28:00Z"
 		)
 		script := check.Steps[0].Run
 		baseAssets := `[]`
 		allAssets := `[{"name":"THIRD_PARTY_NOTICES.md"},{"name":"demo.spdx.json"},{"name":"demo.cdx.json"},{"name":"demo-1.2.3.tgz"}]`
+		defaultReleases := fmt.Sprintf(`[{"tag_name":"v1.2.3","draft":false,"prerelease":false,"target_commitish":%q,"published_at":%q}]`, sha, inRun)
 		cases := []struct {
 			name        string
 			triggerPath string
+			headSHA     string
+			releases    string
 			tagRef      string
 			tagObject   string
 			assets      string
@@ -309,6 +317,7 @@ func TestReleaseWorkflowGuards(t *testing.T) {
 			wantErr     bool
 			wantPublish string
 			wantTag     string
+			wantSHA     string
 		}{
 			{
 				name:        "CI success publishes matching release",
@@ -337,6 +346,41 @@ func TestReleaseWorkflowGuards(t *testing.T) {
 				checkRuns:   fmt.Sprintf(`{"check_runs":[{"id":10,"name":"ci-success","head_sha":%q,"status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`, sha),
 				wantPublish: "true",
 				wantTag:     "v1.2.3",
+			},
+			{
+				name:        "release-please on newer head_sha publishes earlier release verified on peeled SHA",
+				triggerPath: ".github/workflows/release-please.yml",
+				headSHA:     newerSHA,
+				tagRef:      fmt.Sprintf(`{"object":{"type":"commit","sha":%q}}`, sha),
+				assets:      baseAssets,
+				ciRuns:      fmt.Sprintf(`{"workflow_runs":[{"id":1,"head_sha":%q,"event":"push","head_branch":"main","head_repository":{"full_name":"owner/demo"},"run_started_at":"2026-01-01T00:00:00Z","status":"completed","conclusion":"success","check_suite_id":42}]}`, sha),
+				checkRuns:   fmt.Sprintf(`{"check_runs":[{"id":10,"name":"ci-success","head_sha":%q,"status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`, sha),
+				wantPublish: "true",
+				wantTag:     "v1.2.3",
+				wantSHA:     sha,
+			},
+			{
+				name:        "release-please on newer head_sha refuses earlier release with failed CI",
+				triggerPath: ".github/workflows/release-please.yml",
+				headSHA:     newerSHA,
+				tagRef:      fmt.Sprintf(`{"object":{"type":"commit","sha":%q}}`, sha),
+				assets:      baseAssets,
+				ciRuns:      fmt.Sprintf(`{"workflow_runs":[{"id":1,"head_sha":%q,"event":"push","head_branch":"main","head_repository":{"full_name":"owner/demo"},"run_started_at":"2026-01-01T00:00:00Z","status":"completed","conclusion":"failure","check_suite_id":42}]}`, sha),
+				wantErr:     true,
+			},
+			{
+				name:        "release-please ignores older unpublished release outside run window",
+				triggerPath: ".github/workflows/release-please.yml",
+				headSHA:     newerSHA,
+				releases:    fmt.Sprintf(`[{"tag_name":"v1.2.2","draft":false,"prerelease":false,"target_commitish":%q,"published_at":%q}]`, otherSHA, oldTime),
+				wantPublish: "false",
+			},
+			{
+				name:        "release-please skips tag moved away from target_commitish",
+				triggerPath: ".github/workflows/release-please.yml",
+				headSHA:     newerSHA,
+				tagRef:      fmt.Sprintf(`{"object":{"type":"commit","sha":%q}}`, otherSHA),
+				wantPublish: "false",
 			},
 			{
 				name:        "failed CI is refused",
@@ -396,6 +440,18 @@ func TestReleaseWorkflowGuards(t *testing.T) {
 				if err := os.MkdirAll(binDir, 0o700); err != nil {
 					t.Fatal(err)
 				}
+				releases := tc.releases
+				if releases == "" {
+					releases = defaultReleases
+				}
+				headSHA := tc.headSHA
+				if headSHA == "" {
+					headSHA = sha
+				}
+				wantSHA := tc.wantSHA
+				if wantSHA == "" {
+					wantSHA = sha
+				}
 				shim := fmt.Sprintf(`#!/usr/bin/env bash
 set -euo pipefail
 if [ "${1:-}" != "api" ]; then
@@ -420,7 +476,7 @@ case "${2:-}" in
     exit 1 ;;
 esac
 `,
-					fmt.Sprintf(`[{"tag_name":"v1.2.3","draft":false,"prerelease":false,"target_commitish":%q}]`, sha),
+					releases,
 					tc.tagRef,
 					tagObj,
 					tc.tagObject,
@@ -438,8 +494,10 @@ esac
 					"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 					"GITHUB_OUTPUT=" + outFile,
 					"REPO=owner/demo",
-					"SHA=" + sha,
+					"SHA=" + headSHA,
 					"TRIGGER_PATH=" + tc.triggerPath,
+					"TRIGGER_CREATED_AT=" + created,
+					"TRIGGER_UPDATED_AT=" + updated,
 				}
 				out, err := cmd.CombinedOutput()
 				if tc.wantErr {
@@ -469,8 +527,8 @@ esac
 					t.Errorf("publish = %q; want %q (output: %s)", got["publish"], tc.wantPublish, out)
 				}
 				if tc.wantPublish == "true" {
-					if got["release_tag"] != tc.wantTag || got["sha"] != sha {
-						t.Errorf("outputs = %v; want release_tag=%q sha=%q", got, tc.wantTag, sha)
+					if got["release_tag"] != tc.wantTag || got["sha"] != wantSHA {
+						t.Errorf("outputs = %v; want release_tag=%q sha=%q", got, tc.wantTag, wantSHA)
 					}
 				}
 			})

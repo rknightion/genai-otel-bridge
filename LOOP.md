@@ -44,7 +44,7 @@ gh workflow run red-proof.yml -f ref="$ref" -f package=./internal/coordinate -f 
   tools, and `forbidden-words` scans only built-in credential shapes without
   `$FORBIDDEN_WORDS_PATTERN` or `scripts/forbidden-words.local`. `just ci` adds e2e and DynamoDB
   tests, but neither recipe runs kubeconform (`helm-schema-validate`), zizmor, or the pull-request-only
-  checks (`ac-evidence`, `privacy-sweep`, `backlog-freeze`).
+  checks (`ac-evidence`, `pr-metadata`, `backlog-freeze`).
 - Pull requests to `main` need both `ci-success` and `pr-metadata-success`. The latter reports
   acceptance evidence separately so that editing the pull request does not rerun the heavy CI gate.
 - `model.*`, `source.Source` and `source.Loop` are FROZEN seams: a change needs an `ARCHITECTURE.md`

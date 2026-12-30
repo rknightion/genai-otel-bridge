@@ -334,23 +334,15 @@ jobs:
       chart-path: deploy/helm
       kubernetes-versions: "1.21.0"
 
-  # The lines a pull request adds carry no identifier, email address, public address or credential
-  # shape. Pull requests only. Check run: `privacy-sweep / Privacy sweep`.
-  privacy-sweep:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
-
-  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
+  # Pull requests run enforcing zizmor with annotations inside pr-metadata.yml; keep this
+  # push caller on main so Code Scanning continues receiving zizmor SARIF uploads.
   zizmor:
+    if: github.event_name == 'push'
     permissions:
       contents: read
       security-events: write
       actions: read
     uses: rknightion/.github/.github/workflows/zizmor.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
-    with:
-      enforce: true
 
   # Single required status check. Branch protection on `main` requires ONLY this job, so the gate's
   # matrix legs (and e2e / secret-scan) can be added or renamed without re-touching protection.
@@ -361,7 +353,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [changes, gate, checks, e2e, docs-check, secret-scan, dynamodb-backends, helm-schema-validate, privacy-sweep, zizmor]
+    needs: [changes, gate, checks, e2e, docs-check, secret-scan, dynamodb-backends, helm-schema-validate, zizmor]
     # contents/pull-requests read: the folded backlog freeze step below lists the pull request's files.
     permissions:
       contents: read
@@ -407,17 +399,6 @@ jobs:
           # e2e skips itself on workflow_dispatch.
           if [[ "$must_run" == true && "$EVENT" != workflow_dispatch && "$E2E" != success ]]; then
             echo "::error::e2e had to run, and it ended $E2E"
-            exit 1
-          fi
-      # A skipped job reports success, so on a pull request the pull request checks must have
-      # actually run and passed. Off a pull request they are skipped by design.
-      - name: Fail if a pull request check did not run
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
-        run: |
-          if [[ "$PRIVACY_SWEEP" != "success" ]]; then
-            echo "privacy-sweep: ${PRIVACY_SWEEP}; it must pass on a pull request"
             exit 1
           fi
       # The Backlog.md board is retired: issues are the queue. A pull request may delete files under

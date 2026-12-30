@@ -76,8 +76,10 @@ with stdin from `/dev/null`; never pass `--yes` or `JUST_YES=1` (`publish` pushe
   kubeconform (`helm-schema-validate`), `zizmor`, and PR checks (`ac-evidence`, `privacy-sweep`,
   `backlog-freeze`) run only in CI.
 - **CI fast paths:** Renovate hub-pin bumps, release-please PRs and vend-sync PRs skip application
-  suites via `changes`; `checks` (`lint`, `hygiene`), `docs-check`, `secret-scan`, `privacy-sweep`,
-  `zizmor` and `ci-success` always run. Check branch requirements via `gh ruleset check main`.
+  suites via `changes`; `checks` (`lint`, `hygiene`), `docs-check`, `secret-scan`, push `zizmor`
+  and `ci-success` run in `ci.yml`, and `pr-metadata` (covering privacy-sweep, actionlint,
+  enforcing zizmor and dependency-review) runs on pull requests in `pr-metadata.yml`. Check branch
+  requirements via `gh ruleset check main`.
 - **e2e image:** flatten the utility image before k3d import (a pull alone may omit OCI index blobs).
 
 ## Conventions

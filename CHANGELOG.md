@@ -1,6 +1,24 @@
 # Changelog
 
 All notable changes to genai-otel-bridge. Generated from Conventional Commits.
+## [8.0.11](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.10...v8.0.11) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update go modules (non-major) ([#970](https://github.com/rknightion/genai-otel-bridge/issues/970)) ([28846dc](https://github.com/rknightion/genai-otel-bridge/commit/28846dc7efb97e7e5c0de421ca22ad9b9a38bc11))
+* **deps:** update go modules (non-major) ([#971](https://github.com/rknightion/genai-otel-bridge/issues/971)) ([249328a](https://github.com/rknightion/genai-otel-bridge/commit/249328a98ef3616dc9dcf7d5c509bc8c9b25ba60))
+
+
+### Performance
+
+* **ci:** replace publish wait-for-ci polling with workflow_run trigger ([#966](https://github.com/rknightion/genai-otel-bridge/issues/966)) ([a8b55cd](https://github.com/rknightion/genai-otel-bridge/commit/a8b55cda73ebd6a47977db554a320a5f27759c45))
+
+
+### Build & CI
+
+* combine small PR checks via rknightion/.github v1.72.0 ([#972](https://github.com/rknightion/genai-otel-bridge/issues/972)) ([c31b16a](https://github.com/rknightion/genai-otel-bridge/commit/c31b16aabf1345dc9086964b1b8674f9ca49a90c))
+
 ## [8.0.10](https://github.com/rknightion/genai-otel-bridge/compare/v8.0.9...v8.0.10) (2026-12-30)
 
 
